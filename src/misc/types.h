@@ -6,6 +6,7 @@
 #include <map>
 #include <unordered_map>
 #include <vector>
+#include <string>
 
 #include "misc/biome.h"
 #include "tal/vector3.h"
