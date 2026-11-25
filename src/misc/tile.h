@@ -12,6 +12,7 @@
 #include "tal/node.h"
 #include "tal/reference.h"
 #include "core/tile_mesh.h"
+#include "tal/wrapped.h"  // for GDCLASS
 
 namespace sota {
 
