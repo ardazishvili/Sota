@@ -26,6 +26,7 @@
 #include "tal/vector2.h"
 #include "tal/vector3.h"
 #include "tal/vector3i.h"
+#include "tal/wrapped.h"  // for GDCLASS
 
 namespace sota {
 
