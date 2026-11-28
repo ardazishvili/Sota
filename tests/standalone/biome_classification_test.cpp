@@ -1,0 +1,77 @@
+#include <doctest/doctest.h>
+
+#include <cmath>
+#include <cstddef>
+
+#include "misc/biome_classification.h"
+
+using sota::Biome;
+using sota::BiomeClassifier;
+
+TEST_CASE("Biome cutoffs are inclusive at the top of each altitude band") {
+  const BiomeClassifier classifier;
+  struct Cutoff {
+    float altitude;
+    Biome lower;
+    Biome upper;
+  };
+
+  for (const float min_z : {0.0f, 10.0f}) {
+    const float max_z = min_z + 100.0f;
+    const Cutoff cutoffs[] = {
+        {min_z + 20.0f, Biome::WATER, Biome::PLAIN},
+        {min_z + 65.0f, Biome::PLAIN, Biome::HILL},
+        {min_z + 75.0f, Biome::HILL, Biome::MOUNTAIN},
+    };
+
+    CAPTURE(min_z);
+    for (const auto& [altitude, lower, upper] : cutoffs) {
+      CAPTURE(altitude);
+      CHECK(classifier.classify_biome(min_z, max_z, std::nextafter(altitude, min_z)) == lower);
+      CHECK(classifier.classify_biome(min_z, max_z, altitude) == lower);
+      CHECK(classifier.classify_biome(min_z, max_z, std::nextafter(altitude, max_z)) == upper);
+    }
+  }
+}
+
+TEST_CASE("Biome grid preserves row shapes and agrees with scalar classification") {
+  const BiomeClassifier classifier;
+  constexpr float min_z = 10.0f;
+  constexpr float max_z = 110.0f;
+  const std::vector<std::vector<float>> altitudes = {{10.0f, 30.0f, 75.0f}, {}, {110.0f, 85.0f}};
+  const auto grid = classifier.classify_biomes(min_z, max_z, altitudes, [] {
+    FAIL_CHECK("An in-range altitude was left unclassified");
+    return Biome::WATER;
+  });
+
+  REQUIRE(grid.size() == altitudes.size());
+  for (std::size_t row = 0; row < altitudes.size(); ++row) {
+    CAPTURE(row);
+    REQUIRE(grid[row].size() == altitudes[row].size());
+    for (std::size_t column = 0; column < altitudes[row].size(); ++column) {
+      CAPTURE(column);
+      CHECK(classifier.classify_biome(min_z, max_z, altitudes[row][column]) == grid[row][column]);
+    }
+  }
+}
+
+TEST_CASE("Custom biome thresholds apply to scalar and grid classification") {
+  const BiomeClassifier classifier(0.125f, 0.5f, 0.875f);
+  constexpr float min_z = 0.0f;
+  constexpr float max_z = 8.0f;
+  const std::vector<std::vector<float>> altitudes = {{1.0f, 1.5f, 4.0f, 4.5f, 7.0f, 7.5f}};
+  const std::vector<std::vector<Biome>> expected = {
+      {Biome::WATER, Biome::PLAIN, Biome::PLAIN, Biome::HILL, Biome::HILL, Biome::MOUNTAIN},
+  };
+
+  for (std::size_t column = 0; column < altitudes.front().size(); ++column) {
+    CAPTURE(column);
+    CHECK(classifier.classify_biome(min_z, max_z, altitudes.front()[column]) == expected.front()[column]);
+  }
+
+  const auto grid = classifier.classify_biomes(min_z, max_z, altitudes, [] {
+    FAIL_CHECK("An in-range altitude was left unclassified");
+    return Biome::WATER;
+  });
+  CHECK(grid == expected);
+}
