@@ -7,6 +7,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "misc/biome.h"
 #include "tal/vector3.h"
 #include "tal/vector3i.h"
 
@@ -14,8 +15,6 @@ namespace sota {
 
 class TileMesh;
 using Neighbours = std::vector<TileMesh*>;
-
-enum class Biome { PLAIN = 0, HILL, MOUNTAIN, WATER };
 
 std::string biome_to_string(Biome biome);
 
