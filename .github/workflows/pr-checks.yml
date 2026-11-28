@@ -7,6 +7,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GODOT_COMMIT: 4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
+
 jobs:
   smoke:
     name: smoke build test
@@ -24,8 +27,11 @@ jobs:
       - name: Prepare Godot 4.4
         id: prepare_godot
         run: |
-          godot_source="$RUNNER_TEMP/godot-source"
-          git clone --depth 1 --branch 4.4-stable https://github.com/godotengine/godot.git "$godot_source"
+          godot_source="$HOME/repos/godot"
+          if [[ ! -f "$godot_source/SConstruct" || "$(git -C "$godot_source" rev-parse HEAD)" != "$GODOT_COMMIT" ]]; then
+            echo "::error::Run prepare_self_hosted_runner.sh to provision Godot at $godot_source ($GODOT_COMMIT)."
+            exit 1
+          fi
           echo "GODOT_SOURCE=$godot_source" >> "$GITHUB_ENV"
 
           godot_binaries="$RUNNER_TEMP/godot-binaries"
@@ -49,13 +55,7 @@ jobs:
 
       - name: Linux build and runtime test
         working-directory: Sota
-        run: |
-          status=0
-          python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform linux -j5 || status=$?
-          # Reclaim space in the disposable CI checkouts before the next platform.
-          git -C "$GODOT_SOURCE" clean -ffdx
-          git -C godot-cpp clean -ffdx
-          exit "$status"
+        run: flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform linux -j5
 
       - name: Windows build and runtime test
         if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
@@ -63,12 +63,7 @@ jobs:
         env:
           WINEDEBUG: '-all'
           WINEPREFIX: ${{ runner.temp }}/sota-wine
-        run: |
-          status=0
-          xvfb-run -a python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform windows -j5 || status=$?
-          git -C "$GODOT_SOURCE" clean -ffdx
-          git -C godot-cpp clean -ffdx
-          exit "$status"
+        run: flock "$GODOT_SOURCE.sota-build.lock" xvfb-run -a python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform windows -j5
 
       - name: Android build
         if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
@@ -79,7 +74,7 @@ jobs:
             echo "::error::Install Android NDK 23.2.8568313 in $ANDROID_HOME/ndk or set ANDROID_HOME for the runner."
             exit 1
           fi
-          python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform android -j5
+          flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform android -j5
 
   full:
     name: full build test
@@ -108,8 +103,6 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, sota-linux]
     environment: sota-pr-checks
-    env:
-      GODOT_COMMIT: 4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
     steps:
       - uses: actions/checkout@v4
         with:
@@ -126,6 +119,9 @@ jobs:
             echo "::error::$godot_source must be checked out at $GODOT_COMMIT"
             exit 1
           fi
+          # Other runner services under this account can share the checkout.
+          exec 9>"$godot_source.sota-build.lock"
+          flock 9
           cd "$godot_source"
           scons platform=linuxbsd target=editor arch=x86_64 tests=yes \
             custom_modules="$GITHUB_WORKSPACE" custom_modules_recursive=no -j2

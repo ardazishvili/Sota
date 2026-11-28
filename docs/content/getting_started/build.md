@@ -85,7 +85,7 @@ Linux Godot module suite using the pinned source checkout at
 `~/repos/godot`.
 
 The smoke and full build checks show separate Linux, Windows, and
-Android steps. They run in order, with up to two parallel SCons jobs
+Android steps. They run in order, with up to five parallel SCons jobs
 per build. After Godot setup succeeds, a failed platform step does
 not prevent the remaining platform steps from running.
 
@@ -95,33 +95,38 @@ All jobs wait for approval from the required reviewer on the
 jobs for that run. All jobs use the self-hosted Linux x86_64 runner
 with the `sota-linux` label. Approved jobs queue while that runner is offline.
 
-Install the build dependencies on the runner before starting it. For
-example, on Ubuntu:
+Run the setup script on Ubuntu x86-64 as the account that will run the
+GitHub Actions service. Use Ubuntu 24.04 or newer with the Universe
+repository enabled. The script uses sudo for system packages and prompts
+for Android SDK licenses when the NDK needs to be installed.
 
 ```bash
-sudo apt install g++ python3 scons doctest-dev g++-mingw-w64-x86-64-posix \
-  libasound2-dev libdbus-1-dev libdecor-0-dev libfontconfig1-dev libgl1-mesa-dev \
-  libpulse-dev libudev-dev libx11-dev libwayland-dev libxcursor-dev libxi-dev \
-  libxinerama-dev libxkbcommon-dev libxrandr-dev libvulkan-dev \
-  wine wine64 xvfb xauth curl git unzip
-sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
-sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
+./prepare_self_hosted_runner.sh
 ```
 
-On an existing Ubuntu runner, install `xvfb-run` with
-`sudo apt install xvfb xauth`. The `xvfb` package supplies the command,
-and `xauth` supplies X11 authentication. Use `command -v xvfb-run` to
-verify that the command is on the runner user's path.
+The script installs the Linux build tools, MinGW-w64 POSIX, Wine, Xvfb
+and xauth, Android NDK `23.2.8568313`, and the GitHub Actions runner
+application. It also provisions the pinned Godot 4.4 source checkout at
+`~/repos/godot`. An existing checkout must already point to the pinned
+commit. The smoke and full jobs build in this checkout and keep the
+outputs between platforms. They download stock desktop binaries for the
+GDExtension runtime checks.
 
-The workflow wraps the Windows test command in `xvfb-run -a`. This
-starts a temporary virtual X11 display so Wine can run the Windows Godot
-executables on a machine without a desktop session. Godot still runs with
-`--headless`. The Linux runtime checks and Android builds themselves
-require no X11 display.
+For a new runner, get the registration token from **Settings → Actions →
+Runners → New self-hosted runner** in the Sota repository. Register and
+start the service from the runner account:
 
-Install NDK `23.2.8568313` in the runner user's Android SDK. The workflow
-uses `ANDROID_HOME` or `ANDROID_SDK_ROOT` from the runner environment and
-defaults to `~/Android/Sdk`.
+```bash
+cd ~/actions-runner
+./config.sh --url https://github.com/ardazishvili/Sota --labels sota-linux
+sudo ./svc.sh install
+sudo ./svc.sh start
+```
+
+The Android SDK defaults to `~/Android/Sdk`. If you install it elsewhere,
+set `ANDROID_HOME` in the runner service environment. The Windows runtime
+checks use `xvfb-run -a` to give Wine a temporary X11 display. Linux
+runtime checks run headlessly, and Android checks compile native libraries.
 
 In the target branch's GitHub ruleset or branch protection, require
 **smoke build test** from GitHub Actions and leave **full build test**
