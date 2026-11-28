@@ -51,7 +51,7 @@ jobs:
         working-directory: Sota
         run: |
           status=0
-          python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform linux -j2 || status=$?
+          python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform linux -j5 || status=$?
           # Reclaim space in the disposable CI checkouts before the next platform.
           git -C "$GODOT_SOURCE" clean -ffdx
           git -C godot-cpp clean -ffdx
@@ -65,7 +65,7 @@ jobs:
           WINEPREFIX: ${{ runner.temp }}/sota-wine
         run: |
           status=0
-          xvfb-run -a python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform windows -j2 || status=$?
+          xvfb-run -a python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform windows -j5 || status=$?
           git -C "$GODOT_SOURCE" clean -ffdx
           git -C godot-cpp clean -ffdx
           exit "$status"
@@ -79,7 +79,7 @@ jobs:
             echo "::error::Install Android NDK 23.2.8568313 in $ANDROID_HOME/ndk or set ANDROID_HOME for the runner."
             exit 1
           fi
-          python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform android -j2
+          python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform android -j5
 
   full:
     name: full build test
