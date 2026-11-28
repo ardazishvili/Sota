@@ -89,8 +89,9 @@ void subtract(std::vector<RidgeGroup>& base, std::vector<RidgeGroup*> removed) {
   for (RidgeGroup* group_to_be_removed : removed) {
     auto pred = [group_to_be_removed](const RidgeGroup& group) { return std::addressof(group) == group_to_be_removed; };
 
-    size_t erased_num = std::erase_if(base, pred);
-    if (erased_num != 1) {
+    const auto previous_size = base.size();
+    std::erase_if(base, pred);
+    if (previous_size - base.size() != 1) {
       printerr("Can't found group to subtract");
     }
   }
