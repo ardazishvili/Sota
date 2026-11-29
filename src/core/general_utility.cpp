@@ -1,7 +1,9 @@
 #include "core/general_utility.h"
 
+#include <algorithm>
 #include <cmath>       // for lerp
 #include <functional>  // for function
+#include <limits>
 #include <optional>
 
 #include "core/utils.h"          // for epsilonEqual
@@ -24,28 +26,13 @@ void GeneralUtility::make_smooth_normals(std::vector<DiscreteVertexToNormals>& v
   smooth_grouped_normals(vertex_groups);
 }
 
-std::pair<std::vector<std::array<float, 3>>, std::vector<float>>
-PointToLineDistance_EquationBased::get_border_line_coeffs(float R, float r, std::set<int> exclude_border_set) {
-  auto get_coeffs = [R, r, exclude_border_set]() -> std::vector<std::array<float, 3>> {
-    std::array<std::array<float, 3>, 6> all = HexBorderLineParams(R, r).get_coeffs();
-
-    std::vector<std::array<float, 3>> _coeffs;
-    for (int i = 0; i < 6; ++i) {
-      if (!exclude_border_set.empty() && exclude_border_set.contains(i)) {
-        continue;
-      }
-      _coeffs.push_back(all[i]);
-    }
-    return _coeffs;
-  };
-  std::vector<std::array<float, 3>> _coeffs = get_coeffs();
-  unsigned int coeffs_size = _coeffs.size();
-  std::vector<float> coeffs_precalc(coeffs_size);
-  for (unsigned int i = 0; i < coeffs_size; ++i) {
-    coeffs_precalc[i] = Vector2(_coeffs[i][0], _coeffs[i][1]).length();
+std::vector<PointToLineDistance_VectorMultBased::Point> to_border_points(const std::vector<Vector3>& points) {
+  std::vector<PointToLineDistance_VectorMultBased::Point> result;
+  result.reserve(points.size());
+  for (const auto& point : points) {
+    result.push_back({point.x, point.y, point.z});
   }
-
-  return {_coeffs, coeffs_precalc};
+  return result;
 }
 
 // FlatMeshProcessor definitions
@@ -97,8 +84,8 @@ Vector3Array FlatMeshProcessor::calculate_ridge_based_heights(
       }
     }
 
-    PointToLineDistance_VectorMultBased calculator(exclude_border_set, base.points());
-    float distance_to_border = calculator.calc(Vector3(v.x, 0, v.z));
+    PointToLineDistance_VectorMultBased calculator(exclude_border_set, to_border_points(base.points()));
+    float distance_to_border = calculator.calc({v.x, 0, v.z});
     for (const auto& point : neighbours_corner_points) {
       distance_to_border = std::min(distance_to_border, Vector2(v.x, v.z).distance_to(Vector2(point.x, point.z)) +
                                                             distance_map[divisioned(point)]);
@@ -193,8 +180,8 @@ Vector3Array VolumeMeshProcessor::calculate_ridge_based_heights(
       }
     }
 
-    PointToLineDistance_VectorMultBased calculator(exclude_border_set, base.points());
-    float distance_to_border = calculator.calc(v);
+    PointToLineDistance_VectorMultBased calculator(exclude_border_set, to_border_points(base.points()));
+    float distance_to_border = calculator.calc({v.x, v.y, v.z});
     for (const auto& point : neighbours_corner_points) {
       distance_to_border =
           std::min(distance_to_border, (v - point.normalized()).length() + distance_map[divisioned(point)]);
