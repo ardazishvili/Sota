@@ -8,7 +8,7 @@
 #include "ridge.h"
 #include "ridge_impl/ridge_group.h"
 #include "tal/godot_core.h"
-#include "types.h"
+#include "misc/types.h"
 
 namespace sota {
 
