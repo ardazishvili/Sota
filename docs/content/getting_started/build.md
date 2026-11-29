@@ -94,6 +94,28 @@ and `--target` to narrow the selection, or `--build-only` to skip desktop
 execution locally. The script continues through the selected cases and
 returns a nonzero status if any build or runtime check fails.
 
+### Windows module unit tests
+
+Use the same Godot 4.4 source commit as the Linux module test job,
+`4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41`. On Windows, run the following
+from a Visual Studio Developer PowerShell with Python and SCons on PATH:
+
+```powershell
+python scripts/test-builds.py --godot-source C:/repos/godot --platform windows --mode module --target editor --windows-module-tests
+```
+
+On Linux, the equivalent cross-build uses MinGW-w64 POSIX and runs the
+Windows editor under Wine with Xvfb:
+
+```bash
+xvfb-run -a python3 scripts/test-builds.py --godot-source ~/repos/godot --platform windows --mode module --target editor --windows-module-tests
+```
+
+The option builds the x86-64 module editor with `tests=yes` and
+`extra_suffix=sota_tests`, then runs the headless `[Sota]` doctest filter.
+The command fails if the editor returns an error or doctest reports zero
+matching tests. Windows module unit tests are optional.
+
 ### Pull request checks
 
 **Linux smoke build test** and **Windows and Android smoke build test**
