@@ -66,8 +66,7 @@ std::optional<RidgeGroup> combine(std::vector<RidgeGroup*> groups, RidgeConfig c
 // 'groups_to_be_removed' vector
 void subtract(std::vector<RidgeGroup>& base, std::vector<RidgeGroup*> removed);
 
-// If RidgeGroup is given return vector of RidgeGroups which are formed by removal of specific RidgeMesh from original
-// RidgeGroup. Result must contain 1, 2 or 3 RidgeGroups - impossible to form more groups by removal of only element
+// Return the remaining connected groups after removing a mesh.
 std::vector<RidgeGroup> remove_mesh(RidgeGroup& ridge_group, RidgeMesh* mesh, RidgeConfig config);
 
 }  // namespace sota

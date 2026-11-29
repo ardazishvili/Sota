@@ -6,6 +6,7 @@ coordinates = env.Object("cube_coordinates", "#src/misc/cube_coordinates.cpp")
 biome_classification = env.Object("biome_classification", "#src/misc/biome_classification.cpp")
 border_distance = env.Object("polygon_border_distance", "#src/core/polygon_border_distance.cpp")
 polygon_geometry = env.Object("polygon_geometry", "#src/primitives/polygon_geometry.cpp")
+ridge_graph = env.Object("ridge_graph", "#src/ridge_impl/ridge_graph.cpp")
 binary = env.Program("unit-tests", source=[
     "dsu_test.cpp",
     "cube_coordinates_test.cpp",
@@ -17,6 +18,8 @@ binary = env.Program("unit-tests", source=[
     border_distance,
     "polygon_geometry_test.cpp",
     polygon_geometry,
+    "ridge_graph_test.cpp",
+    ridge_graph,
 ])
 test = env.Alias("test", binary, '"$SOURCE"')
 env.AlwaysBuild(test)

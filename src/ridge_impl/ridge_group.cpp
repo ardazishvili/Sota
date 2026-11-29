@@ -1,18 +1,17 @@
 #include "ridge_impl/ridge_group.h"
 
 #include <algorithm>  // for transform
-#include <cassert>
 #include <cstddef>
 #include <iterator>  // for back_insert_iterator, back_inserter
 #include <memory>
 #include <numeric>
-#include <unordered_set>
 
 #include "godot_core.h"
 #include "misc/tile.h"
 #include "ridge_config.h"
 #include "ridge_impl/ridge_mesh.h"  // for RidgeMesh
 #include "ridge_impl/ridge_set.h"   // for RidgeSet
+#include "ridge_impl/ridge_set_maker.h"
 #include "tile_mesh.h"
 #include "types.h"
 #include "vector3i.h"
@@ -97,41 +96,36 @@ void subtract(std::vector<RidgeGroup>& base, std::vector<RidgeGroup*> removed) {
   }
 }
 
-static void dfs(RidgeMesh* current, GroupOfRidgeMeshes& ridge_meshed_to_add, std::unordered_set<RidgeMesh*>& visited) {
-  if (visited.contains(current)) {
-    return;
-  }
-  visited.insert(current);
-  ridge_meshed_to_add.push_back(current);
-  for (TileMesh* tile_mesh : current->tile()->neighbours()) {
-    RidgeMesh* ridge_mesh = dynamic_cast<RidgeMesh*>(tile_mesh);
-    dfs(ridge_mesh, ridge_meshed_to_add, visited);
-  }
-}
-
 std::vector<RidgeGroup> remove_mesh(RidgeGroup& ridge_group, RidgeMesh* mesh, RidgeConfig config) {
-  Biome biome = ridge_group.biome();
+  const auto& meshes = ridge_group._meshes;
+  const auto removed = std::find(meshes.begin(), meshes.end(), mesh);
+  if (removed == meshes.end()) {
+    return {};
+  }
+
+  const auto components = ridge_components_without(make_ridge_graph(meshes), removed - meshes.begin());
   for (TileMesh* tile_mesh : mesh->tile()->neighbours()) {
-    RidgeMesh* neighbour = dynamic_cast<RidgeMesh*>(tile_mesh);
-    neighbour->tile()->remove_neighbour(mesh);
-  }
-  std::vector<RidgeGroup> res;
-  std::unordered_set<RidgeMesh*> visited;
-  for (RidgeMesh* ridge_mesh : ridge_group._meshes) {
-    GroupOfRidgeMeshes ridge_meshed_to_add;
-    if (ridge_mesh == mesh || visited.contains(ridge_mesh)) {
-      continue;
+    if (auto* neighbour = dynamic_cast<RidgeMesh*>(tile_mesh)) {
+      neighbour->tile()->remove_neighbour(mesh);
     }
-    dfs(ridge_mesh, ridge_meshed_to_add, visited);
-    RidgeGroup new_group = ridge_group._ridge_set.has_value()
-                               ? RidgeGroup(ridge_meshed_to_add, std::make_unique<RidgeSet>(config), biome)
-                               : RidgeGroup(ridge_meshed_to_add, biome);
-    res.emplace_back(std::move(new_group));
   }
 
-  assert(1 <= res.size() && res.size() <= 3);
-
-  return res;
+  const Biome biome = ridge_group.biome();
+  std::vector<RidgeGroup> groups;
+  groups.reserve(components.size());
+  for (const auto& component : components) {
+    GroupOfRidgeMeshes members;
+    members.reserve(component.size());
+    for (const auto index : component) {
+      members.push_back(meshes[index]);
+    }
+    if (ridge_group.has_ridge_set()) {
+      groups.emplace_back(std::move(members), std::make_unique<RidgeSet>(config), biome);
+    } else {
+      groups.emplace_back(std::move(members), biome);
+    }
+  }
+  return groups;
 }
 
 }  // namespace sota
