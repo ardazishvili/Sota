@@ -6,6 +6,7 @@
 #include <limits>
 #include <optional>
 
+#include "core/mesh_height_geometry.h"
 #include "core/utils.h"          // for epsilonEqual
 #include "misc/discretizer.h"    // for Discretizer
 #include "misc/types.h"          // for GroupedMeshVer...
@@ -40,11 +41,7 @@ Vector3Array FlatMeshProcessor::shift_compress(Vector3Array vertices, float shif
   Vector3Array result;
   int n = vertices.size();
   for (int i = 0; i < n; ++i) {
-    Vector3 p = vertices[i];
-    p.y += shift;
-    p.y *= compress;
-    p.y += offset;
-    result.push_back(p);
+    result.push_back(mesh_height::shift_compress_flat(Vector3(vertices[i]), shift, compress, offset));
   }
   return result;
 }
@@ -52,15 +49,12 @@ void FlatMeshProcessor::calculate_initial_heights(Vector3Array& vertices, Ref<Fa
                                                   float& max_height, Vector3 normal) {
   for (auto& v : vertices) {
     float n = noise.ptr() ? noise->get_noise_2d(v.x, v.z) : 0.0;
-    v += n * normal;
-    min_height = std::min(min_height, v.y);
-    max_height = std::max(max_height, v.y);
+    v = mesh_height::apply_flat_sample(v, normal, n, min_height, max_height);
   }
 }
 void FlatMeshProcessor::calculate_hill_heights(Vector3Array& vertices, float r, float R, Vector3 center) {
-  auto t = [r](float dist_to_center_axis) -> float { return (r - std::min(r, dist_to_center_axis)) / r; };
   for (auto& v : vertices) {
-    v.y *= std::lerp(1.0f, 3.0f, t(Vector2(0, 0).distance_to(Vector2(v.x, v.z))));
+    v = mesh_height::apply_flat_hill(v, r);
   }
 }
 
@@ -129,8 +123,7 @@ Vector3Array VolumeMeshProcessor::shift_compress(Vector3Array vertices, float sh
   Vector3Array result;
   int n = vertices.size();
   for (int i = 0; i < n; ++i) {
-    Vector3 dir = _initial_vertices[i].normalized();
-    result.push_back(_initial_vertices[i] + dir * (vertices[i].length() - _initial_vertices[i].length()) * compress);
+    result.push_back(mesh_height::compress_volume(Vector3(vertices[i]), Vector3(_initial_vertices[i]), compress));
   }
   return result;
 }
@@ -138,24 +131,17 @@ Vector3Array VolumeMeshProcessor::shift_compress(Vector3Array vertices, float sh
 void VolumeMeshProcessor::calculate_initial_heights(Vector3Array& vertices, Ref<FastNoiseLite> noise, float& min_height,
                                                     float& max_height, Vector3 normal) {
   for (auto& v : vertices) {
-    v += v.normalized() * (1 - v.length());
+    v = mesh_height::project_volume(v);
   }
   for (auto& v : vertices) {
     float n = noise.ptr() ? noise->get_noise_3d(v.x, v.y, v.z) : 0.0;
-    Vector3 old = v;
-    v += n * v.normalized();
-    min_height = std::min(min_height, v.length() - old.length());
-    max_height = std::max(max_height, v.length() - old.length());
+    v = mesh_height::apply_volume_sample(v, n, min_height, max_height);
   }
 }
 
 void VolumeMeshProcessor::calculate_hill_heights(Vector3Array& vertices, float r, float R, Vector3 center) {
-  auto t = [r](float dist_to_center_axis) -> float { return (r - std::min(r, dist_to_center_axis)) / r; };
   for (auto& v : vertices) {
-    float dist_to_center_axis = center.cross(v - center).length() / center.length();
-
-    Vector3 normal = v.normalized();
-    v += normal * std::lerp(0.0f, R / 4.0f, t(dist_to_center_axis * 1.2));
+    v = mesh_height::apply_volume_hill(v, center, r, R);
   }
 }
 
