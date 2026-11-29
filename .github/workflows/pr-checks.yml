@@ -11,20 +11,22 @@ env:
   GODOT_COMMIT: 4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
 
 jobs:
-  smoke:
-    name: smoke build test
+  smoke_linux:
+    name: Linux smoke build test
     runs-on: [self-hosted, linux, x64, sota-linux]
     environment: sota-pr-checks
     env:
       BUILD_SUITE: smoke
-    steps: &build_steps
-      - uses: actions/checkout@v6
+    steps:
+      - &checkout
+        uses: actions/checkout@v6
         with:
           path: Sota
           submodules: true
           persist-credentials: false
 
-      - name: Prepare Godot 4.4
+      - &prepare_godot
+        name: Prepare Godot 4.4
         id: prepare_godot
         run: |
           godot_source="$HOME/repos/godot"
@@ -86,11 +88,39 @@ jobs:
           echo "Using Godot 4.4 desktop binaries from $godot_binaries"
           echo "GODOT_BINARIES=$godot_binaries" >> "$GITHUB_ENV"
 
-      - name: Linux build and runtime test
+      - &linux_build
+        name: Linux build and runtime test
         working-directory: Sota
-        run: flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform linux -j5
+        env:
+          SAME_REPOSITORY_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          args=()
+          if [[ "$BUILD_SUITE" == smoke && "$SAME_REPOSITORY_PR" == true ]]; then
+            args+=(--linux-editor-test-binary "$RUNNER_TEMP/sota-linux-smoke/godot")
+          fi
+          flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py \
+            --suite "$BUILD_SUITE" --platform linux -j5 "${args[@]}"
 
-      - name: Windows build and runtime test
+      - name: Upload the test-enabled Linux editor
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/upload-artifact@v4
+        with:
+          name: sota-linux-smoke-editor
+          path: ${{ runner.temp }}/sota-linux-smoke/godot
+          if-no-files-found: error
+          overwrite: true
+
+  smoke_windows_android:
+    name: Windows and Android smoke build test
+    runs-on: [self-hosted, linux, x64, sota-linux]
+    environment: sota-pr-checks
+    env:
+      BUILD_SUITE: smoke
+    steps:
+      - *checkout
+      - *prepare_godot
+      - &windows_build
+        name: Windows build and runtime test
         if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
         working-directory: Sota
         env:
@@ -98,7 +128,8 @@ jobs:
           WINEPREFIX: ${{ runner.temp }}/sota-wine
         run: flock "$GODOT_SOURCE.sota-build.lock" xvfb-run -a python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform windows -j5
 
-      - name: Android build
+      - &android_build
+        name: Android build
         if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
         working-directory: Sota
         run: |
@@ -109,9 +140,17 @@ jobs:
           fi
           flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform android -j5
 
-      - name: Remove full-build checkout
-        if: ${{ always() && env.SOTA_FULL_BUILD != '' }}
-        run: rm -rf -- "$SOTA_FULL_BUILD"
+  smoke:
+    name: smoke build test
+    needs: [smoke_linux, smoke_windows_android]
+    if: ${{ always() }}
+    runs-on: [self-hosted, linux, x64, sota-linux]
+    steps:
+      - name: Check smoke build results
+        env:
+          LINUX_RESULT: ${{ needs.smoke_linux.result }}
+          WINDOWS_ANDROID_RESULT: ${{ needs.smoke_windows_android.result }}
+        run: '[[ "$LINUX_RESULT" == success && "$WINDOWS_ANDROID_RESULT" == success ]]'
 
   full:
     name: full build test
@@ -120,7 +159,15 @@ jobs:
     environment: sota-pr-checks
     env:
       BUILD_SUITE: full
-    steps: *build_steps
+    steps:
+      - *checkout
+      - *prepare_godot
+      - *linux_build
+      - *windows_build
+      - *android_build
+      - name: Remove full-build checkout
+        if: ${{ always() && env.SOTA_FULL_BUILD != '' }}
+        run: rm -rf -- "$SOTA_FULL_BUILD"
 
   standalone_unit_tests:
     name: standalone unit tests
@@ -137,37 +184,18 @@ jobs:
 
   godot_module_unit_tests:
     name: godot-related unit tests
+    needs: smoke_linux
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, sota-linux]
     environment: sota-pr-checks
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
         with:
-          persist-credentials: false
+          name: sota-linux-smoke-editor
+          path: ${{ runner.temp }}/sota-linux-unit-tests
 
-      - name: Build the Linux editor and run Sota's Godot module tests
+      - name: Run Sota's Godot module tests
         run: |
-          godot_source="$HOME/repos/godot"
-          if [[ ! -f "$godot_source/SConstruct" ]]; then
-            echo "::error::Godot 4.4 source checkout is required at $godot_source"
-            exit 1
-          fi
-          if [[ "$(git -C "$godot_source" rev-parse HEAD)" != "$GODOT_COMMIT" ]]; then
-            echo "::error::$godot_source must be checked out at $GODOT_COMMIT"
-            exit 1
-          fi
-          # Serialize worktree setup and test builds across runner services.
-          exec 9>"$godot_source.sota-build.lock"
-          flock 9
-          test_source="$godot_source-sota-tests"
-          if [[ ! -e "$test_source" ]]; then
-            git -C "$godot_source" worktree add --detach "$test_source" "$GODOT_COMMIT"
-          fi
-          if [[ ! -f "$test_source/SConstruct" || "$(git -C "$test_source" rev-parse HEAD)" != "$GODOT_COMMIT" ]]; then
-            echo "::error::$test_source must be checked out at $GODOT_COMMIT"
-            exit 1
-          fi
-          cd "$test_source"
-          scons platform=linuxbsd target=editor arch=x86_64 tests=yes \
-            custom_modules="$GITHUB_WORKSPACE" custom_modules_recursive=no -j2
-          ./bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case='*[Sota]*'
+          cd "$RUNNER_TEMP/sota-linux-unit-tests"
+          chmod +x godot
+          ./godot --headless --test --test-case='*[Sota]*'

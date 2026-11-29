@@ -21,6 +21,7 @@ TEMPLATES = ("template_debug", "template_release")
 TARGETS = ("editor", *TEMPLATES)
 MODES = ("module", "extension")
 SMOKE_CASES = (("module", "editor"), ("extension", "template_debug"))
+LINUX_TEST_EDITOR_SUFFIX = "sota_tests"
 RUNTIME_SCRIPT = """extends SceneTree
 
 func _initialize() -> void:
@@ -47,11 +48,11 @@ def build_matrix(args):
                 yield platform, mode, arch, target
 
 
-def runtime_binary(platform, mode, arch, target, godot, binaries):
+def runtime_binary(platform, mode, arch, target, godot, binaries, extra_suffix=""):
     if mode == "module":
         engine_platform = "linuxbsd" if platform == "linux" else platform
         suffix = ".console.exe" if platform == "windows" else ""
-        return godot / "bin" / f"godot.{engine_platform}.{target}.{arch}{suffix}"
+        return godot / "bin" / f"godot.{engine_platform}.{target}.{arch}{extra_suffix}{suffix}"
     if target == "editor":
         if platform == "windows":
             return binaries / "Godot_v4.4-stable_win64_console.exe"
@@ -128,6 +129,8 @@ def main():
                         help="directory of official desktop Godot binaries (also read from GODOT_BINARIES)")
     parser.add_argument("--suite", choices=("smoke", "full"), default="full")
     parser.add_argument("--build-only", action="store_true", help="skip desktop runtime checks")
+    parser.add_argument("--linux-editor-test-binary", type=Path,
+                        help="build the Linux module editor with tests enabled and copy it to this file")
     parser.add_argument("--mode", choices=("both", *MODES), default="both")
     parser.add_argument("--platform", action="append", choices=ARCHITECTURES,
                         help="limit to this platform (repeatable, default is all)")
@@ -144,6 +147,8 @@ def main():
     builds = list(build_matrix(args))
     if not builds:
         parser.error("no build configurations match the filters")
+    if args.linux_editor_test_binary and ("linux", "module", "x86_64", "editor") not in builds:
+        parser.error("--linux-editor-test-binary requires a Linux module editor build")
 
     scons = shutil.which("scons")
     if not args.dry_run and not scons:
@@ -164,20 +169,27 @@ def main():
         command = [scons or "scons", f"-j{args.jobs}", f"platform={scons_platform}",
                    f"arch={arch}", f"target={target}"]
         directory = ROOT
+        linux_module_editor = (platform, mode, target) == ("linux", "module", "editor")
+        test_binary = args.linux_editor_test_binary if linux_module_editor else None
         if mode == "module":
             directory = godot or Path("<godot-source>")
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
-                        f"module_{ROOT.name}_enabled=yes", "tests=no"]
+                        f"module_{ROOT.name}_enabled=yes", "tests=yes" if test_binary else "tests=no"]
+            if test_binary:
+                command.append(f"extra_suffix={LINUX_TEST_EDITOR_SUFFIX}")
 
         run_desktop = platform != "android" and not args.build_only
         binary = None
-        if run_desktop:
+        if run_desktop or test_binary:
             binary = runtime_binary(platform, mode, arch, target, directory,
-                                    binaries or Path("<godot-binaries>"))
+                                    binaries or Path("<godot-binaries>"),
+                                    f".{LINUX_TEST_EDITOR_SUFFIX}" if test_binary else "")
         print(f"{directory}  {shlex.join(command)}", flush=True)
         if args.dry_run:
-            if binary:
+            if run_desktop:
                 print(f"Run headless: {binary}", flush=True)
+            if test_binary:
+                print(f"Copy {binary} to {test_binary}", flush=True)
             continue
         if mode == "module" and ROOT.name != "Sota":
             error = "the module checkout directory must be named Sota for Godot's registration hooks"
@@ -188,11 +200,14 @@ def main():
             error = "initialize godot-cpp with git submodule update --init"
         else:
             try:
-                if (platform, mode, target) == ("linux", "module", "editor"):
+                if linux_module_editor and not test_binary:
                     repair_linux_editor_archives(directory, arch)
                 subprocess.run(command, cwd=directory, check=True)
-                if binary:
+                if run_desktop:
                     run_godot(platform, mode, arch, target, binary)
+                if test_binary:
+                    test_binary.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(binary, test_binary)
                 continue
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 error = str(exc)
