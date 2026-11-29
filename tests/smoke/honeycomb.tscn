@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[node name="Honeycomb" type="RectHoneycomb"]
+_divisions = 1
+_honey_random_level = false
+_height = 2
+_width = 3
