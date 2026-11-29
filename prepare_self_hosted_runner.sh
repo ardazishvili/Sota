@@ -7,7 +7,7 @@ if [[ ${1:-} == --help ]]; then
   echo 'Android SDK licenses are accepted interactively when the required NDK is missing.'
   exit
 fi
-godot_version=${SOTA_GODOT_VERSION:-4.4}
+godot_version=${SOTA_GODOT_VERSION:-4.5}
 if [[ $# == 2 && $1 == --godot-version ]]; then
   godot_version=$2
   shift 2
@@ -26,7 +26,7 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 godot_checkout=$(python3 "$script_dir/scripts/godot_checkout.py" --version "$godot_version")
 IFS=$'\t' read -r godot_source _ <<< "$godot_checkout"
 sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
-ndk_version=23.2.8568313
+ndk_version=28.1.13356709
 runner_dir="$HOME/actions-runner"
 runner_version=2.338.2
 staging=$(mktemp -d)

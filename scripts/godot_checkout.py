@@ -6,7 +6,7 @@ from pathlib import Path
 import subprocess
 
 
-DEFAULT_VERSION = "4.4"
+DEFAULT_VERSION = "4.5"
 CHECKOUTS = {
     "4.4": ("godot", "4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41"),
     "4.5": ("godot-4.5", "876b290332ec6f2e6d173d08162a02aa7e6ca46d"),

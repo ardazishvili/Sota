@@ -46,8 +46,8 @@ def runtime_binary(platform, mode, arch, target, godot, binaries, extra_suffix="
         return godot / "bin" / f"godot.{engine_platform}.{target}.{arch}{extra_suffix}{suffix}"
     if target == "editor":
         if platform == "windows":
-            return binaries / "Godot_v4.4-stable_win64_console.exe"
-        return binaries / "Godot_v4.4-stable_linux.x86_64"
+            return binaries / "Godot_v4.5-stable_win64_console.exe"
+        return binaries / "Godot_v4.5-stable_linux.x86_64"
     variant = target.removeprefix("template_")
     if platform == "windows":
         return binaries / f"windows_{variant}_{arch}_console.exe"
@@ -117,7 +117,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot-version", choices=CHECKOUTS,
                         default=os.environ.get("SOTA_GODOT_VERSION") or DEFAULT_VERSION,
-                        help="Godot source version (also read from SOTA_GODOT_VERSION, default: 4.4)")
+                        help=f"Godot source version (also read from SOTA_GODOT_VERSION, default: {DEFAULT_VERSION})")
     parser.add_argument("--godot-source", type=Path, default=os.environ.get("GODOT_SOURCE"),
                         help="Godot source directory (also read from GODOT_SOURCE)")
     parser.add_argument("--godot-binaries", type=Path, default=os.environ.get("GODOT_BINARIES"),
