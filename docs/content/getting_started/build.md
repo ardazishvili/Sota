@@ -77,19 +77,18 @@ returns a nonzero status if any build or runtime check fails.
 
 ### Pull request checks
 
-**smoke build test** is queued for every PR. **full build test** is queued
-when a maintainer adds the `full-build` PR label and on updates while the
-label is present. For PRs from branches in this repository, **standalone
-unit tests** runs `scons test`, and **godot-related unit tests** runs the
-Linux Godot module suite using the pinned source checkout at
-`~/repos/godot`.
+**Linux smoke build test** and **Windows and Android smoke build test**
+are queued for every PR. The required **smoke build test** check reports
+their combined result. **full build test** is queued when a maintainer
+adds the `full-build` PR label and on updates while the label is present.
 
-The smoke and full build checks show separate Linux, Windows, and
-Android steps. They run in order, with up to five parallel SCons jobs
-per build. After Godot setup succeeds, a failed platform step does
-not prevent the remaining platform steps from running.
+For PRs from branches in this repository, **standalone unit tests** runs
+`scons test`. Linux smoke builds its module editor with `tests=yes`, runs
+the headless smoke check, and uploads the editor. **godot-related unit
+tests** starts after Linux smoke succeeds and runs the Sota test suite
+with that editor. The builds use up to five parallel SCons jobs each.
 
-All jobs wait for approval from the required reviewer on the
+Build and unit-test jobs wait for approval from the required reviewer on the
 `sota-pr-checks` environment. Open the workflow run, select
 **Review deployments**, then approve `sota-pr-checks` to start the waiting
 jobs for that run. All jobs use the self-hosted Linux x86_64 runner
@@ -110,8 +109,8 @@ application. It also provisions the pinned Godot 4.4 source checkout at
 `~/repos/godot`. An existing checkout must already point to the pinned
 commit. Smoke builds reuse the editor outputs in this checkout and cache
 GDExtension build outputs, including godot-cpp, in `~/.cache/sota/scons`.
-The full job builds Godot in a fresh temporary checkout. Godot module
-unit tests use a separate persistent worktree at `~/repos/godot-sota-tests`.
+The test-enabled smoke editor uses a separate SCons suffix in that
+checkout. The full job builds Godot in a fresh temporary checkout.
 Both build suites reuse the stock desktop binaries for GDExtension runtime
 checks from `~/Downloads/sota-godot-4.4-stable`.
 The first smoke or full job downloads and extracts the Linux and Windows
