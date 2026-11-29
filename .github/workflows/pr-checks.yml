@@ -1,13 +1,129 @@
 name: PR checks
 
-on: pull_request
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 permissions:
   contents: read
 
+env:
+  GODOT_COMMIT: 4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
+
 jobs:
+  smoke:
+    name: smoke build test
+    runs-on: [self-hosted, linux, x64, sota-linux]
+    environment: sota-pr-checks
+    env:
+      BUILD_SUITE: smoke
+    steps: &build_steps
+      - uses: actions/checkout@v6
+        with:
+          path: Sota
+          submodules: true
+          persist-credentials: false
+
+      - name: Prepare Godot 4.4
+        id: prepare_godot
+        run: |
+          godot_source="$HOME/repos/godot"
+          if [[ ! -f "$godot_source/SConstruct" || "$(git -C "$godot_source" rev-parse HEAD)" != "$GODOT_COMMIT" ]]; then
+            echo "::error::Run prepare_self_hosted_runner.sh to provision Godot at $godot_source ($GODOT_COMMIT)."
+            exit 1
+          fi
+          if [[ "$BUILD_SUITE" == smoke ]]; then
+            echo "GODOT_SOURCE=$godot_source" >> "$GITHUB_ENV"
+            echo "SCONS_CACHE=$HOME/.cache/sota/scons" >> "$GITHUB_ENV"
+            mkdir -p "$HOME/.cache/sota/scons"
+          else
+            full_build="$(mktemp -d "$RUNNER_TEMP/sota-full.XXXXXX")"
+            echo "SOTA_FULL_BUILD=$full_build" >> "$GITHUB_ENV"
+            git clone --quiet --local --no-checkout "$godot_source" "$full_build/godot"
+            git -C "$full_build/godot" checkout --quiet --detach "$GODOT_COMMIT"
+            echo "GODOT_SOURCE=$full_build/godot" >> "$GITHUB_ENV"
+          fi
+
+          godot_binaries="$HOME/Downloads/sota-godot-4.4-stable"
+          mkdir -p "$godot_binaries"
+          cd "$godot_binaries"
+          exec 9>.download.lock
+          flock 9
+
+          release=https://github.com/godotengine/godot-builds/releases/download/4.4-stable
+          staging="$(mktemp -d "$godot_binaries/.download.XXXXXX")"
+          trap 'rm -rf -- "$staging"' EXIT
+          if [[ ! -x linux_debug.x86_64 || ! -x linux_release.x86_64 ||
+                ! -s windows_debug_x86_64.exe || ! -s windows_debug_x86_64_console.exe ||
+                ! -s windows_release_x86_64.exe || ! -s windows_release_x86_64_console.exe ]]; then
+            echo "Downloading Godot 4.4 desktop export templates"
+            curl -fL --progress-bar --retry 3 "$release/Godot_v4.4-stable_export_templates.tpz" -o "$staging/templates.tpz"
+            unzip -qj "$staging/templates.tpz" \
+              templates/linux_debug.x86_64 templates/linux_release.x86_64 \
+              templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe \
+              templates/windows_release_x86_64.exe templates/windows_release_x86_64_console.exe \
+              -d "$staging"
+            chmod +x "$staging"/linux_*.x86_64
+            mv -- "$staging"/linux_*.x86_64 "$staging"/windows_*.exe .
+            unlink "$staging/templates.tpz"
+          fi
+
+          if [[ "$BUILD_SUITE" == full ]]; then
+            if [[ ! -x Godot_v4.4-stable_linux.x86_64 ]]; then
+              echo "Downloading Godot 4.4 Linux editor"
+              curl -fL --progress-bar --retry 3 "$release/Godot_v4.4-stable_linux.x86_64.zip" -o "$staging/linux-editor.zip"
+              unzip -qj "$staging/linux-editor.zip" -d "$staging"
+              chmod +x "$staging/Godot_v4.4-stable_linux.x86_64"
+              mv -- "$staging/Godot_v4.4-stable_linux.x86_64" .
+            fi
+            if [[ ! -s Godot_v4.4-stable_win64.exe || ! -s Godot_v4.4-stable_win64_console.exe ]]; then
+              echo "Downloading Godot 4.4 Windows editor"
+              curl -fL --progress-bar --retry 3 "$release/Godot_v4.4-stable_win64.exe.zip" -o "$staging/windows-editor.zip"
+              unzip -qj "$staging/windows-editor.zip" -d "$staging"
+              mv -- "$staging"/Godot_v4.4-stable_win64*.exe .
+            fi
+          fi
+          echo "Using Godot 4.4 desktop binaries from $godot_binaries"
+          echo "GODOT_BINARIES=$godot_binaries" >> "$GITHUB_ENV"
+
+      - name: Linux build and runtime test
+        working-directory: Sota
+        run: flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform linux -j5
+
+      - name: Windows build and runtime test
+        if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
+        working-directory: Sota
+        env:
+          WINEDEBUG: '-all'
+          WINEPREFIX: ${{ runner.temp }}/sota-wine
+        run: flock "$GODOT_SOURCE.sota-build.lock" xvfb-run -a python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform windows -j5
+
+      - name: Android build
+        if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
+        working-directory: Sota
+        run: |
+          export ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
+          if [[ ! -x "$ANDROID_HOME/ndk/23.2.8568313/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]]; then
+            echo "::error::Install Android NDK 23.2.8568313 in $ANDROID_HOME/ndk or set ANDROID_HOME for the runner."
+            exit 1
+          fi
+          flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py --suite "$BUILD_SUITE" --platform android -j5
+
+      - name: Remove full-build checkout
+        if: ${{ always() && env.SOTA_FULL_BUILD != '' }}
+        run: rm -rf -- "$SOTA_FULL_BUILD"
+
+  full:
+    name: full build test
+    if: contains(github.event.pull_request.labels.*.name, 'full-build')
+    runs-on: [self-hosted, linux, x64, sota-linux]
+    environment: sota-pr-checks
+    env:
+      BUILD_SUITE: full
+    steps: *build_steps
+
   standalone_unit_tests:
-    name: Standalone C++ smoke test
+    name: standalone unit tests
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, sota-linux]
     environment: sota-pr-checks
@@ -24,8 +140,6 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, sota-linux]
     environment: sota-pr-checks
-    env:
-      GODOT_COMMIT: 4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,7 +156,18 @@ jobs:
             echo "::error::$godot_source must be checked out at $GODOT_COMMIT"
             exit 1
           fi
-          cd "$godot_source"
+          # Serialize worktree setup and test builds across runner services.
+          exec 9>"$godot_source.sota-build.lock"
+          flock 9
+          test_source="$godot_source-sota-tests"
+          if [[ ! -e "$test_source" ]]; then
+            git -C "$godot_source" worktree add --detach "$test_source" "$GODOT_COMMIT"
+          fi
+          if [[ ! -f "$test_source/SConstruct" || "$(git -C "$test_source" rev-parse HEAD)" != "$GODOT_COMMIT" ]]; then
+            echo "::error::$test_source must be checked out at $GODOT_COMMIT"
+            exit 1
+          fi
+          cd "$test_source"
           scons platform=linuxbsd target=editor arch=x86_64 tests=yes \
             custom_modules="$GITHUB_WORKSPACE" custom_modules_recursive=no -j2
           ./bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case='*[Sota]*'
