@@ -2,10 +2,15 @@
 set -euo pipefail
 
 if [[ ${1:-} == --help ]]; then
-  echo "Usage: $0"
+  echo "Usage: $0 [--godot-version {4.4,4.5,4.6}]"
   echo 'Run as the non-root GitHub Actions runner user on Ubuntu x86-64 with sudo access.'
   echo 'Android SDK licenses are accepted interactively when the required NDK is missing.'
   exit
+fi
+godot_version=${SOTA_GODOT_VERSION:-4.4}
+if [[ $# == 2 && $1 == --godot-version ]]; then
+  godot_version=$2
+  shift 2
 fi
 if [[ $# != 0 || $EUID == 0 || $(uname -m) != x86_64 ]]; then
   echo "Run $0 --help for requirements." >&2
@@ -17,8 +22,9 @@ if [[ $ID != ubuntu ]]; then
   exit 1
 fi
 
-godot_source="$HOME/repos/godot"
-godot_commit=4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+godot_checkout=$(python3 "$script_dir/scripts/godot_checkout.py" --version "$godot_version")
+IFS=$'\t' read -r godot_source _ <<< "$godot_checkout"
 sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Android/Sdk}}"
 ndk_version=23.2.8568313
 runner_dir="$HOME/actions-runner"
@@ -41,14 +47,11 @@ sudo apt-get install -y build-essential ca-certificates curl doctest-dev git \
 sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-posix
 sudo update-alternatives --set x86_64-w64-mingw32-g++ /usr/bin/x86_64-w64-mingw32-g++-posix
 
-mkdir -p "$HOME/repos"
+mkdir -p "$(dirname -- "$godot_source")"
 if [[ ! -e "$godot_source" && ! -L "$godot_source" ]]; then
-  git clone --depth 1 --branch 4.4-stable https://github.com/godotengine/godot.git "$godot_source"
+  git clone --depth 1 --branch "$godot_version-stable" https://github.com/godotengine/godot.git "$godot_source"
 fi
-if [[ ! -f "$godot_source/SConstruct" || $(git -C "$godot_source" rev-parse HEAD) != "$godot_commit" ]]; then
-  echo "$godot_source must be a Godot checkout at $godot_commit." >&2
-  exit 1
-fi
+python3 "$script_dir/scripts/godot_checkout.py" --version "$godot_version" --validate >/dev/null
 
 ndk_clang="$sdk_root/ndk/$ndk_version/toolchains/llvm/prebuilt/linux-x86_64/bin/clang"
 if [[ ! -x "$ndk_clang" ]]; then

@@ -50,8 +50,25 @@ require a Godot source checkout and the Sota checkout directory must be named
 `Sota` for Godot's module registration. Godot `4.4-stable` matches the pinned
 bindings and the demo project.
 
-Pass the Godot source directory with `--godot-source` or `GODOT_SOURCE`. For
-desktop extension tests, pass `--godot-binaries` or `GODOT_BINARIES` with the
+The build script defaults to the Godot 4.4 source checkout. Select a
+different pin with `--godot-version` or `SOTA_GODOT_VERSION`. For a
+checkout in a custom location, pass `--godot-source` or `GODOT_SOURCE`.
+The script checks the selected source commit before running module builds.
+
+| Godot source version | Checkout | Pinned commit |
+| --- | --- | --- |
+| 4.4 (default) | `~/repos/godot` | `4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41` |
+| 4.5 | `~/repos/godot-4.5` | `876b290332ec6f2e6d173d08162a02aa7e6ca46d` |
+| 4.6 | `~/repos/godot-4.6` | `89cea143987d564363e15d207438530651d943ac` |
+
+For example, this selects the Godot 4.5 source checkout for a local Linux
+module build:
+
+```bash
+python3 scripts/test-builds.py --godot-version 4.5 --mode module --platform linux --target editor
+```
+
+For desktop extension tests, pass `--godot-binaries` or `GODOT_BINARIES` with the
 directory containing your extracted Godot 4.4 desktop binaries. Put the
 platform's editor and the contents of the export archive's `templates/`
 directory alongside each other and keep their original filenames. For smoke
@@ -107,9 +124,15 @@ for Android SDK licenses when the NDK needs to be installed.
 
 The script installs the Linux build tools, MinGW-w64 POSIX, Wine, Xvfb
 and xauth, Android NDK `23.2.8568313`, and the GitHub Actions runner
-application. It also provisions the pinned Godot 4.4 source checkout at
-`~/repos/godot`. An existing checkout must already point to the pinned
-commit. Smoke builds reuse the editor outputs in this checkout and cache
+application. It defaults to provisioning the pinned Godot 4.4 source
+checkout at `~/repos/godot`. To provision another pin, run
+`./prepare_self_hosted_runner.sh --godot-version 4.5` or use `4.6`.
+An existing checkout must already point to the pinned commit. To use that
+version in CI, set the GitHub repository variable `SOTA_GODOT_VERSION`.
+Leave it unset for the Godot 4.4 baseline. This setting selects the
+module source only. GDExtension runtime checks use the 4.4 binaries.
+Module compatibility work for 4.5 and 4.6 is tracked in #96 and #99.
+Smoke builds reuse the editor outputs in the selected checkout and cache
 GDExtension build outputs, including godot-cpp, in `~/.cache/sota/scons`.
 The test-enabled smoke editor uses a separate SCons suffix in that
 checkout. The full job builds Godot in a fresh temporary checkout.

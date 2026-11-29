@@ -10,6 +10,8 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 
+from godot_checkout import CHECKOUTS, DEFAULT_VERSION, checkout, validate_checkout
+
 
 ROOT = Path(__file__).resolve().parents[1]
 ARCHITECTURES = {
@@ -113,6 +115,9 @@ def run_godot(platform, mode, arch, target, binary):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--godot-version", choices=CHECKOUTS,
+                        default=os.environ.get("SOTA_GODOT_VERSION") or DEFAULT_VERSION,
+                        help="Godot source version (also read from SOTA_GODOT_VERSION, default: 4.4)")
     parser.add_argument("--godot-source", type=Path, default=os.environ.get("GODOT_SOURCE"),
                         help="Godot source directory (also read from GODOT_SOURCE)")
     parser.add_argument("--godot-binaries", type=Path, default=os.environ.get("GODOT_BINARIES"),
@@ -144,7 +149,14 @@ def main():
     if not args.dry_run and not scons:
         parser.error("SCons is required on PATH")
 
-    godot = args.godot_source.expanduser().resolve() if args.godot_source else None
+    if args.godot_version not in CHECKOUTS:
+        parser.error(f"unsupported Godot version {args.godot_version!r}")
+    godot, godot_commit = checkout(args.godot_version, args.godot_source)
+    if not args.dry_run and any(mode == "module" for _, mode, _, _ in builds):
+        try:
+            validate_checkout(args.godot_version, godot, godot_commit)
+        except ValueError as error:
+            parser.error(str(error))
     binaries = args.godot_binaries.expanduser().resolve() if args.godot_binaries else None
     if not args.dry_run and not args.build_only and not binaries and any(
         platform != "android" and mode == "extension" for platform, mode, _, _ in builds
@@ -162,7 +174,7 @@ def main():
         linux_module_editor = (platform, mode, target) == ("linux", "module", "editor")
         test_binary = args.linux_editor_test_binary if linux_module_editor else None
         if mode == "module":
-            directory = godot or Path("<godot-source>")
+            directory = godot
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
                         f"module_{ROOT.name}_enabled=yes", "tests=yes" if test_binary else "tests=no"]
             if test_binary:
@@ -183,9 +195,6 @@ def main():
             continue
         if mode == "module" and ROOT.name != "Sota":
             error = "the module checkout directory must be named Sota for Godot's registration hooks"
-        elif mode == "module" and not all((directory / name).is_file()
-                                        for name in ("SConstruct", "version.py")):
-            error = "provide the Godot source directory with --godot-source or GODOT_SOURCE"
         elif mode == "extension" and not (ROOT / "godot-cpp/SConstruct").is_file():
             error = "initialize godot-cpp with git submodule update --init"
         else:

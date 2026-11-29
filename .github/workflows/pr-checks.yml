@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  GODOT_COMMIT: 4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41
+  SOTA_GODOT_VERSION: ${{ vars.SOTA_GODOT_VERSION || '4.4' }}
 
 jobs:
   smoke_linux:
@@ -26,14 +26,15 @@ jobs:
           persist-credentials: false
 
       - &prepare_godot
-        name: Prepare Godot 4.4
+        name: Prepare Godot source and desktop binaries
         id: prepare_godot
+        working-directory: Sota
         run: |
-          godot_source="$HOME/repos/godot"
-          if [[ ! -f "$godot_source/SConstruct" || "$(git -C "$godot_source" rev-parse HEAD)" != "$GODOT_COMMIT" ]]; then
-            echo "::error::Run prepare_self_hosted_runner.sh to provision Godot at $godot_source ($GODOT_COMMIT)."
+          godot_checkout=$(python3 scripts/godot_checkout.py --version "$SOTA_GODOT_VERSION" --validate) || {
+            echo "::error::Run prepare_self_hosted_runner.sh --godot-version $SOTA_GODOT_VERSION on the runner."
             exit 1
-          fi
+          }
+          IFS=$'\t' read -r godot_source godot_commit <<< "$godot_checkout"
           if [[ "$BUILD_SUITE" == smoke ]]; then
             echo "GODOT_SOURCE=$godot_source" >> "$GITHUB_ENV"
             echo "SCONS_CACHE=$HOME/.cache/sota/scons" >> "$GITHUB_ENV"
@@ -42,7 +43,7 @@ jobs:
             full_build="$(mktemp -d "$RUNNER_TEMP/sota-full.XXXXXX")"
             echo "SOTA_FULL_BUILD=$full_build" >> "$GITHUB_ENV"
             git clone --quiet --local --no-checkout "$godot_source" "$full_build/godot"
-            git -C "$full_build/godot" checkout --quiet --detach "$GODOT_COMMIT"
+            git -C "$full_build/godot" checkout --quiet --detach "$godot_commit"
             echo "GODOT_SOURCE=$full_build/godot" >> "$GITHUB_ENV"
           fi
 
