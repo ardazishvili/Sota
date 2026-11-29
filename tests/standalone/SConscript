@@ -8,6 +8,7 @@ binary = env.Program("unit-tests", source=[
     "dsu_test.cpp",
     "cube_coordinates_test.cpp",
     "vertex_normal_geometry_test.cpp",
+    "mesh_height_geometry_test.cpp",
     coordinates,
     "biome_classification_test.cpp",
     biome_classification,
