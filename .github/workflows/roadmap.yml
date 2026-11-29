@@ -1,0 +1,50 @@
+name: Publish roadmap
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened, deleted, milestoned, demilestoned]
+  milestone:
+    types: [created, edited, closed, opened, deleted]
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/roadmap.yml
+      - roadmap/**
+  workflow_dispatch:
+
+concurrency:
+  group: github-pages-roadmap
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  issues: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Generate roadmap from GitHub
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 roadmap/generate.py "$RUNNER_TEMP/roadmap-site/index.html"
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: ${{ runner.temp }}/roadmap-site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
