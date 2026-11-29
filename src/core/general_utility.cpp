@@ -7,6 +7,7 @@
 #include "core/utils.h"          // for epsilonEqual
 #include "misc/discretizer.h"    // for Discretizer
 #include "misc/types.h"          // for GroupedMeshVer...
+#include "misc/vertex_normal_geometry.h"
 #include "misc/utilities.h"      // for to_point_divis...
 #include "primitives/polygon.h"  // for RegularPolygon
 #include "ridge_impl/ridge.h"    // for Ridge
@@ -20,26 +21,7 @@
 namespace sota {
 
 void GeneralUtility::make_smooth_normals(std::vector<DiscreteVertexToNormals>& vertex_groups) {
-  DiscreteVertexToNormals all;
-  for (auto& g : vertex_groups) {
-    for (auto it = g.begin(); it != g.end(); ++it) {
-      all[it->first].insert(all[it->first].end(), it->second.begin(), it->second.end());
-    }
-  }
-
-  for (auto it = all.begin(); it != all.end(); ++it) {
-    auto& series_of_normals = it->second;
-    Vector3 normal(0.0, 0.0, 0.0);
-    for (auto* n : series_of_normals) {
-      normal += *n;
-    }
-
-    normal /= series_of_normals.size();
-    normal.normalize();
-    for (auto* n : series_of_normals) {
-      *n = normal;
-    }
-  }
+  smooth_grouped_normals(vertex_groups);
 }
 
 std::pair<std::vector<std::array<float, 3>>, std::vector<float>>
