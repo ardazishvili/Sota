@@ -151,8 +151,8 @@ class SotaMesh : public PrimitiveMesh {
     auto c = e.a + get_base_normal_direction(e.a) * offset;
     auto d = e.b + get_base_normal_direction(e.b) * offset;
 
-    Edge edge1 = Edge{.a = e.a, .b = e.b};
-    Edge edge2 = Edge{.a = c, .b = d};
+    Edge edge1 = Edge{e.a, e.b};
+    Edge edge2 = Edge{c, d};
     if (offset < 0) {
       std::swap(edge1, edge2);
     }
@@ -175,7 +175,7 @@ class SotaMesh : public PrimitiveMesh {
     for (int i = 0; i < n; ++i) {
       auto corner_points = _base_ngon->points();
 
-      add_face_to_base_edge(Edge{.a = corner_points[i], .b = corner_points[(i + 1) % n]}, offset);
+      add_face_to_base_edge(Edge{corner_points[i], corner_points[(i + 1) % n]}, offset);
     }
   }
 
