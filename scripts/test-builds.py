@@ -22,18 +22,7 @@ TARGETS = ("editor", *TEMPLATES)
 MODES = ("module", "extension")
 SMOKE_CASES = (("module", "editor"), ("extension", "template_debug"))
 LINUX_TEST_EDITOR_SUFFIX = "sota_tests"
-RUNTIME_SCRIPT = """extends SceneTree
-
-func _initialize() -> void:
-    var grid = ClassDB.instantiate("RectHexGrid")
-    if grid == null:
-        push_error("Sota's RectHexGrid could not be instantiated")
-        quit(1)
-        return
-    grid.free()
-    print("Sota runtime check passed")
-    quit()
-"""
+SMOKE_FIXTURE = ROOT / "tests/smoke"
 
 
 def build_matrix(args):
@@ -98,7 +87,8 @@ def run_godot(platform, mode, arch, target, binary):
             'config_version=5\n\n[application]\nconfig/name="Sota build test"\n'
             '\n[debug]\nfile_logging/enable_file_logging=false\n'
             'file_logging/enable_file_logging.pc=false\n', encoding="utf-8")
-        (project / "check.gd").write_text(RUNTIME_SCRIPT, encoding="utf-8")
+        shutil.copy2(SMOKE_FIXTURE / "check.gd", project)
+        shutil.copy2(SMOKE_FIXTURE / "honeycomb.tscn", project)
         (project / ".godot").mkdir()
         (project / ".godot/global_script_class_cache.cfg").write_text("list=[]\n", encoding="utf-8")
         if mode == "extension":

@@ -36,8 +36,10 @@ and `module/editor` on each platform.
 | Android | arm64 | 2 | 6 | Build native shared libraries |
 | **Total** | | **6** | **18** | |
 
-Each desktop case opens a temporary Godot project and instantiates Sota's
-`RectHexGrid` through `ClassDB`. The extension cases use the matching stock
+Each desktop case opens a temporary Godot project, instantiates Sota's
+`RectHexGrid`, `RectHoneycomb`, and `HexagonalHoneycomb` through `ClassDB`,
+and checks that the 2-by-3 honeycomb fixture produces six cells.
+The extension cases use the matching stock
 Godot editor or export template and load the library produced by that case.
 The module cases use the custom Godot binary produced by that case. Android
 uses the NDK to compile the native libraries and requires no emulator or device.
