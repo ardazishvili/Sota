@@ -8,6 +8,7 @@
 
 #include "core/general_utility.h"  // for GeneralUtility
 #include "core/hex_mesh.h"         // for HexMesh
+#include "core/polygon_border_distance.h"
 #include "core/utils.h"            // for cosrp
 #include "misc/discretizer.h"      // for Dicretizer
 #include "misc/types.h"            // for GroupedMeshVer...

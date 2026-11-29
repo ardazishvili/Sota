@@ -55,12 +55,11 @@ void RidgeMesh::calculate_corner_points_distances_to_border(DiscreteVertexToDist
     neighbours_corner_points.insert(neighbours_corner_points.end(), points.begin(), points.end());
   }
 
-  auto corner_points = _mesh->base().points();
-
-  PointToLineDistance_VectorMultBased calculator(get_exclude_border_set(), corner_points);
+  const auto corner_points = _mesh->base().points();
+  PointToLineDistance_VectorMultBased calculator(get_exclude_border_set(), to_border_points(corner_points));
   float distance_to_border;
   for (auto& v : corner_points) {
-    distance_to_border = calculator.calc(v);
+    distance_to_border = calculator.calc({v.x, v.y, v.z});
     for (const auto& point : neighbours_corner_points) {
       // TODO length -> distance_to
       distance_to_border = std::min(distance_to_border, (Vector2(v.x, v.z) - Vector2(point.x, point.z)).length() +
