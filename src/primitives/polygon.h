@@ -1,12 +1,13 @@
 #pragma once
 
-#include <algorithm>
-#include <cmath>
 #include <vector>         // for vector
 
 #include "tal/vector3.h"  // for Vector3
 
 namespace sota {
+namespace geometry {
+struct Point;
+}
 
 class RegularPolygon {
  public:
@@ -33,6 +34,8 @@ class RegularPolygon {
   virtual void check() const = 0;
 
  protected:
+  static std::vector<Vector3> translate_points(Vector3 center, const std::vector<geometry::Point>& offsets);
+
   Vector3 _center;
   std::vector<Vector3> _points;
   Vector3 _normal;

@@ -1,9 +1,6 @@
 #include "primitives/hexagon.h"
 
-#include <cmath>  // for cos, sin
-
-#include "algo/constants.h"  // for PI
-#include "core/utils.h"      // for radius
+#include "primitives/polygon_geometry.h"
 #include "tal/godot_core.h"  // for printerr
 #include "tal/vector3.h"     // for Vector3
 
@@ -16,13 +13,7 @@ void Hexagon::check() const {
 }
 
 std::vector<Vector3> Hexagon::calculate_points(Vector3 center, float diameter) {
-  std::vector<Vector3> result;
-  float R = radius(diameter);
-  float a = -PI / 6;
-  for (int i = 0; i < 6; ++i) {
-    result.push_back(center + Vector3(std::cos(a + i * PI / 3) * R, 0, std::sin(a + i * PI / 3) * R));
-  }
-  return result;
+  return translate_points(center, geometry::hexagon_points(diameter));
 }
 
 Hexagon make_hexagon_at_position(Vector3 position, float diameter) {
