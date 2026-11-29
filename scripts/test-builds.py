@@ -3,6 +3,7 @@
 
 import argparse
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -23,7 +24,7 @@ TEMPLATES = ("template_debug", "template_release")
 TARGETS = ("editor", *TEMPLATES)
 MODES = ("module", "extension")
 SMOKE_CASES = (("module", "editor"), ("extension", "template_debug"))
-LINUX_TEST_EDITOR_SUFFIX = "sota_tests"
+TEST_EDITOR_SUFFIX = "sota_tests"
 SMOKE_FIXTURE = ROOT / "tests/smoke"
 
 
@@ -113,6 +114,21 @@ def run_godot(platform, mode, arch, target, binary):
         raise RuntimeError(f"Godot runtime check failed (exit status {output.returncode})")
 
 
+def run_windows_unit_tests(binary):
+    command = [str(binary), "--headless", "--test", "--test-case=*[Sota]*", "--no-colors"]
+    if sys.platform != "win32":
+        command.insert(0, "wine")
+    print(shlex.join(command), flush=True)
+    with TemporaryDirectory(prefix="sota-unit-tests-") as directory:
+        result = subprocess.run(command, cwd=directory, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120)
+    print(result.stdout, end="", flush=True)
+    if result.returncode:
+        raise RuntimeError(f"Godot module tests failed (exit status {result.returncode})")
+    if not re.search(r"test cases:\s+[1-9][0-9]*\s*\|", result.stdout):
+        raise RuntimeError("Godot did not report running any Sota module test cases")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot-version", choices=CHECKOUTS,
@@ -126,6 +142,8 @@ def main():
     parser.add_argument("--build-only", action="store_true", help="skip desktop runtime checks")
     parser.add_argument("--linux-editor-test-binary", type=Path,
                         help="build the Linux module editor with tests enabled and copy it to this file")
+    parser.add_argument("--windows-module-tests", action="store_true",
+                        help="build and run the Windows module editor's Sota doctest suite")
     parser.add_argument("--mode", choices=("both", *MODES), default="both")
     parser.add_argument("--platform", action="append", choices=ARCHITECTURES,
                         help="limit to this platform (repeatable, default is all)")
@@ -144,6 +162,12 @@ def main():
         parser.error("no build configurations match the filters")
     if args.linux_editor_test_binary and ("linux", "module", "x86_64", "editor") not in builds:
         parser.error("--linux-editor-test-binary requires a Linux module editor build")
+
+    if args.windows_module_tests:
+        if ("windows", "module", "x86_64", "editor") not in builds:
+            parser.error("--windows-module-tests requires a Windows module editor build")
+        if args.build_only:
+            parser.error("--windows-module-tests cannot be combined with --build-only")
 
     scons = shutil.which("scons")
     if not args.dry_run and not scons:
@@ -173,23 +197,27 @@ def main():
         directory = ROOT
         linux_module_editor = (platform, mode, target) == ("linux", "module", "editor")
         test_binary = args.linux_editor_test_binary if linux_module_editor else None
+        windows_module_tests = args.windows_module_tests and (platform, mode, target) == ("windows", "module", "editor")
+        with_tests = bool(test_binary) or windows_module_tests
         if mode == "module":
             directory = godot
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
-                        f"module_{ROOT.name}_enabled=yes", "tests=yes" if test_binary else "tests=no"]
-            if test_binary:
-                command.append(f"extra_suffix={LINUX_TEST_EDITOR_SUFFIX}")
+                        f"module_{ROOT.name}_enabled=yes", "tests=yes" if with_tests else "tests=no"]
+            if with_tests:
+                command.append(f"extra_suffix={TEST_EDITOR_SUFFIX}")
 
         run_desktop = platform != "android" and not args.build_only
         binary = None
         if run_desktop or test_binary:
             binary = runtime_binary(platform, mode, arch, target, directory,
                                     binaries or Path("<godot-binaries>"),
-                                    f".{LINUX_TEST_EDITOR_SUFFIX}" if test_binary else "")
+                                    f".{TEST_EDITOR_SUFFIX}" if with_tests else "")
         print(f"{directory}  {shlex.join(command)}", flush=True)
         if args.dry_run:
             if run_desktop:
                 print(f"Run headless: {binary}", flush=True)
+            if windows_module_tests:
+                print(f"Run Sota module tests: {binary}", flush=True)
             if test_binary:
                 print(f"Copy {binary} to {test_binary}", flush=True)
             continue
@@ -204,6 +232,8 @@ def main():
                 subprocess.run(command, cwd=directory, check=True)
                 if run_desktop:
                     run_godot(platform, mode, arch, target, binary)
+                if windows_module_tests:
+                    run_windows_unit_tests(binary)
                 if test_binary:
                     test_binary.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(binary, test_binary)
