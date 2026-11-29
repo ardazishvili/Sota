@@ -8,10 +8,10 @@
 #include <vector>         // for vector
 
 #include "core/tile_mesh.h"  // for TileMesh
-#include "discretizer.h"
+#include "misc/discretizer.h"
 #include "misc/polyhedron_tile.h"
 #include "misc/types.h"  // for Biome
-#include "polygon.h"
+#include "primitives/polygon.h"
 #include "polyhedron/polyhedron_mesh_processor.h"
 #include "polyhedron/polyhedron_noise_processor.h"
 #include "polyhedron/polyhedron_prism_processor.h"

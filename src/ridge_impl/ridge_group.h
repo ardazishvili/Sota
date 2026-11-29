@@ -12,7 +12,7 @@
 #include "ridge_config.h"
 #include "ridge_impl/ridge_mesh.h"
 #include "ridge_impl/ridge_set.h"  // for RidgeSet
-#include "types.h"
+#include "misc/types.h"
 
 namespace sota {
 class RidgeMesh;
