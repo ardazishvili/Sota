@@ -22,7 +22,7 @@ class MatrixProcessor : public RefCounted {
 };
 
 class Terraformer : public MatrixProcessor {
-  GDCLASS(Terraformer, RefCounted)
+  GDCLASS(Terraformer, MatrixProcessor)
  public:
   void set_biome_to_set(int biome) { _biome_to_set = static_cast<Biome>(biome); }
   Biome get_biome_to_set() const { return _biome_to_set; }

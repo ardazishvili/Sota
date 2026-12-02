@@ -73,6 +73,7 @@ TEST_CASE("[Sota][SceneTree] Terraformer replaces the selected biome mesh and pr
   terraformer->set_biome_to_set(static_cast<int>(Biome::HILL));
   grid->set_terraformer(terraformer);
   REQUIRE(grid->_tile_processors.size() == 1);
+  REQUIRE(grid->_tile_processors.front().ptr() == terraformer.ptr());
   grid->_tile_processors.front()->process(selected->row(), selected->col());
 
   CHECK(selected->biome() == Biome::HILL);
