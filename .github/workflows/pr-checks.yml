@@ -206,14 +206,14 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, sota-linux]
     environment: sota-pr-checks
-    env:
-      WINEDEBUG: '-all'
-      WINEPREFIX: ${{ runner.temp }}/sota-wine-unit-tests
     steps:
       - *checkout
 
       - name: Build and run Sota's Windows Godot module tests
         working-directory: Sota
+        env:
+          WINEDEBUG: '-all'
+          WINEPREFIX: ${{ runner.temp }}/sota-wine-unit-tests
         run: |
           godot_checkout=$(python3 scripts/godot_checkout.py --version "$SOTA_GODOT_VERSION" --validate) || {
             echo "::error::Run prepare_self_hosted_runner.sh --godot-version $SOTA_GODOT_VERSION on the runner."
