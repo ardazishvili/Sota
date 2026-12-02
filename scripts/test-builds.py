@@ -40,15 +40,15 @@ def build_matrix(args):
                 yield platform, mode, arch, target
 
 
-def runtime_binary(platform, mode, arch, target, godot, binaries, extra_suffix=""):
+def runtime_binary(platform, mode, arch, target, godot, binaries, godot_version, extra_suffix=""):
     if mode == "module":
         engine_platform = "linuxbsd" if platform == "linux" else platform
         suffix = ".console.exe" if platform == "windows" else ""
         return godot / "bin" / f"godot.{engine_platform}.{target}.{arch}{extra_suffix}{suffix}"
     if target == "editor":
         if platform == "windows":
-            return binaries / "Godot_v4.5-stable_win64_console.exe"
-        return binaries / "Godot_v4.5-stable_linux.x86_64"
+            return binaries / f"Godot_v{godot_version}-stable_win64_console.exe"
+        return binaries / f"Godot_v{godot_version}-stable_linux.x86_64"
     variant = target.removeprefix("template_")
     if platform == "windows":
         return binaries / f"windows_{variant}_{arch}_console.exe"
@@ -206,7 +206,9 @@ def main():
         if mode == "module":
             directory = godot
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
-                        f"module_{ROOT.name}_enabled=yes", "tests=yes" if with_tests else "tests=no"]
+                         f"module_{ROOT.name}_enabled=yes", "tests=yes" if with_tests else "tests=no"]
+            if platform == "windows":
+                command.append("d3d12=no")
             if with_tests:
                 command.append(f"extra_suffix={TEST_EDITOR_SUFFIX}")
 
@@ -214,7 +216,7 @@ def main():
         binary = None
         if run_desktop or test_binary or windows_test_directory:
             binary = runtime_binary(platform, mode, arch, target, directory,
-                                    binaries or Path("<godot-binaries>"),
+                                    binaries or Path("<godot-binaries>"), args.godot_version,
                                     f".{TEST_EDITOR_SUFFIX}" if with_tests else "")
         if windows_test_directory:
             windows_editor = binary.with_name(binary.name.removesuffix(".console.exe") + ".exe")
