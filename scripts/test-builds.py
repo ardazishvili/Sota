@@ -142,6 +142,8 @@ def main():
     parser.add_argument("--build-only", action="store_true", help="skip desktop runtime checks")
     parser.add_argument("--linux-editor-test-binary", type=Path,
                         help="build the Linux module editor with tests enabled and copy it to this file")
+    parser.add_argument("--windows-editor-test-directory", type=Path,
+                        help="build the Windows module editor with tests enabled and copy both executables to this directory")
     parser.add_argument("--windows-module-tests", action="store_true",
                         help="build and run the Windows module editor's Sota doctest suite")
     parser.add_argument("--mode", choices=("both", *MODES), default="both")
@@ -163,11 +165,11 @@ def main():
     if args.linux_editor_test_binary and ("linux", "module", "x86_64", "editor") not in builds:
         parser.error("--linux-editor-test-binary requires a Linux module editor build")
 
-    if args.windows_module_tests:
+    if args.windows_module_tests or args.windows_editor_test_directory:
         if ("windows", "module", "x86_64", "editor") not in builds:
-            parser.error("--windows-module-tests requires a Windows module editor build")
-        if args.build_only:
-            parser.error("--windows-module-tests cannot be combined with --build-only")
+            parser.error("Windows test editor options require a Windows module editor build")
+    if args.windows_module_tests and args.build_only:
+        parser.error("--windows-module-tests cannot be combined with --build-only")
 
     scons = shutil.which("scons")
     if not args.dry_run and not scons:
@@ -197,8 +199,10 @@ def main():
         directory = ROOT
         linux_module_editor = (platform, mode, target) == ("linux", "module", "editor")
         test_binary = args.linux_editor_test_binary if linux_module_editor else None
-        windows_module_tests = args.windows_module_tests and (platform, mode, target) == ("windows", "module", "editor")
-        with_tests = bool(test_binary) or windows_module_tests
+        windows_module_editor = (platform, mode, target) == ("windows", "module", "editor")
+        windows_module_tests = args.windows_module_tests and windows_module_editor
+        windows_test_directory = args.windows_editor_test_directory if windows_module_editor else None
+        with_tests = bool(test_binary or windows_test_directory) or windows_module_tests
         if mode == "module":
             directory = godot
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
@@ -208,10 +212,12 @@ def main():
 
         run_desktop = platform != "android" and not args.build_only
         binary = None
-        if run_desktop or test_binary:
+        if run_desktop or test_binary or windows_test_directory:
             binary = runtime_binary(platform, mode, arch, target, directory,
                                     binaries or Path("<godot-binaries>"),
                                     f".{TEST_EDITOR_SUFFIX}" if with_tests else "")
+        if windows_test_directory:
+            windows_editor = binary.with_name(binary.name.removesuffix(".console.exe") + ".exe")
         print(f"{directory}  {shlex.join(command)}", flush=True)
         if args.dry_run:
             if run_desktop:
@@ -220,6 +226,8 @@ def main():
                 print(f"Run Sota module tests: {binary}", flush=True)
             if test_binary:
                 print(f"Copy {binary} to {test_binary}", flush=True)
+            if windows_test_directory:
+                print(f"Copy {windows_editor} and {binary} to {windows_test_directory}", flush=True)
             continue
         if mode == "module" and ROOT.name != "Sota":
             error = "the module checkout directory must be named Sota for Godot's registration hooks"
@@ -237,6 +245,10 @@ def main():
                 if test_binary:
                     test_binary.parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy2(binary, test_binary)
+                if windows_test_directory:
+                    windows_test_directory.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(windows_editor, windows_test_directory / "godot.exe")
+                    shutil.copy2(binary, windows_test_directory / "godot.console.exe")
                 continue
             except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
                 error = str(exc)

@@ -127,9 +127,10 @@ For PRs from branches in this repository, **standalone unit tests** runs
 `scons test`. Linux smoke builds its module editor with `tests=yes`, runs
 the headless smoke check, and uploads the editor. **godot-related unit
 tests** starts after Linux smoke succeeds and runs the Sota test suite
-with that editor. **godot-related unit tests (Windows)** cross-compiles a
-test-enabled Windows module editor and runs the same suite under Wine and
-Xvfb. The builds use up to five parallel SCons jobs each.
+with that editor. The Windows and Android smoke job cross-compiles and uploads
+a test-enabled Windows module editor. **godot-related unit tests (Windows)**
+starts after that smoke job succeeds, downloads the editor, and runs the same
+suite under Wine and Xvfb. The builds use up to five parallel SCons jobs each.
 
 Build and unit-test jobs wait for approval from the required reviewer on the
 `sota-pr-checks` environment. Open the workflow run, select
