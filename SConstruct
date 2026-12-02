@@ -7,7 +7,7 @@ if COMMAND_LINE_TARGETS == ["test"]:
     Return()
 
 # TODO: Do not copy environment after godot-cpp/test is updated <https://github.com/godotengine/godot-cpp/blob/master/test/SConstruct>.
-env = SConscript("godot-cpp/SConstruct")
+env = SConscript("godot-cpp/SConstruct", exports={"api_version": "4.6"})
 
 if env.get("is_msvc", False):
     env["CXXFLAGS"].remove("/std:c++17")

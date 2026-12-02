@@ -211,6 +211,8 @@ def main():
                 command.append("d3d12=no")
             if with_tests:
                 command.append(f"extra_suffix={TEST_EDITOR_SUFFIX}")
+        else:
+            command.append(f"api_version={args.godot_version}")
 
         run_desktop = platform != "android" and not args.build_only
         binary = None
