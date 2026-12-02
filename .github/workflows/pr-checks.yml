@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  SOTA_GODOT_VERSION: ${{ vars.SOTA_GODOT_VERSION || '4.5' }}
+  SOTA_GODOT_VERSION: ${{ vars.SOTA_GODOT_VERSION || '4.6' }}
 
 jobs:
   smoke_linux:
@@ -47,20 +47,22 @@ jobs:
             echo "GODOT_SOURCE=$full_build/godot" >> "$GITHUB_ENV"
           fi
 
-          godot_binaries="$HOME/Downloads/sota-godot-4.5-stable"
+          godot_release="$SOTA_GODOT_VERSION-stable"
+          godot_asset="Godot_v${godot_release}"
+          godot_binaries="$HOME/Downloads/sota-godot-$godot_release"
           mkdir -p "$godot_binaries"
           cd "$godot_binaries"
           exec 9>.download.lock
           flock 9
 
-          release=https://github.com/godotengine/godot-builds/releases/download/4.5-stable
+          release=https://github.com/godotengine/godot-builds/releases/download/$godot_release
           staging="$(mktemp -d "$godot_binaries/.download.XXXXXX")"
           trap 'rm -rf -- "$staging"' EXIT
           if [[ ! -x linux_debug.x86_64 || ! -x linux_release.x86_64 ||
                 ! -s windows_debug_x86_64.exe || ! -s windows_debug_x86_64_console.exe ||
                 ! -s windows_release_x86_64.exe || ! -s windows_release_x86_64_console.exe ]]; then
-            echo "Downloading Godot 4.5 desktop export templates"
-            curl -fL --progress-bar --retry 3 "$release/Godot_v4.5-stable_export_templates.tpz" -o "$staging/templates.tpz"
+            echo "Downloading Godot $godot_release desktop export templates"
+            curl -fL --progress-bar --retry 3 "$release/${godot_asset}_export_templates.tpz" -o "$staging/templates.tpz"
             unzip -qj "$staging/templates.tpz" \
               templates/linux_debug.x86_64 templates/linux_release.x86_64 \
               templates/windows_debug_x86_64.exe templates/windows_debug_x86_64_console.exe \
@@ -72,21 +74,21 @@ jobs:
           fi
 
           if [[ "$BUILD_SUITE" == full ]]; then
-            if [[ ! -x Godot_v4.5-stable_linux.x86_64 ]]; then
-              echo "Downloading Godot 4.5 Linux editor"
-              curl -fL --progress-bar --retry 3 "$release/Godot_v4.5-stable_linux.x86_64.zip" -o "$staging/linux-editor.zip"
+            if [[ ! -x ${godot_asset}_linux.x86_64 ]]; then
+              echo "Downloading Godot $godot_release Linux editor"
+              curl -fL --progress-bar --retry 3 "$release/${godot_asset}_linux.x86_64.zip" -o "$staging/linux-editor.zip"
               unzip -qj "$staging/linux-editor.zip" -d "$staging"
-              chmod +x "$staging/Godot_v4.5-stable_linux.x86_64"
-              mv -- "$staging/Godot_v4.5-stable_linux.x86_64" .
+              chmod +x "$staging/${godot_asset}_linux.x86_64"
+              mv -- "$staging/${godot_asset}_linux.x86_64" .
             fi
-            if [[ ! -s Godot_v4.5-stable_win64.exe || ! -s Godot_v4.5-stable_win64_console.exe ]]; then
-              echo "Downloading Godot 4.5 Windows editor"
-              curl -fL --progress-bar --retry 3 "$release/Godot_v4.5-stable_win64.exe.zip" -o "$staging/windows-editor.zip"
+            if [[ ! -s ${godot_asset}_win64.exe || ! -s ${godot_asset}_win64_console.exe ]]; then
+              echo "Downloading Godot $godot_release Windows editor"
+              curl -fL --progress-bar --retry 3 "$release/${godot_asset}_win64.exe.zip" -o "$staging/windows-editor.zip"
               unzip -qj "$staging/windows-editor.zip" -d "$staging"
-              mv -- "$staging"/Godot_v4.5-stable_win64*.exe .
+              mv -- "$staging"/${godot_asset}_win64*.exe .
             fi
           fi
-          echo "Using Godot 4.5 desktop binaries from $godot_binaries"
+          echo "Using Godot $godot_release desktop binaries from $godot_binaries"
           echo "GODOT_BINARIES=$godot_binaries" >> "$GITHUB_ENV"
 
       - &linux_build
