@@ -200,3 +200,28 @@ jobs:
           cd "$RUNNER_TEMP/sota-linux-unit-tests"
           chmod +x godot
           ./godot --headless --test --test-case='*[Sota]*'
+
+  godot_module_unit_tests_windows:
+    name: godot-related unit tests (Windows)
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: [self-hosted, linux, x64, sota-linux]
+    environment: sota-pr-checks
+    env:
+      WINEDEBUG: '-all'
+      WINEPREFIX: ${{ runner.temp }}/sota-wine-unit-tests
+    steps:
+      - *checkout
+
+      - name: Build and run Sota's Windows Godot module tests
+        working-directory: Sota
+        run: |
+          godot_checkout=$(python3 scripts/godot_checkout.py --version "$SOTA_GODOT_VERSION" --validate) || {
+            echo "::error::Run prepare_self_hosted_runner.sh --godot-version $SOTA_GODOT_VERSION on the runner."
+            exit 1
+          }
+          IFS=$'\t' read -r GODOT_SOURCE _ <<< "$godot_checkout"
+          export SCONS_CACHE="$HOME/.cache/sota/scons"
+          mkdir -p "$SCONS_CACHE"
+          flock "$GODOT_SOURCE.sota-build.lock" xvfb-run -a python3 scripts/test-builds.py \
+            --godot-source "$GODOT_SOURCE" --suite smoke --platform windows \
+            --mode module --target editor --windows-module-tests -j5

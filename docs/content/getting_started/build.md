@@ -96,9 +96,9 @@ returns a nonzero status if any build or runtime check fails.
 
 ### Windows module unit tests
 
-Use the same Godot 4.4 source commit as the Linux module test job,
-`4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41`. On Windows, run the following
-from a Visual Studio Developer PowerShell with Python and SCons on PATH:
+Use the pinned Godot source version configured for PR checks (4.5 by default).
+On Windows, run the following from a Visual Studio Developer PowerShell with
+Python and SCons on PATH:
 
 ```powershell
 python scripts/test-builds.py --godot-source C:/repos/godot --platform windows --mode module --target editor --windows-module-tests
@@ -108,13 +108,13 @@ On Linux, the equivalent cross-build uses MinGW-w64 POSIX and runs the
 Windows editor under Wine with Xvfb:
 
 ```bash
-xvfb-run -a python3 scripts/test-builds.py --godot-source ~/repos/godot --platform windows --mode module --target editor --windows-module-tests
+xvfb-run -a python3 scripts/test-builds.py --godot-source ~/repos/godot-4.5 --platform windows --mode module --target editor --windows-module-tests
 ```
 
 The option builds the x86-64 module editor with `tests=yes` and
 `extra_suffix=sota_tests`, then runs the headless `[Sota]` doctest filter.
 The command fails if the editor returns an error or doctest reports zero
-matching tests. Windows module unit tests are optional.
+matching tests.
 
 ### Pull request checks
 
@@ -127,7 +127,9 @@ For PRs from branches in this repository, **standalone unit tests** runs
 `scons test`. Linux smoke builds its module editor with `tests=yes`, runs
 the headless smoke check, and uploads the editor. **godot-related unit
 tests** starts after Linux smoke succeeds and runs the Sota test suite
-with that editor. The builds use up to five parallel SCons jobs each.
+with that editor. **godot-related unit tests (Windows)** cross-compiles a
+test-enabled Windows module editor and runs the same suite under Wine and
+Xvfb. The builds use up to five parallel SCons jobs each.
 
 Build and unit-test jobs wait for approval from the required reviewer on the
 `sota-pr-checks` environment. Open the workflow run, select
