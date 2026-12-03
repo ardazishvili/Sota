@@ -80,18 +80,18 @@ def repair_linux_editor_archives(godot, arch):
 
 
 def run_godot(platform, mode, arch, target, binary):
-    command = [str(binary), "--headless", "--path", ".", "--script", "res://check.gd"]
-    if platform == "windows" and sys.platform != "win32":
-        command.insert(0, "wine")
-    print(shlex.join(command), flush=True)
     with TemporaryDirectory(prefix="sota-runtime-") as directory:
         project = Path(directory)
-        (project / "project.godot").write_text(
-            'config_version=5\n\n[application]\nconfig/name="Sota build test"\n'
-            '\n[debug]\nfile_logging/enable_file_logging=false\n'
-            'file_logging/enable_file_logging.pc=false\n', encoding="utf-8")
-        shutil.copy2(SMOKE_FIXTURE / "check.gd", project)
-        shutil.copy2(SMOKE_FIXTURE / "honeycomb.tscn", project)
+        shutil.copytree(SMOKE_FIXTURE, project, dirs_exist_ok=True,
+                        ignore=shutil.ignore_patterns(".godot"))
+        if target in TEMPLATES:
+            # Stock templates look for project data beside the executable.
+            if platform == "windows":
+                console_suffix = ".console.exe" if mode == "module" else "_console.exe"
+                executable = binary.with_name(binary.name.removesuffix(console_suffix) + ".exe")
+                shutil.copy2(executable, project)
+            binary = Path(shutil.copy2(binary, project))
+
         (project / ".godot").mkdir()
         (project / ".godot/global_script_class_cache.cfg").write_text("list=[]\n", encoding="utf-8")
         if mode == "extension":
@@ -106,6 +106,10 @@ def run_godot(platform, mode, arch, target, binary):
             (project / ".godot/extension_list.cfg").write_text(
                 "res://addons/sota/sota.gdextension\n", encoding="utf-8")
 
+        command = [str(binary), "--headless"]
+        if platform == "windows" and sys.platform != "win32":
+            command.insert(0, "wine")
+        print(shlex.join(command), flush=True)
         env = dict(os.environ, XDG_DATA_HOME=str(project / "user-data"))
         output = subprocess.run(command, cwd=project, env=env, stdout=subprocess.PIPE,
                                 stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120)

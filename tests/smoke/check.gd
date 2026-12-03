@@ -1,10 +1,10 @@
-extends SceneTree
+extends Node
 
 const HONEYCOMB_SCENE = "res://honeycomb.tscn"
 const EXPECTED_CELL_COUNT = 6
 
 
-func _initialize() -> void:
+func _ready() -> void:
 	for class_name_to_check in [&"RectHexGrid", &"RectHoneycomb", &"HexagonalHoneycomb"]:
 		if not ClassDB.class_exists(class_name_to_check):
 			fail("ClassDB registration: %s is missing" % class_name_to_check)
@@ -37,9 +37,9 @@ func _initialize() -> void:
 		return
 
 	print("Sota runtime check passed")
-	quit()
+	get_tree().quit()
 
 
 func fail(message: String) -> void:
 	push_error("Sota smoke check failed: " + message)
-	quit(1)
+	get_tree().quit(1)
