@@ -1,0 +1,9 @@
+config_version=5
+
+[application]
+config/name="Sota build test"
+run/main_scene="res://check.tscn"
+
+[debug]
+file_logging/enable_file_logging=false
+file_logging/enable_file_logging.pc=false
