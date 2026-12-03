@@ -94,8 +94,6 @@ jobs:
       - &linux_build
         name: Linux build and runtime test
         working-directory: Sota
-        env:
-          SAME_REPOSITORY_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           echo "::group::Wine and stock Godot startup probe"
           uname -srmo
@@ -112,7 +110,7 @@ jobs:
           echo "::endgroup::"
 
           args=()
-          if [[ "$BUILD_SUITE" == smoke && "$SAME_REPOSITORY_PR" == true ]]; then
+          if [[ "$BUILD_SUITE" == smoke ]]; then
             args+=(--linux-editor-test-binary "$RUNNER_TEMP/sota-linux-smoke/godot")
           fi
           flock "$GODOT_SOURCE.sota-build.lock" python3 scripts/test-builds.py \
@@ -125,6 +123,31 @@ jobs:
           name: sota-linux-smoke-editor
           path: ${{ runner.temp }}/sota-linux-smoke/godot
           if-no-files-found: error
+          overwrite: true
+
+      - name: Package and verify the manual test downloads
+        working-directory: Sota
+        run: |
+          python3 scripts/package_manual_tests.py --platform linux \
+            --godot-version "$SOTA_GODOT_VERSION" --editor-dir "$RUNNER_TEMP/sota-linux-smoke" \
+            --output-dir "$RUNNER_TEMP/sota-manual-linux" --verify
+
+      - name: Upload the Linux extension demo
+        uses: actions/upload-artifact@v7
+        with:
+          name: sota-extension-linux-x86_64.zip
+          path: ${{ runner.temp }}/sota-manual-linux/sota-extension-linux-x86_64.zip
+          if-no-files-found: error
+          archive: false
+          overwrite: true
+
+      - name: Upload the Linux module demo
+        uses: actions/upload-artifact@v7
+        with:
+          name: sota-module-linux-x86_64.tar.gz
+          path: ${{ runner.temp }}/sota-manual-linux/sota-module-linux-x86_64.tar.gz
+          if-no-files-found: error
+          archive: false
           overwrite: true
 
   smoke_windows_android:
@@ -143,10 +166,9 @@ jobs:
         env:
           WINEDEBUG: fixme-all
           WINEPREFIX: ${{ runner.temp }}/sota-wine-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
-          SAME_REPOSITORY_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           args=()
-          if [[ "$BUILD_SUITE" == smoke && "$SAME_REPOSITORY_PR" == true ]]; then
+          if [[ "$BUILD_SUITE" == smoke ]]; then
             args+=(--windows-editor-test-directory "$RUNNER_TEMP/sota-windows-smoke")
           fi
           flock "$GODOT_SOURCE.sota-build.lock" xvfb-run -a python3 scripts/test-builds.py \
@@ -161,6 +183,34 @@ jobs:
             ${{ runner.temp }}/sota-windows-smoke/godot.exe
             ${{ runner.temp }}/sota-windows-smoke/godot.console.exe
           if-no-files-found: error
+          overwrite: true
+
+      - name: Package and verify the manual test downloads
+        working-directory: Sota
+        env:
+          WINEDEBUG: '-all'
+          WINEPREFIX: ${{ runner.temp }}/sota-wine-manual
+        run: |
+          xvfb-run -a python3 scripts/package_manual_tests.py --platform windows \
+            --godot-version "$SOTA_GODOT_VERSION" --editor-dir "$RUNNER_TEMP/sota-windows-smoke" \
+            --output-dir "$RUNNER_TEMP/sota-manual-windows" --verify
+
+      - name: Upload the Windows extension demo
+        uses: actions/upload-artifact@v7
+        with:
+          name: sota-extension-windows-x86_64.zip
+          path: ${{ runner.temp }}/sota-manual-windows/sota-extension-windows-x86_64.zip
+          if-no-files-found: error
+          archive: false
+          overwrite: true
+
+      - name: Upload the Windows module demo
+        uses: actions/upload-artifact@v7
+        with:
+          name: sota-module-windows-x86_64.zip
+          path: ${{ runner.temp }}/sota-manual-windows/sota-module-windows-x86_64.zip
+          if-no-files-found: error
+          archive: false
           overwrite: true
 
       - &android_build
