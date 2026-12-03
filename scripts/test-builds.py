@@ -80,15 +80,21 @@ def repair_linux_editor_archives(godot, arch):
 
 
 def run_godot(platform, mode, arch, target, binary):
+    use_wine = platform == "windows" and sys.platform != "win32"
+    if platform == "windows":
+        console_suffix = ".console.exe" if mode == "module" else "_console.exe"
+        executable = binary.with_name(binary.name.removesuffix(console_suffix) + ".exe")
+        if use_wine:
+            # Run Godot directly without the Windows console wrapper's process monitor.
+            binary = executable
+
     with TemporaryDirectory(prefix="sota-runtime-") as directory:
         project = Path(directory)
         shutil.copytree(SMOKE_FIXTURE, project, dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns(".godot"))
         if target in TEMPLATES:
             # Stock templates look for project data beside the executable.
-            if platform == "windows":
-                console_suffix = ".console.exe" if mode == "module" else "_console.exe"
-                executable = binary.with_name(binary.name.removesuffix(console_suffix) + ".exe")
+            if platform == "windows" and not use_wine:
                 shutil.copy2(executable, project)
             binary = Path(shutil.copy2(binary, project))
 
@@ -107,7 +113,7 @@ def run_godot(platform, mode, arch, target, binary):
                 "res://addons/sota/sota.gdextension\n", encoding="utf-8")
 
         command = [str(binary), "--headless"]
-        if platform == "windows" and sys.platform != "win32":
+        if use_wine:
             command.insert(0, "wine")
         print(shlex.join(command), flush=True)
         env = dict(os.environ, XDG_DATA_HOME=str(project / "user-data"))
