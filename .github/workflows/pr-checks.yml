@@ -97,6 +97,20 @@ jobs:
         env:
           SAME_REPOSITORY_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
+          echo "::group::Wine and stock Godot startup probe"
+          uname -srmo
+          id
+          command -v wine
+          wine --version
+          df -h /tmp "$RUNNER_TEMP" "$GODOT_BINARIES"
+          if WINEPREFIX="${WINEPREFIX}-probe" timeout --kill-after=5s 45s \
+            xvfb-run -a wine "$GODOT_BINARIES/windows_debug_x86_64.exe" --version; then
+            echo "Stock Godot startup probe passed"
+          else
+            echo "::warning::Stock Godot startup probe exited with status $?"
+          fi
+          echo "::endgroup::"
+
           args=()
           if [[ "$BUILD_SUITE" == smoke && "$SAME_REPOSITORY_PR" == true ]]; then
             args+=(--linux-editor-test-binary "$RUNNER_TEMP/sota-linux-smoke/godot")
