@@ -127,8 +127,8 @@ jobs:
         if: ${{ !cancelled() && steps.prepare_godot.outcome == 'success' }}
         working-directory: Sota
         env:
-          WINEDEBUG: '-all'
-          WINEPREFIX: ${{ runner.temp }}/sota-wine
+          WINEDEBUG: fixme-all
+          WINEPREFIX: ${{ runner.temp }}/sota-wine-${{ github.run_id }}-${{ github.run_attempt }}-${{ github.job }}
           SAME_REPOSITORY_PR: ${{ github.event.pull_request.head.repo.full_name == github.repository }}
         run: |
           args=()

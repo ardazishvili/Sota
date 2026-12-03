@@ -111,8 +111,14 @@ def run_godot(platform, mode, arch, target, binary):
             command.insert(0, "wine")
         print(shlex.join(command), flush=True)
         env = dict(os.environ, XDG_DATA_HOME=str(project / "user-data"))
-        output = subprocess.run(command, cwd=project, env=env, stdout=subprocess.PIPE,
-                                stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120)
+        try:
+            output = subprocess.run(command, cwd=project, env=env, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True, errors="replace", timeout=120)
+        except subprocess.TimeoutExpired as error:
+            if error.output:
+                # TimeoutExpired carries bytes even when subprocess.run uses text mode.
+                print(error.output.decode(errors="replace"), end="", flush=True)
+            raise
     print(output.stdout, end="", flush=True)
     if output.returncode or "Sota runtime check passed" not in output.stdout.splitlines():
         raise RuntimeError(f"Godot runtime check failed (exit status {output.returncode})")
