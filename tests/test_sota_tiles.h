@@ -15,7 +15,7 @@
 namespace sota::tests {
 
 TEST_CASE("[Sota][SceneTree] Generated tiles retain their mesh associations") {
-  auto *root = SceneTree::get_singleton()->get_root();
+  auto root = SceneTree::get_singleton()->get_root();
   auto *parent = memnew(Node3D);
   root->add_child(parent);
   HexMeshParams params;

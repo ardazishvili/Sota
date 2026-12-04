@@ -49,7 +49,7 @@ Initialize the pinned bindings with `git submodule update --init`. Module cases
 require a Godot source checkout and the Sota checkout directory must be named
 `Sota` for Godot's module registration.
 
-The build script defaults to the Godot 4.6 source checkout. Select a
+The build script defaults to the Godot 4.7 source checkout. Select a
 different pin with `--godot-version` or `SOTA_GODOT_VERSION`. For a
 checkout in a custom location, pass `--godot-source` or `GODOT_SOURCE`.
 The script checks the selected source commit before running module builds.
@@ -58,13 +58,14 @@ The script checks the selected source commit before running module builds.
 | --- | --- | --- |
 | 4.4 | `~/repos/godot` | `4c311cbee68c0b66ff8ebb8b0defdd9979dd2a41` |
 | 4.5 | `~/repos/godot-4.5` | `876b290332ec6f2e6d173d08162a02aa7e6ca46d` |
-| 4.6 (default) | `~/repos/godot-4.6` | `89cea143987d564363e15d207438530651d943ac` |
+| 4.6 | `~/repos/godot-4.6` | `89cea143987d564363e15d207438530651d943ac` |
+| 4.7 (default) | `~/repos/godot-4.7` | `5b4e0cb0fd279832bbdd69fed5354d4e5ad26f88` |
 
-For example, this selects the Godot 4.6 source checkout for a local Linux
+For example, this selects the Godot 4.7 source checkout for a local Linux
 module build:
 
 ```bash
-python3 scripts/test-builds.py --godot-version 4.6 --mode module --platform linux --target editor
+python3 scripts/test-builds.py --godot-version 4.7 --mode module --platform linux --target editor
 ```
 
 For desktop extension tests, pass `--godot-binaries` or `GODOT_BINARIES` with the
@@ -72,19 +73,19 @@ directory containing extracted desktop binaries for the selected Godot version. 
 platform's editor and the contents of the export archive's `templates/`
 directory alongside each other and keep their original filenames. For smoke
 tests, only the desktop debug export templates are needed. On Linux, make
-the Linux editor and templates executable. [Godot 4.6 downloads](https://github.com/godotengine/godot-builds/releases/tag/4.6-stable)
+the Linux editor and templates executable. [Godot 4.7 downloads](https://github.com/godotengine/godot-builds/releases/tag/4.7-stable)
 
 | Platform | Toolchain |
 | --- | --- |
-| Linux | GCC or Clang with C++20 support and the [Godot Linux build dependencies](https://docs.godotengine.org/en/4.6/contributing/development/compiling/compiling_for_linuxbsd.html). |
-| Windows | For Linux cross-builds, use the MinGW-w64 POSIX toolchain and run the headless checks under Wine, for example with `xvfb-run -a`. On Windows, use Visual Studio with Desktop development with C++. [Godot Windows build guide](https://docs.godotengine.org/en/4.6/contributing/development/compiling/compiling_for_windows.html) |
-| Android | Set `ANDROID_HOME` to the SDK directory and install NDK r28b with `sdkmanager 'ndk;28.1.13356709'`. [Godot Android build guide](https://docs.godotengine.org/en/4.6/contributing/development/compiling/compiling_for_android.html) |
+| Linux | GCC or Clang with C++20 support and the [Godot Linux build dependencies](https://docs.godotengine.org/en/4.7/contributing/development/compiling/compiling_for_linuxbsd.html). |
+| Windows | For Linux cross-builds, use the MinGW-w64 POSIX toolchain and run the headless checks under Wine, for example with `xvfb-run -a`. On Windows, use Visual Studio with Desktop development with C++. [Godot Windows build guide](https://docs.godotengine.org/en/4.7/contributing/development/compiling/compiling_for_windows.html) |
+| Android | Set `ANDROID_HOME` to the SDK directory and install NDK r28b with `sdkmanager 'ndk;28.1.13356709'`. [Godot Android build guide](https://docs.godotengine.org/en/4.7/contributing/development/compiling/compiling_for_android.html) |
 
 ```bash
 python3 scripts/test-builds.py --suite smoke --dry-run
 python3 scripts/test-builds.py --suite full --dry-run
-python3 scripts/test-builds.py --suite smoke --godot-source ~/repos/godot-4.6 --godot-binaries ~/godot-4.6 -j4
-python3 scripts/test-builds.py --platform linux --godot-source ~/repos/godot-4.6 --godot-binaries ~/godot-4.6 -j4
+python3 scripts/test-builds.py --suite smoke --godot-source ~/repos/godot-4.7 --godot-binaries ~/godot-4.7 -j4
+python3 scripts/test-builds.py --platform linux --godot-source ~/repos/godot-4.7 --godot-binaries ~/godot-4.7 -j4
 python3 scripts/test-builds.py --platform android --mode extension --target template_release
 ```
 
@@ -98,7 +99,7 @@ so the headless checks can run without the Direct3D 12 SDK dependencies.
 
 ### Windows module unit tests
 
-Use the pinned Godot source version configured for PR checks (4.6 by default).
+Use the pinned Godot source version configured for PR checks (4.7 by default).
 On Windows, run the following from a Visual Studio Developer PowerShell with
 Python and SCons on PATH:
 
@@ -110,7 +111,7 @@ On Linux, the equivalent cross-build uses MinGW-w64 POSIX and runs the
 Windows editor under Wine with Xvfb:
 
 ```bash
-xvfb-run -a python3 scripts/test-builds.py --godot-source ~/repos/godot-4.6 --platform windows --mode module --target editor --windows-module-tests
+xvfb-run -a python3 scripts/test-builds.py --godot-source ~/repos/godot-4.7 --platform windows --mode module --target editor --windows-module-tests
 ```
 
 The option builds the x86-64 module editor with `tests=yes` and
@@ -151,12 +152,12 @@ for Android SDK licenses when the NDK needs to be installed.
 
 The script installs the Linux build tools, MinGW-w64 POSIX, Wine, Xvfb
 and xauth, Android NDK `28.1.13356709`, and the GitHub Actions runner
-application. It defaults to provisioning the pinned Godot 4.6 source
-checkout at `~/repos/godot-4.6`. To provision another pin, run
-`./prepare_self_hosted_runner.sh --godot-version 4.4` or use `4.5`.
+application. It defaults to provisioning the pinned Godot 4.7 source
+checkout at `~/repos/godot-4.7`. To provision another pin, run
+`./prepare_self_hosted_runner.sh --godot-version 4.4` or select `4.5` or `4.6`.
 An existing checkout must already point to the pinned commit. To use that
 version in CI, set the GitHub repository variable `SOTA_GODOT_VERSION`.
-Leave it unset for Godot 4.6. This setting selects the module source and
+Leave it unset for Godot 4.7. This setting selects the module source and
 the desktop binaries used by GDExtension runtime checks.
 Smoke builds reuse the editor outputs in the selected checkout and cache
 GDExtension build outputs, including godot-cpp, in `~/.cache/sota/scons`.
@@ -164,7 +165,7 @@ The test-enabled smoke editor uses a separate SCons suffix in that
 checkout. The full job builds Godot in a fresh temporary checkout.
 Both build suites reuse the stock desktop binaries for GDExtension runtime
 checks from the selected version’s cache, such as
-`~/Downloads/sota-godot-4.6-stable`.
+`~/Downloads/sota-godot-4.7-stable`.
 The first smoke or full job downloads and extracts the Linux and Windows
 export templates. The first full job also downloads the desktop editors.
 
