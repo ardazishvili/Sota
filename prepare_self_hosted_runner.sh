@@ -2,12 +2,12 @@
 set -euo pipefail
 
 if [[ ${1:-} == --help ]]; then
-  echo "Usage: $0 [--godot-version {4.4,4.5,4.6}]"
+  echo "Usage: $0 [--godot-version {4.4,4.5,4.6,4.7}]"
   echo 'Run as the non-root GitHub Actions runner user on Ubuntu x86-64 with sudo access.'
   echo 'Android SDK licenses are accepted interactively when the required NDK is missing.'
   exit
 fi
-godot_version=${SOTA_GODOT_VERSION:-4.6}
+godot_version=${SOTA_GODOT_VERSION:-4.7}
 if [[ $# == 2 && $1 == --godot-version ]]; then
   godot_version=$2
   shift 2

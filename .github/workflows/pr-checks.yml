@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  SOTA_GODOT_VERSION: ${{ vars.SOTA_GODOT_VERSION || '4.6' }}
+  SOTA_GODOT_VERSION: ${{ vars.SOTA_GODOT_VERSION || '4.7' }}
 
 jobs:
   smoke_linux:
