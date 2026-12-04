@@ -9,7 +9,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 
 
-MILESTONES = (3, 4, 5, 6)
+MILESTONES = (3, 4, 5, 6, 2)
+ISSUE_ORDER = {2: (167, 9, 136, 137, 15, 82, 139, 138)}
 TEMPLATE = Path(__file__).with_name("index.html")
 BEGIN = "<!-- roadmap:begin -->"
 END = "<!-- roadmap:end -->"
@@ -32,7 +33,11 @@ def github_items(path):
 
 
 def render_milestone(milestone, issues):
-    issues = sorted(issues, key=lambda issue: (issue["state"] == "closed", issue["number"]))
+    order = {number: position for position, number in enumerate(ISSUE_ORDER.get(milestone["number"], ()))}
+    issues = sorted(
+        issues,
+        key=lambda issue: (order.get(issue["number"], len(order)), issue["state"] == "closed", issue["number"]),
+    )
     closed = sum(issue["state"] == "closed" for issue in issues)
     progress = "<span>No issues assigned</span>"
     details = ""
