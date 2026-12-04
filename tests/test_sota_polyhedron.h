@@ -21,8 +21,8 @@ TEST_CASE("[Sota][SceneTree] Polyhedron processors attach hexagon and pentagon m
   noise->set_seed(253);
   noise->set_frequency(1.5f);
 
-  for (const StringName class_name : {StringName("PrismPolyhedron"), StringName("NoisePolyhedron"),
-                                      StringName("RidgePolyhedron")}) {
+  for (const StringName &class_name : {StringName("PrismPolyhedron"), StringName("NoisePolyhedron"),
+                                       StringName("RidgePolyhedron")}) {
     CAPTURE(class_name);
     Object *instance = ClassDB::instantiate(class_name);
     REQUIRE(instance != nullptr);
