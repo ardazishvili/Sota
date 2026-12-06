@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[node name="Terrain" type="RectRidgeHexGrid"]
+_divisions = 2
+_height = 2
+terrain_log_level = 1
+_width = 2

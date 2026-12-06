@@ -36,6 +36,20 @@ func _ready() -> void:
 		fail("Honeycomb cell count: expected %d, got %d" % [EXPECTED_CELL_COUNT, cell_count])
 		return
 
+	for level in ["phases", "verbose"]:
+		var scene_path = "res://terrain_%s.tscn" % level
+		print("Sota terrain smoke begin: ", level)
+		var terrain_scene = load(scene_path) as PackedScene
+		if terrain_scene == null:
+			fail("Scene load: could not load %s" % scene_path)
+			return
+		var terrain = terrain_scene.instantiate()
+		if terrain == null:
+			fail("Scene instantiation: could not instantiate %s" % scene_path)
+			return
+		terrain.free()
+		print("Sota terrain smoke end: ", level)
+
 	print("Sota runtime check passed")
 	get_tree().quit()
 

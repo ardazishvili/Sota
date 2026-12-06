@@ -27,7 +27,7 @@ scons platform=linuxbsd target=editor arch=x86_64 tests=yes \
 ./bin/godot.linuxbsd.editor.x86_64 --headless --test --test-case='*[Sota]*'
 ```
 
-The **godot-related unit tests** PR check runs after approval on the
+The **godot-related unit tests (Linux)** PR check runs after approval on the
 self-hosted Linux runner labeled `sota-linux`. In CI, `~` is the runner
 service user's home directory.
 

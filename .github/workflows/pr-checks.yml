@@ -268,7 +268,7 @@ jobs:
         run: scons test
 
   godot_module_unit_tests:
-    name: godot-related unit tests
+    name: godot-related unit tests (Linux)
     needs: smoke_linux
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: [self-hosted, linux, x64, sota-linux]
