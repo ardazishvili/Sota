@@ -6,9 +6,8 @@ if COMMAND_LINE_TARGETS == ["test"]:
     SConscript("tests/standalone/SConscript", variant_dir=".cache/standalone", duplicate=0)
     Return()
 
-# Build the editor variant with the instance tracking needed for hot reload.
-if ARGUMENTS.get("target", "template_debug") == "editor":
-    ARGUMENTS.setdefault("use_hot_reload", "yes")
+# Enable instance tracking for GDExtension hot reload, including CI builds.
+ARGUMENTS.setdefault("use_hot_reload", "yes")
 
 # TODO: Do not copy environment after godot-cpp/test is updated <https://github.com/godotengine/godot-cpp/blob/master/test/SConstruct>.
 env = SConscript("godot-cpp/SConstruct", exports={"api_version": "4.7"})

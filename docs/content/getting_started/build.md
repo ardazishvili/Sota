@@ -32,18 +32,19 @@ stock Godot 4.7 editor.
 scons platform=linux target=editor arch=x86_64 use_hot_reload=yes -j4
 ```
 
-The editor build enables `use_hot_reload` by default, and the extension
-descriptor allows Godot to reload the library. Keep the editor open while you
-rebuild with the same command. After the build finishes, switch back to the
-editor window. Godot checks the library for changes when the editor regains
-focus.
+GDExtension builds enable `use_hot_reload` by default, including the
+`template_debug` target used by smoke CI. Pass `use_hot_reload=no` to opt out.
+The extension descriptor allows Godot to reload the library. Keep the editor
+open while you rebuild with the same command. After the build finishes, switch
+back to the editor window. Godot checks the library for changes when the editor
+regains focus.
 
 Existing scene nodes and resources stay in the scene. To see a change to terrain
 generation, trigger a rebuild of the grid, for example by changing its width
 in the Inspector and restoring it. Restart the editor if Godot requests it or
 if a change to registered classes or their properties leaves the open scene
 using stale state. After building `template_debug` for the same platform, rebuild
-the editor variant before resuming hot-reload development.
+the editor variant if you need Sota's editor-specific code.
 
 ## Test the module and GDExtension builds
 
