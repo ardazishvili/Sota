@@ -10,6 +10,13 @@ code as part of their execution.
 A request to implement, fix, or verify an issue does not authorize a build.
 Continue with code inspection and static checks while waiting for approval.
 
+## Planning issue work
+
+When planning work on an issue, consider whether to update:
+
+- Tests, including both standalone and Godot-related tests.
+- Logging, including diagnostics for the affected behavior.
+
 ## GitHub issues and pull requests
 
 When creating a branch to work on an issue, include a short description in the
