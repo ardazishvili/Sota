@@ -128,6 +128,31 @@ def run_godot(platform, mode, arch, target, binary):
     print(output.stdout, end="", flush=True)
     if output.returncode or "Sota runtime check passed" not in output.stdout.splitlines():
         raise RuntimeError(f"Godot runtime check failed (exit status {output.returncode})")
+    check_terrain_logs(output.stdout)
+
+
+def check_terrain_logs(output):
+    phases = (
+        "grid layout", "tile offsets", "tile creation", "tile coordinate mapping",
+        "biome grouping", "height preparation", "final height calculation", "normal calculation",
+    )
+    lines = output.splitlines()
+    for level in ("phases", "verbose"):
+        start = f"Sota terrain smoke begin: {level}"
+        end = f"Sota terrain smoke end: {level}"
+        if start not in lines or end not in lines:
+            raise RuntimeError(f"Missing terrain logging smoke output for {level}")
+        # Module print_line adds spaces between arguments. GDExtension print concatenates them.
+        logs = [" ".join(line.split()) for line in lines[lines.index(start) + 1:lines.index(end)]]
+        for phase in phases:
+            if f"[Sota terrain] Starting {phase}" not in logs:
+                raise RuntimeError(f"{level} scene did not log the start of {phase}")
+            timing = rf"\[Sota terrain\] Finished {phase} in \d+(?:\.\d+)?(?:[eE][+-]?\d+)? ms"
+            if any(re.fullmatch(timing, line) for line in logs) != (level == "verbose"):
+                raise RuntimeError(f"Unexpected timing output for {phase} in the {level} scene")
+        counts = r"\[Sota terrain\] Tiles: [1-9]\d* ?, biome groups: [1-9]\d*"
+        if any(re.fullmatch(counts, line) for line in logs) != (level == "verbose"):
+            raise RuntimeError(f"Unexpected tile and biome group counts in the {level} scene")
 
 
 def run_windows_unit_tests(binary):
