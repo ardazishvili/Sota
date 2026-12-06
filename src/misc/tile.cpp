@@ -38,10 +38,13 @@ Tile::Tile(Ref<TileMesh> mesh, Node3D* parent) : _mesh(mesh) {
 #ifdef SOTA_ENGINE
   if (Engine::get_singleton()->is_editor_hint()) {
     Node* root_scene = EditorInterface::get_singleton()->get_edited_scene_root();
-    this->set_owner(root_scene);
-    _main_mesh_instance->set_owner(root_scene);
-    _static_body->set_owner(root_scene);
-    _collision_shape3d->set_owner(root_scene);
+    // The editor can still be editing another scene while this grid is loaded.
+    if (root_scene && root_scene->is_ancestor_of(this)) {
+      set_owner(root_scene);
+      _main_mesh_instance->set_owner(root_scene);
+      _static_body->set_owner(root_scene);
+      _collision_shape3d->set_owner(root_scene);
+    }
   }
 #endif
 }
