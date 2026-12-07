@@ -16,10 +16,17 @@ struct BiomeThresholds {
   bool is_valid() const;
 };
 
+struct BiomeElevationRange {
+  float min = 0.0f;
+  float max = 0.0f;
+
+  bool is_valid() const;
+};
+
 class BiomeClassifier {
  public:
   BiomeClassifier() = default;
-  explicit BiomeClassifier(BiomeThresholds thresholds);
+  explicit BiomeClassifier(BiomeThresholds thresholds, BiomeElevationRange shared_range = {});
   BiomeClassifier(float water_threshold, float plain_threshold, float hill_threshold);
 
   /// A sample at the sole elevation of flat terrain is classified as water.
@@ -31,6 +38,7 @@ class BiomeClassifier {
 
  private:
   std::optional<BiomeThresholds> _thresholds{BiomeThresholds{}};
+  std::optional<BiomeElevationRange> _shared_range;
 };
 
 }  // namespace sota

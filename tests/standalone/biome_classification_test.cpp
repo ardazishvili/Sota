@@ -119,3 +119,29 @@ TEST_CASE("Flat terrain preserves water at its only elevation") {
   const std::vector<std::vector<Biome>> expected = {{Biome::WATER, Biome::WATER}, {Biome::WATER}};
   CHECK(grid == expected);
 }
+
+TEST_CASE("A shared elevation range makes biome classification independent of chunk bounds") {
+  const BiomeClassifier local;
+  const BiomeClassifier shared({}, {.min = -1.0f, .max = 1.0f});
+
+  CHECK(local.classify_biome(-1.0f, 0.0f, 0.0f) == Biome::MOUNTAIN);
+  CHECK(local.classify_biome(0.0f, 1.0f, 0.0f) == Biome::WATER);
+  CHECK(shared.classify_biome(-1.0f, 0.0f, 0.0f) == Biome::PLAIN);
+  CHECK(shared.classify_biome(0.0f, 1.0f, 0.0f) == Biome::PLAIN);
+
+  const auto grid = shared.classify_biomes(0.0f, 0.0f, {{-2.0f, 0.0f, 2.0f}}, [] {
+    FAIL_CHECK("A finite altitude was left unclassified by the shared range");
+    return Biome::WATER;
+  });
+  const std::vector<std::vector<Biome>> expected = {{Biome::WATER, Biome::PLAIN, Biome::MOUNTAIN}};
+  CHECK(grid == expected);
+}
+
+TEST_CASE("Shared elevation ranges require finite increasing bounds") {
+  using sota::BiomeElevationRange;
+  const BiomeElevationRange reversed{.min = 1.0f, .max = -1.0f};
+  const BiomeElevationRange non_finite{.min = 0.0f, .max = std::numeric_limits<float>::infinity()};
+  CHECK_FALSE(BiomeElevationRange{}.is_valid());
+  CHECK_FALSE(reversed.is_valid());
+  CHECK_FALSE(non_finite.is_valid());
+}

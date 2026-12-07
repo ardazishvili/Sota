@@ -133,6 +133,11 @@ void RidgeHexGrid::calculate_geometry() {
 }
 
 void RidgeHexGrid::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("set_biome_elevation_range", "range"), &RidgeHexGrid::set_biome_elevation_range);
+  ClassDB::bind_method(D_METHOD("get_biome_elevation_range"), &RidgeHexGrid::get_biome_elevation_range);
+  ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "biome_elevation_range"), "set_biome_elevation_range",
+               "get_biome_elevation_range");
+
   ClassDB::bind_method(D_METHOD("set_terrain_log_level", "level"), &RidgeHexGrid::set_terrain_log_level);
   ClassDB::bind_method(D_METHOD("get_terrain_log_level"), &RidgeHexGrid::get_terrain_log_level);
   ADD_PROPERTY(PropertyInfo(Variant::INT, "terrain_log_level", PROPERTY_HINT_ENUM, "Off,Phases,Verbose"),
@@ -256,6 +261,23 @@ void RidgeHexGrid::set_biomes_plain_hill_gain(float p_biomes_plain_hill_gain) {
   init();
 }
 
+void RidgeHexGrid::set_biome_elevation_range(Vector2 range) {
+  const BiomeElevationRange bounds{static_cast<float>(range.x), static_cast<float>(range.y)};
+  if (range != Vector2() && !bounds.is_valid()) {
+    printerr("Invalid biome elevation range. Supply an increasing finite range or (0, 0) for local bounds.");
+    return;
+  }
+  if (bounds.min == _biome_elevation_range.min && bounds.max == _biome_elevation_range.max) {
+    return;
+  }
+  _biome_elevation_range = bounds;
+  init();
+}
+
+Vector2 RidgeHexGrid::get_biome_elevation_range() const {
+  return Vector2(_biome_elevation_range.min, _biome_elevation_range.max);
+}
+
 void RidgeHexGrid::set_biomes_noise(const Ref<FastNoiseLite> p_biomes_noise) {
   _biomes_noise = p_biomes_noise;
   if (_biomes_noise.ptr()) {
@@ -355,7 +377,7 @@ std::vector<std::vector<Biome>> RidgeHexGrid::calculate_biomes() {
     }
   }
 
-  return BiomeCalculator().calculate_biomes(min_z, max_z, altitudes);
+  return BiomeCalculator({}, _biome_elevation_range).calculate_biomes(min_z, max_z, altitudes);
 }
 
 Ref<RidgeMesh> RidgeHexGrid::make_biome_mesh(Biome biome, int id, Vector3i layout) {
