@@ -5,7 +5,7 @@
 #include <vector>     // for vector
 
 #include "core/general_utility.h"  // for VolumeMeshProc...
-#include "core/hex_mesh.h"         // for HexMesh, HexMe...
+#include "core/hex_mesh.h"         // for RegularHexMesh, HexMe...
 #include "core/mesh.h"             // for Orientation
 #include "misc/discretizer.h"      // for Dicretizer
 #include "misc/types.h"            // for GroupedMeshVer...
@@ -21,13 +21,13 @@
 namespace sota {
 
 HoneycombHoney::HoneycombHoney(Hexagon hex, HoneycombHoneyMeshParams params)
-    : _hex_mesh(Ref<HexMesh>(memnew(HexMesh(hex, params.hex_mesh_params)))) {
+    : _hex_mesh(Ref<RegularHexMesh>(memnew(RegularHexMesh(hex, params.hex_mesh_params)))) {
   _hex_mesh->init();
   _noise = params.noise;
   _max_level = params.max_level;
   _fill_delta = params.fill_delta;
   _min_offset = params.min_offset;
-  if (params.hex_mesh_params.orientation == Orientation::Plane) {
+  if (_hex_mesh->get_orientation() == Orientation::Plane) {
     _processor = std::make_unique<FlatMeshProcessor>(FlatMeshProcessor());
   } else {
     _processor = std::make_unique<VolumeMeshProcessor>(VolumeMeshProcessor(inner_mesh()->get_vertices()));
@@ -61,7 +61,7 @@ void HoneycombHoney::set_fill_delta(float d) { _fill_delta = d; }
 void HoneycombHoney::set_level(int p_level) {
   _level = p_level;
   auto new_center = _hex_mesh->base().center() + Vector3(0, _min_offset + p_level * _fill_delta, 0);
-  _hex_mesh->set_base(std::make_unique<Hexagon>(make_hexagon_at_position(new_center, _hex_mesh->get_R() * 2)));
+  _hex_mesh->set_base(std::make_unique<Hexagon>(make_hexagon_at_position(new_center, _hex_mesh->get_diameter())));
 }
 
 void HoneycombHoney::fill() {

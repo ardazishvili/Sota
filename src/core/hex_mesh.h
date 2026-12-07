@@ -20,68 +20,57 @@ namespace sota {
 class Hexagon;
 
 /**
- * @brief Construction settings for a HexMesh built from a supplied Hexagon.
+ * @brief Construction settings for a hex mesh built from a supplied Hexagon.
  *
- * Controls the tile ID, diameter, material, subdivision level, orientation, and tessellation mode.
  * The iterative path also uses the clipping and frame settings.
  */
-struct HexMeshParams {
-  int id{0};
-  float diameter{1};
+class HexMeshParams {
+ public:
+  HexMeshParams(int id, int divisions, Orientation orientation, TesselationMode tesselation_mode,
+                const Ref<Material>& material = {}, ClipOptions clip_options = {}, bool frame_state = false,
+                float frame_offset = 0.0f)
+      : _id(id),
+        _divisions(divisions),
+        _orientation(orientation),
+        _tesselation_mode(tesselation_mode),
+        _material(material),
+        _clip_options(clip_options),
+        _frame_state(frame_state),
+        _frame_offset(frame_offset) {}
 
-  // TODO frame behaviour for RidgeHexGridMap and sub-classes is not clear. Address it in follow-up issue/PR
-  bool frame_state{false};
-  float frame_offset{0.0};
+ private:
+  friend class HexMeshBase;
+  friend class RidgeMesh;
 
-  Ref<Material> material;
-  int divisions{3};
-  ClipOptions clip_options;
-
-  TesselationMode tesselation_mode{TesselationMode::Iterative};
-  // TODO remove default arg field and make ctor instead
-  Orientation orientation{Orientation::Plane};
+  int _id;
+  int _divisions;
+  Orientation _orientation;
+  TesselationMode _tesselation_mode;
+  Ref<Material> _material;
+  ClipOptions _clip_options;
+  // TODO clarify framing for ridge grids and subclasses.
+  bool _frame_state;
+  float _frame_offset;
 };
 
-/**
- * @brief Tessellated mesh generated from a hexagon.
- *
- * Supports iterative and recursive subdivision. The iterative path can clip the surface
- * and add faces along the base edges when the frame is enabled. Changing the diameter
- * rebuilds the mesh around its current center.
- */
-class HexMesh : public SotaMesh {
-  GDCLASS(HexMesh, SotaMesh)
+/// Shared tessellation and UV mapping for meshes built from hexagonal faces.
+class HexMeshBase : public SotaMesh {
+  GDCLASS(HexMeshBase, SotaMesh)
 
  public:
-  HexMesh();
-  HexMesh(const HexMesh& other) = delete;
-  HexMesh(HexMesh&& other) = delete;
-  // copying operator= defined inside GDCLASS
-  HexMesh& operator=(HexMesh&& rhs) = delete;
-
-  void set_diameter(const float p_diameter);
-  float get_diameter() const;
-
   void set_frame_state(bool state) { _frame_state = state; }
   void set_frame_value(float value) { _frame_offset = value; }
 
   void set_clip_options(ClipOptions p_options) { _clip_options = p_options; }
 
-  /// Stores the supplied geometry and settings. Call init() to generate the mesh data.
-  HexMesh(Hexagon hex, HexMeshParams params);
-
  protected:
-  HexMesh(Hexagon hex);
-
+  HexMeshBase();
+  HexMeshBase(Hexagon hex, HexMeshParams params);
   static void _bind_methods();
   void init_impl() override;
 
   void calculate_vertices_recursion();  // not tested e.g. for clips
   void calculate_vertices_iteration();
-
-  float _R;
-  float _r;
-  float _diameter{1};
 
   bool _frame_state{false};
   float _frame_offset{0.0};
@@ -92,27 +81,57 @@ class HexMesh : public SotaMesh {
   void add_frame();
   void calculate_tex_uv1() override;
 
-  void z_clip(float boundary);
+  void z_clip(float boundary, float half_z_step);
+};
+
+/// Regular flat hex mesh. Changing the diameter rebuilds it around its center.
+class RegularHexMesh : public HexMeshBase {
+  GDCLASS(RegularHexMesh, HexMeshBase)
+
+ public:
+  RegularHexMesh();
+  RegularHexMesh(Hexagon hex, HexMeshParams params);
+
+  void set_diameter(float diameter);
+  float get_diameter() const;
+
+ protected:
+  static void _bind_methods();
+
+ private:
+  float _diameter{1.0f};
+};
+
+/// Mesh built from the existing corners of a polyhedron face.
+class IrregularHexMesh : public HexMeshBase {
+  GDCLASS(IrregularHexMesh, HexMeshBase)
+
+ public:
+  IrregularHexMesh() = default;
+  IrregularHexMesh(Hexagon hex, HexMeshParams params) : HexMeshBase(hex, params) {}
+
+ protected:
+  static void _bind_methods() {}
 };
 
 /**
  * @brief TileMesh implementation used for plain hex-grid tiles.
  *
- * Holds a reference to an initialized HexMesh and uses that mesh as the source of the tile ID.
+ * Holds a reference to an initialized RegularHexMesh and uses that mesh as the source of the tile ID.
  */
 class SimpleMesh : public TileMesh {
   GDCLASS(SimpleMesh, TileMesh)
  public:
   SimpleMesh() = default;  // required by godot
   int get_id() override;
-  HexMesh* inner_mesh() const override { return _hex_mesh.ptr(); }
+  RegularHexMesh* inner_mesh() const override { return _hex_mesh.ptr(); }
   SimpleMesh(Hexagon hex, HexMeshParams params);
 
  protected:
   static void _bind_methods() {}
 
  private:
-  Ref<HexMesh> _hex_mesh;
+  Ref<RegularHexMesh> _hex_mesh;
 };
 
 }  // namespace sota

@@ -3,7 +3,7 @@
 #include <memory>  // for allocator_traits<>:...
 
 #include "core/godot_utils.h"          // for clean_children
-#include "core/hex_mesh.h"             // for SimpleMesh, HexMesh...
+#include "core/hex_mesh.h"             // for SimpleMesh, RegularHexMesh...
 #include "core/hexagonal_utility.h"    // for HexagonalUtility
 #include "core/mesh.h"                 // for SotaMesh
 #include "core/rectangular_utility.h"  // for RectangularUtility
@@ -109,13 +109,8 @@ void HexGrid::make_tiles() {
       offset.x += is_odd(val.x) ? pointy_top_x_offset(_diameter) / 2 : 0;
       offset.z = val.x * pointy_top_y_offset(_diameter);
 
-      HexMeshParams params{.id = id,
-                           .diameter = _diameter,
-                           .frame_state = _frame_state,
-                           .frame_offset = _frame_offset,
-                           .material = mat,
-                           .divisions = _divisions,
-                           .clip_options = ClipOptions{}};
+      HexMeshParams params{id, _divisions, Orientation::Plane, TesselationMode::Iterative, mat, {},
+                           _frame_state, _frame_offset};
       Hexagon hex = make_hexagon_at_position(offset, _diameter);
 
       Ref<SimpleMesh> simple_mesh = Ref<SimpleMesh>(memnew(SimpleMesh(hex, params)));

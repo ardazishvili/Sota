@@ -45,14 +45,10 @@ void check_sota_surface(const SotaMesh &mesh) {
 }  // namespace
 
 TEST_CASE("[Sota][SceneTree] Concrete tile meshes supply valid Godot surface arrays") {
-  HexMeshParams hex_params;
-  hex_params.divisions = 1;
-  hex_params.id = 7;
+  const HexMeshParams hex_params{7, 1, Orientation::Plane, TesselationMode::Iterative};
   const Ref<SimpleMesh> simple(memnew(SimpleMesh(make_unit_hexagon(), hex_params)));
 
-  PrismHexMeshParams hex_prism;
-  hex_prism.hex_mesh_params = hex_params;
-  hex_prism.height = 0.25f;
+  const PrismHexMeshParams hex_prism{.hex_mesh_params = hex_params, .height = 0.25f};
   const Ref<PrismHexTile> hex_tile(memnew(PrismHexTile(make_unit_hexagon(), hex_prism)));
 
   PrismPentMeshParams pent_prism;
@@ -75,8 +71,47 @@ TEST_CASE("[Sota][SceneTree] Concrete tile meshes supply valid Godot surface arr
   CHECK(pent_tile->inner_mesh()->get_vertices().size() > pentagon->get_vertices().size());
 }
 
+TEST_CASE("[Sota][SceneTree] Flat hex clipping follows the tile center and diameter") {
+  const Vector3 center(2, 0, 5);
+  const HexMeshParams params{7, 1, Orientation::Plane, TesselationMode::Iterative, {}, {.up = true}};
+  const Ref<RegularHexMesh> mesh(memnew(RegularHexMesh(make_hexagon_at_position(center, 4), params)));
+  mesh->init();
+
+  CHECK(mesh->get_diameter() == doctest::Approx(4));
+  REQUIRE(mesh->get_vertices().size() > 0);
+  bool reaches_clip_line = false;
+  for (const Vector3 &vertex : mesh->get_vertices()) {
+    CHECK(vertex.z <= 6.0001);
+    reaches_clip_line |= vertex.z == doctest::Approx(6);
+  }
+  CHECK(reaches_clip_line);
+
+  mesh->set_diameter(2);
+  CHECK(mesh->get_diameter() == doctest::Approx(2));
+  CHECK(mesh->get_center().is_equal_approx(center));
+}
+
+TEST_CASE("[Sota][SceneTree] Recursive hex meshes tessellate the supplied polyhedron face") {
+  const Vector3 center(0, 3, 0);
+  auto corners = make_hexagon_at_position(center, 4).points();
+  corners[0].y += 0.25f;
+  const Hexagon face(center, corners, Vector3(0, 1, 0));
+  const HexMeshParams params{9, 2, Orientation::Polyhedron, TesselationMode::Recursive};
+  const Ref<IrregularHexMesh> mesh(memnew(IrregularHexMesh(face, params)));
+  mesh->init();
+
+  CHECK_FALSE(mesh->has_method("get_diameter"));
+  CHECK_FALSE(mesh->has_method("set_diameter"));
+  const auto vertices = mesh->get_vertices();
+  REQUIRE(vertices.size() == 6 * 4 * 3);
+  for (int i = 0; i < 6; ++i) {
+    CHECK(vertices[i * 12].is_equal_approx(corners[i]));
+    CHECK(vertices[i * 12 + 1].is_equal_approx((corners[i] + corners[(i + 1) % 6]) / 2));
+  }
+}
+
 TEST_CASE("[Sota][SceneTree] Replacing vertices updates the Godot mesh surface") {
-  Ref<HexMesh> mesh;
+  Ref<RegularHexMesh> mesh;
   mesh.instantiate();
   mesh->init();
   REQUIRE(mesh->get_surface_count() == 1);

@@ -55,7 +55,9 @@ TEST_CASE("[Sota][SceneTree] Polyhedron processors attach hexagon and pentagon m
       const bool hexagon = dynamic_cast<Hexagon *>(wrapper->polygon()) != nullptr;
       if (hexagon) {
         ++hexagons;
-        CHECK(Object::cast_to<HexMesh>(mesh->inner_mesh()) != nullptr);
+        CHECK(Object::cast_to<IrregularHexMesh>(mesh->inner_mesh()) != nullptr);
+        CHECK_FALSE(mesh->inner_mesh()->has_method("get_diameter"));
+        CHECK_FALSE(mesh->inner_mesh()->has_method("set_diameter"));
       } else {
         ++pentagons;
         CHECK(dynamic_cast<Pentagon *>(wrapper->polygon()) != nullptr);

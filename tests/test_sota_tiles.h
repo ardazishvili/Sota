@@ -18,9 +18,7 @@ TEST_CASE("[Sota][SceneTree] Generated tiles retain their mesh associations") {
   auto root = SceneTree::get_singleton()->get_root();
   auto *parent = memnew(Node3D);
   root->add_child(parent);
-  HexMeshParams params;
-  params.divisions = 1;
-  params.id = 23;
+  const HexMeshParams params{23, 1, Orientation::Plane, TesselationMode::Iterative};
   const Ref<SimpleMesh> mesh(memnew(SimpleMesh(make_unit_hexagon(), params)));
   const auto *polyhedron_tile = memnew(PolyhedronTile(mesh, parent));
   CHECK(polyhedron_tile->mesh().ptr() == mesh.ptr());

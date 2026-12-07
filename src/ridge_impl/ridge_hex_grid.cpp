@@ -379,13 +379,8 @@ Ref<RidgeMesh> RidgeHexGrid::make_biome_mesh(Biome biome, int id, Vector3i layou
 
   ClipOptions clip_options = get_clip_options(layout.x, layout.z);
   RidgeHexMeshParams params{
-      .hex_mesh_params = HexMeshParams{.id = id,
-                                       .diameter = _diameter,
-                                       .frame_state = _frame_state,
-                                       .frame_offset = _frame_offset,
-                                       .material = mat,
-                                       .divisions = _divisions,
-                                       .clip_options = clip_options},
+      .hex_mesh_params = HexMeshParams{id, _divisions, Orientation::Plane, TesselationMode::Iterative, mat,
+                                       clip_options, _frame_state, _frame_offset},
       .plain_noise = _plain_noise,
       .ridge_noise = _ridge_noise,
   };

@@ -45,12 +45,8 @@ void PolyhedronRidgeProcessor::configure_hexagon(PolygonWrapper& wrapper, Biome 
                                                  Polyhedron& polyhedron) {
   auto& ridge_polyhedron = dynamic_cast<RidgePolyhedron&>(polyhedron);
   RidgeHexMeshParams params{
-      .hex_mesh_params = HexMeshParams{.id = id,
-                                       .material = mat,
-                                       .divisions = polyhedron._divisions,
-                                       .clip_options = ClipOptions{},
-                                       .tesselation_mode = TesselationMode::Recursive,
-                                       .orientation = Orientation::Polyhedron},
+      .hex_mesh_params = HexMeshParams{id, polyhedron._divisions, Orientation::Polyhedron,
+                                       TesselationMode::Recursive, mat},
       .plain_noise = ridge_polyhedron._plain_noise,
       .ridge_noise = ridge_polyhedron._ridge_noise,
   };
