@@ -8,6 +8,7 @@
 #include <vector>         // for vector
 
 #include "core/tile_mesh.h"  // for TileMesh
+#include "misc/biome_classification.h"  // for BiomeElevationRange
 #include "misc/discretizer.h"
 #include "misc/polyhedron_tile.h"
 #include "misc/types.h"  // for Biome
@@ -27,6 +28,7 @@
 #include "tal/reference.h"  // for Ref
 #include "tal/shader.h"     // for Shader
 #include "tal/texture.h"    // for Texture
+#include "tal/vector2.h"
 #include "tal/vector3.h"    // for Vector3
 #include "tal/vector3i.h"   // for Vector3i
 
@@ -88,6 +90,10 @@ class Polyhedron : public Node3D {
   void set_biomes_noise(const Ref<FastNoiseLite> p_biomes_noise);
   Ref<FastNoiseLite> get_biomes_noise() const;
 
+  /// A zero vector selects local elevation bounds.
+  void set_biome_elevation_range(Vector2 range);
+  Vector2 get_biome_elevation_range() const;
+
   // textures
   void set_plain_texture(const Ref<Texture> p_texture);
   Ref<Texture> get_plain_texture() const;
@@ -108,6 +114,8 @@ class Polyhedron : public Node3D {
 
   std::vector<PolygonWrapper*> _hexagons;
   std::vector<PolygonWrapper*> _pentagons;
+
+  BiomeElevationRange _biome_elevation_range;
 
   static void _bind_methods();
 

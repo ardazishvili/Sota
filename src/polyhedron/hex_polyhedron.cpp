@@ -42,6 +42,11 @@ Polyhedron::Polyhedron() {
 }
 
 void Polyhedron::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("set_biome_elevation_range", "range"), &Polyhedron::set_biome_elevation_range);
+  ClassDB::bind_method(D_METHOD("get_biome_elevation_range"), &Polyhedron::get_biome_elevation_range);
+  ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "biome_elevation_range"), "set_biome_elevation_range",
+               "get_biome_elevation_range");
+
   ClassDB::bind_method(D_METHOD("init"), &Polyhedron::init);
 
   ClassDB::bind_method(D_METHOD("get_patch_resolution"), &Polyhedron::get_patch_resolution);
@@ -97,6 +102,23 @@ void Polyhedron::set_patch_resolution(const int p_patch_resolution) {
 void Polyhedron::set_shader(const Ref<Shader> p_shader) {
   _shader = p_shader;
   init();
+}
+
+void Polyhedron::set_biome_elevation_range(Vector2 range) {
+  const BiomeElevationRange bounds{static_cast<float>(range.x), static_cast<float>(range.y)};
+  if (range != Vector2() && !bounds.is_valid()) {
+    printerr("Invalid biome elevation range. Supply an increasing finite range or (0, 0) for local bounds.");
+    return;
+  }
+  if (bounds.min == _biome_elevation_range.min && bounds.max == _biome_elevation_range.max) {
+    return;
+  }
+  _biome_elevation_range = bounds;
+  init();
+}
+
+Vector2 Polyhedron::get_biome_elevation_range() const {
+  return Vector2(_biome_elevation_range.min, _biome_elevation_range.max);
 }
 
 void Polyhedron::set_biomes_noise(const Ref<FastNoiseLite> p_biomes_noise) {
@@ -280,7 +302,7 @@ void Polyhedron::process_ngons(std::vector<PolygonWrapper*>& ngons, float min_z,
   }
 
   id = 0;
-  BiomeCalculator biome_calculator;
+  BiomeCalculator biome_calculator({}, _biome_elevation_range);
   for (PolygonWrapper* ngon : ngons) {
     Biome biome = biome_calculator.calculate_biome(min_z, max_z, altitudes[id]);
 

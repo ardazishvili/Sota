@@ -7,6 +7,7 @@
 #include <vector>         // for vector
 
 #include "core/hex_grid.h"  // for HexGrid
+#include "misc/biome_classification.h"  // for BiomeElevationRange
 #include "misc/cube_coordinates.h"
 #include "misc/types.h"                     // for Biome, ClipOptions
 #include "ridge_impl/ridge_based_object.h"  // for RidgeBased
@@ -19,6 +20,7 @@
 #include "tal/noise.h"      // for FastNoiseLite
 #include "tal/reference.h"  // for Ref
 #include "tal/texture.h"    // for Texture
+#include "tal/vector2.h"
 #include "tal/vector3.h"
 #include "tal/vector3i.h"
 
@@ -36,6 +38,10 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   void set_biomes_noise(const Ref<FastNoiseLite> p_biomes_noise);
   Ref<FastNoiseLite> get_biomes_noise() const;
+
+  /// A zero vector selects local elevation bounds.
+  void set_biome_elevation_range(Vector2 range);
+  Vector2 get_biome_elevation_range() const;
 
   void set_hex_noise(const Ref<FastNoiseLite> p_hex_noise);
   Ref<FastNoiseLite> get_hex_noise() const;
@@ -95,6 +101,8 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   }
 
   DiscreteVertexToDistance _distance_map;
+
+  BiomeElevationRange _biome_elevation_range;
 
   static void _bind_methods();
 
