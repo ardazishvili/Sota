@@ -1,6 +1,7 @@
 #include "biome_calculator.h"
 
 #include "tal/godot_core.h"
+#include "tal/godot_string.h"
 
 namespace sota {
 namespace {
@@ -10,8 +11,9 @@ BiomeThresholds resolve_thresholds(BiomeThresholds thresholds) {
     return thresholds;
   }
 
-  printerr("Invalid biome thresholds (water: ", thresholds.water, ", plain: ", thresholds.plain,
-           ", hill: ", thresholds.hill, "). Using the default biome thresholds.");
+  printerr(String("Invalid biome thresholds (water: ") + String::num(thresholds.water) +
+           ", plain: " + String::num(thresholds.plain) + ", hill: " + String::num(thresholds.hill) +
+           "). Using the default biome thresholds.");
   return {};
 }
 
