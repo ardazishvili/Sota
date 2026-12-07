@@ -10,7 +10,8 @@
 namespace sota::tests {
 
 TEST_CASE("[Sota][SceneTree] Concrete classes can be instantiated through ClassDB") {
-  for (const char *name : {"RectHexGrid", "HexMesh", "BiomeTile", "Terraformer", "RectHoneycomb", "PrismPolyhedron"}) {
+  for (const char *name : {"RectHexGrid", "RegularHexMesh", "BiomeTile", "Terraformer",
+                           "RectHoneycomb", "PrismPolyhedron"}) {
     CAPTURE(name);
     REQUIRE(ClassDB::class_exists(name));
     REQUIRE(ClassDB::can_instantiate(name));
@@ -24,8 +25,8 @@ TEST_CASE("[Sota][SceneTree] Concrete classes can be instantiated through ClassD
   }
 }
 
-TEST_CASE("[Sota][SceneTree] HexMesh exposes the diameter property and methods") {
-  Ref<RefCounted> mesh(Object::cast_to<RefCounted>(ClassDB::instantiate("HexMesh")));
+TEST_CASE("[Sota][SceneTree] RegularHexMesh exposes the diameter property and methods") {
+  Ref<RefCounted> mesh(Object::cast_to<RefCounted>(ClassDB::instantiate("RegularHexMesh")));
   REQUIRE(mesh.is_valid());
   CHECK(mesh->has_method("get_diameter"));
   CHECK(mesh->has_method("set_diameter"));

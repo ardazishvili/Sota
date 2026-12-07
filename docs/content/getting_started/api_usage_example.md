@@ -19,7 +19,7 @@ extends RectHexGridMap
 
 @export var noise : FastNoiseLite
 
-func get_heightmap_from_noise(hex : HexMesh, noise : FastNoiseLite):
+func get_heightmap_from_noise(hex : RegularHexMesh, noise : FastNoiseLite):
 	var result : PackedVector3Array
 	var vertices = hex.get_vertices()
 	for v : Vector3 in vertices:

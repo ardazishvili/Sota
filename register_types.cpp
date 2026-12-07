@@ -42,9 +42,12 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
 
   // meshes - contains vertices, normals, etc
   GDREGISTER_ABSTRACT_CLASS(sota::SotaMesh);
-  GDREGISTER_CLASS(sota::HexMesh);
+  GDREGISTER_ABSTRACT_CLASS(sota::HexMeshBase);
+  GDREGISTER_CLASS(sota::RegularHexMesh);
+  GDREGISTER_ABSTRACT_CLASS(sota::IrregularHexMesh);
   GDREGISTER_CLASS(sota::PentMesh);
   GDREGISTER_CLASS(sota::PrismHexMesh);
+  GDREGISTER_ABSTRACT_CLASS(sota::IrregularPrismHexMesh);
   GDREGISTER_CLASS(sota::PrismPentMesh);
 
   // Grids made of hexes

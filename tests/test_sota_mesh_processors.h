@@ -11,8 +11,7 @@
 namespace sota::tests {
 
 TEST_CASE("[Sota][SceneTree] Smooth shading writes shared normals to the correct mesh vertices") {
-  HexMeshParams params;
-  params.divisions = 1;
+  const HexMeshParams params{0, 1, Orientation::Plane, TesselationMode::Iterative};
   const Ref<SimpleMesh> first(memnew(SimpleMesh(make_unit_hexagon(), params)));
   const Ref<SimpleMesh> second(memnew(SimpleMesh(make_unit_hexagon(), params)));
   const Vector3 shared(0, 0, 0);

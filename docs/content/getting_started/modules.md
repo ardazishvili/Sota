@@ -5,7 +5,7 @@ Sota framefork consists of different modules, i.e. groups of classes. For exampl
 
 ## Core and primitives
 
-* Meshes. `SotaMesh`, `HexMesh` , etc. are aim to solve problem of tesselation of some object, e.g. hexagon or pentagon. They store all required properties such as vertices, normals, tangents as well as well as Sota-specific fields, e.g. tesselation type.
+* Meshes. `SotaMesh`, `RegularHexMesh` , etc. are aim to solve problem of tesselation of some object, e.g. hexagon or pentagon. They store all required properties such as vertices, normals, tangents as well as well as Sota-specific fields, e.g. tesselation type.
 
     ![mesh_object](/pics/mesh_objects.png)
 * Utilities. There are 2 types of utilities: godot-related and general. For example, general utilities may be used to get distance from inner point of some polygon to nearest border line. Godot-related are useful e.g. for freeing resouces of Godot engine

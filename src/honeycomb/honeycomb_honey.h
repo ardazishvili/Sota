@@ -5,7 +5,7 @@
 #include <utility>  // for pair
 
 #include "core/general_utility.h"  // for MeshProcessor
-#include "core/hex_mesh.h"         // for HexMesh, HexMeshParams
+#include "core/hex_mesh.h"         // for RegularHexMesh, HexMeshParams
 #include "core/tile_mesh.h"        // for TileMesh
 #include "misc/types.h"            // for GroupedMeshVertices
 #include "tal/noise.h"             // for FastNoiseLite
@@ -57,7 +57,7 @@ class HoneycombHoney : public TileMesh {
   bool is_full() const;
   bool is_empty() const;
 
-  HexMesh* inner_mesh() const override { return _hex_mesh.ptr(); }
+  RegularHexMesh* inner_mesh() const override { return _hex_mesh.ptr(); }
   int get_id() override { return _hex_mesh->get_id(); }
 
   HoneycombHoney(Hexagon hex, HoneycombHoneyMeshParams params);
@@ -74,7 +74,7 @@ class HoneycombHoney : public TileMesh {
   bool _locked{false};
   std::unique_ptr<MeshProcessor> _processor;
 
-  Ref<HexMesh> _hex_mesh;
+  Ref<RegularHexMesh> _hex_mesh;
 
   void recalculate_vertices_update(float surplus);
 

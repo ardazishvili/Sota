@@ -18,51 +18,37 @@
 
 namespace sota {
 
-SimpleMesh::SimpleMesh(Hexagon hex, HexMeshParams params) : _hex_mesh(Ref<HexMesh>(memnew(HexMesh(hex, params)))) {
+SimpleMesh::SimpleMesh(Hexagon hex, HexMeshParams params)
+    : _hex_mesh(Ref<RegularHexMesh>(memnew(RegularHexMesh(hex, params)))) {
   _hex_mesh->init();
 }
 
 int SimpleMesh::get_id() { return _hex_mesh->get_id(); }
 
-HexMesh::HexMesh() : SotaMesh(std::make_unique<Hexagon>(make_unit_hexagon())) {
-  _R = radius(_diameter);
-  _r = small_radius(_diameter);
+HexMeshBase::HexMeshBase() : SotaMesh(std::make_unique<Hexagon>(make_unit_hexagon())) {}
 
+RegularHexMesh::RegularHexMesh() {
   init();  // for init in godot
 }
 
-HexMesh::HexMesh(Hexagon hex, HexMeshParams params) : SotaMesh(std::make_unique<Hexagon>(hex)) {
-  _R = radius(_diameter);
-  _r = small_radius(_diameter);
-
-  _id = params.id;
-  _diameter = params.diameter;
-  _frame_state = params.frame_state;
-  _frame_offset = params.frame_offset;
-  set_material(params.material);
-  _divisions = params.divisions;
-  _clip_options = params.clip_options;
-  _tesselation_mode = params.tesselation_mode;
-  _orientation = params.orientation;
+RegularHexMesh::RegularHexMesh(Hexagon hex, HexMeshParams params) : HexMeshBase(hex, params) {
+  const auto corners = hex.points();
+  _diameter = corners[0].distance_to(corners[3]);
 }
 
-HexMesh::HexMesh(Hexagon hex) : SotaMesh(std::make_unique<Hexagon>(hex)) {
-  auto params = HexMeshParams{};
-  _R = radius(_diameter);
-  _r = small_radius(_diameter);
-
-  _id = params.id;
-  _diameter = params.diameter;
-  _frame_state = params.frame_state;
-  _frame_offset = params.frame_offset;
-  set_material(params.material);
-  _divisions = params.divisions;
-  _clip_options = params.clip_options;
-  _tesselation_mode = params.tesselation_mode;
-  _orientation = params.orientation;
+HexMeshBase::HexMeshBase(Hexagon hex, HexMeshParams params)
+    : SotaMesh(std::make_unique<Hexagon>(hex)),
+      _frame_state(params._frame_state),
+      _frame_offset(params._frame_offset),
+      _clip_options(params._clip_options) {
+  _id = params._id;
+  set_material(params._material);
+  _divisions = params._divisions;
+  _tesselation_mode = params._tesselation_mode;
+  _orientation = params._orientation;
 }
 
-void HexMesh::init_impl() {
+void HexMeshBase::init_impl() {
   if (_tesselation_mode == TesselationMode::Iterative) {
     calculate_vertices_iteration();
     if (_frame_state) {
@@ -74,37 +60,33 @@ void HexMesh::init_impl() {
   recalculate_all_except_vertices();
 }
 
-void HexMesh::_bind_methods() {
-  ClassDB::bind_method(D_METHOD("get_diameter"), &HexMesh::get_diameter);
-  ClassDB::bind_method(D_METHOD("set_diameter", "p_diameter"), &HexMesh::set_diameter);
-  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "diameter"), "set_diameter", "get_diameter");
-
-  // Interface
-  ClassDB::bind_method(D_METHOD("get_id"), &HexMesh::get_id);
+void HexMeshBase::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("get_id"), &HexMeshBase::get_id);
 }
 
-void HexMesh::add_frame() {
+void RegularHexMesh::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("get_diameter"), &RegularHexMesh::get_diameter);
+  ClassDB::bind_method(D_METHOD("set_diameter", "p_diameter"), &RegularHexMesh::set_diameter);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "diameter"), "set_diameter", "get_diameter");
+}
+
+void HexMeshBase::add_frame() {
   for (int i = 0; i < 6; ++i) {
     auto corner_points = _base_ngon->points();
     add_face_to_base_edge(Edge{.a = corner_points[i], .b = corner_points[(i + 1) % 6]}, -_frame_offset);
   }
 }
 
-void HexMesh::set_diameter(const float p_diameter) {
+void RegularHexMesh::set_diameter(const float p_diameter) {
   _diameter = p_diameter > 0 ? p_diameter : 0;
-  _R = radius(_diameter);
-  _r = small_radius(_diameter);
-
-  _base_ngon = std::make_unique<Hexagon>(make_hexagon_at_position(_base_ngon->center(), p_diameter));
+  _base_ngon = std::make_unique<Hexagon>(make_hexagon_at_position(_base_ngon->center(), _diameter));
   init();
 }
 
-float HexMesh::get_diameter() const { return _diameter; }
+float RegularHexMesh::get_diameter() const { return _diameter; }
 
-void HexMesh::z_clip(float boundary) {
-  float z_step = _R / _divisions;
-  float half_z_step = z_step / 2;
-
+void HexMeshBase::z_clip(float boundary, float half_z_step) {
+  const float center_z = _base_ngon->center().z;
   Vector3Array filtered;
   int n = vertices_.size();
   for (int i = 0; i < n; i += 3) {
@@ -114,28 +96,28 @@ void HexMesh::z_clip(float boundary) {
     int vertices_to_fix = 0;
     Vector3* to_fix;
     if (boundary > 0) {
-      if (p0.z > (boundary + EPSILON)) {
+      if (p0.z - center_z > (boundary + EPSILON)) {
         ++vertices_to_fix;
         to_fix = &p0;
       }
-      if (p1.z > (boundary + EPSILON)) {
+      if (p1.z - center_z > (boundary + EPSILON)) {
         ++vertices_to_fix;
         to_fix = &p1;
       }
-      if (p2.z > (boundary + EPSILON)) {
+      if (p2.z - center_z > (boundary + EPSILON)) {
         ++vertices_to_fix;
         to_fix = &p2;
       }
     } else {
-      if (p0.z < (boundary - EPSILON)) {
+      if (p0.z - center_z < (boundary - EPSILON)) {
         ++vertices_to_fix;
         to_fix = &p0;
       }
-      if (p1.z < (boundary - EPSILON)) {
+      if (p1.z - center_z < (boundary - EPSILON)) {
         ++vertices_to_fix;
         to_fix = &p1;
       }
-      if (p2.z < (boundary - EPSILON)) {
+      if (p2.z - center_z < (boundary - EPSILON)) {
         ++vertices_to_fix;
         to_fix = &p2;
       }
@@ -157,7 +139,7 @@ void HexMesh::z_clip(float boundary) {
   vertices_ = filtered;
 }
 
-void HexMesh::calculate_vertices_recursion() {
+void HexMeshBase::calculate_vertices_recursion() {
   vertices_.clear();
   auto corner_points = _base_ngon->points();
   Vector3 c = (corner_points[0] + corner_points[3]) / 2;
@@ -167,7 +149,7 @@ void HexMesh::calculate_vertices_recursion() {
   return;
 }
 
-void HexMesh::calculate_vertices_iteration() {
+void HexMeshBase::calculate_vertices_iteration() {
   vertices_.clear();
 
   auto corner_points = _base_ngon->points();
@@ -210,10 +192,9 @@ void HexMesh::calculate_vertices_iteration() {
     }
   }
 
-  if (_clip_options.down) {
-    z_clip(-_R / 2);
-  } else if (_clip_options.up) {
-    z_clip(_R / 2);
+  if (_clip_options.down || _clip_options.up) {
+    const float half_radius = radius(corner_points[0].distance_to(corner_points[3])) / 2;
+    z_clip(_clip_options.down ? -half_radius : half_radius, half_radius / _divisions);
   }
 
   if (_clip_options.left) {
@@ -236,13 +217,13 @@ void HexMesh::calculate_vertices_iteration() {
   }
 }
 
-void HexMesh::calculate_tex_uv1() {
+void HexMeshBase::calculate_tex_uv1() {
   tex_uv1_.clear();
 
   auto corner_points = _base_ngon->points();
 
   Vector3 c = (corner_points[0] + corner_points[3]) / 2;
-  float diameter = (corner_points[3] - corner_points[0]).length();
+  float diameter = corner_points[0].distance_to(corner_points[3]);
   float R = radius(diameter);
   float r = small_radius(diameter);
   Vector3 direction0 = (corner_points[3] - corner_points[0]).normalized();

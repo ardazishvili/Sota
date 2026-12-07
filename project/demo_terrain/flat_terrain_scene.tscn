@@ -38,7 +38,7 @@ material = SubResource("ShaderMaterial_2toje")
 render_priority = 0
 shader = ExtResource("1_pum5v")
 
-[sub_resource type="HexMesh" id="HexMesh_i6ufk"]
+[sub_resource type="RegularHexMesh" id="HexMesh_i6ufk"]
 divisions = 2
 material = SubResource("ShaderMaterial_djkpx")
 

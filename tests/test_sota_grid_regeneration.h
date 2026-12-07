@@ -58,7 +58,7 @@ TEST_CASE("[Sota][SceneTree] Hex grids replace generated nodes and meshes when r
       CHECK(grid->get_child(i)->get_class() == "OffsetTile");
       Object *mesh = resized_meshes[i];
       REQUIRE(mesh != nullptr);
-      CHECK(mesh->get_class() == "HexMesh");
+      CHECK(mesh->get_class() == "RegularHexMesh");
       CHECK_FALSE(initial_meshes.has(resized_meshes[i]));
     }
   }

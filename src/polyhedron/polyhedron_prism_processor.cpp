@@ -3,7 +3,7 @@
 #include <unordered_map>  // for unordered_map
 #include <vector>         // for vector
 
-#include "core/hex_mesh.h"               // for HexMeshParams, HexMesh
+#include "core/hex_mesh.h"               // for HexMeshParams
 #include "core/mesh.h"                   // for Orientation, Orient...
 #include "core/pent_mesh.h"              // for PentagonMeshParams
 #include "core/tile_mesh.h"              // for TileMesh
@@ -23,12 +23,8 @@ namespace sota {
 void PolyhedronPrismProcessor::configure_hexagon(PolygonWrapper& wrapper, Biome biome, int& id, Ref<ShaderMaterial> mat,
                                                  Polyhedron& polyhedron) {
   auto& prism_polyhedron = dynamic_cast<PrismPolyhedron&>(polyhedron);
-  PrismHexMeshParams params{.hex_mesh_params = HexMeshParams{.id = id,
-                                                             .material = mat,
-                                                             .divisions = polyhedron._divisions,
-                                                             .clip_options = ClipOptions(),
-                                                             .tesselation_mode = TesselationMode::Recursive,
-                                                             .orientation = Orientation::Polyhedron},
+  PrismHexMeshParams params{.hex_mesh_params = HexMeshParams{id, polyhedron._divisions, Orientation::Polyhedron,
+                                                             TesselationMode::Recursive, mat},
                             .height = prism_polyhedron._prism_heights[biome]};
 
   auto& hex = *dynamic_cast<Hexagon*>(wrapper.polygon());

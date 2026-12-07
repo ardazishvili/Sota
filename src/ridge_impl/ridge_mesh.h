@@ -9,7 +9,7 @@
 #include <vector>      // for vector
 
 #include "core/general_utility.h"  // for FlatMeshProcessor, MeshProc...
-#include "core/hex_mesh.h"         // for HexMeshParams, HexMesh
+#include "core/hex_mesh.h"         // for HexMeshParams, RegularHexMesh
 #include "core/mesh.h"             // for SotaMesh, Orientation, Orie...
 #include "core/pent_mesh.h"        // for PentagonMeshParams, PentMesh
 #include "core/tile_mesh.h"        // for TileMesh
@@ -74,7 +74,9 @@ class RidgeMesh : public TileMesh {
 
  protected:
   RidgeMesh(Hexagon hex, RidgeHexMeshParams params)
-      : _mesh(Ref<SotaMesh>(memnew(HexMesh(hex, params.hex_mesh_params)))) {
+      : _mesh(params.hex_mesh_params._orientation == Orientation::Plane
+                  ? Ref<SotaMesh>(memnew(RegularHexMesh(hex, params.hex_mesh_params)))
+                  : Ref<SotaMesh>(memnew(IrregularHexMesh(hex, params.hex_mesh_params)))) {
     _plain_noise = params.plain_noise;
     _ridge_noise = params.ridge_noise;
   }
@@ -119,7 +121,7 @@ template <typename T>
 Ref<RidgeMesh> make_ridge_hex_mesh(Hexagon hex, RidgeHexMeshParams params) {
   auto res = Ref<T>(memnew(T(hex, params)));
   res->init();
-  if (params.hex_mesh_params.orientation == Orientation::Plane) {
+  if (res->inner_mesh()->get_orientation() == Orientation::Plane) {
     res->_processor = std::make_unique<FlatMeshProcessor>(FlatMeshProcessor());
   } else {
     res->_processor = std::make_unique<VolumeMeshProcessor>(VolumeMeshProcessor(res->inner_mesh()->get_vertices()));

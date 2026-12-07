@@ -2,7 +2,7 @@
 
 #include <stdint.h>  // for int32_t
 
-#include "core/hex_mesh.h"   // for HexMesh, HexMeshParams
+#include "core/hex_mesh.h"   // for RegularHexMesh, HexMeshParams
 #include "core/tile_mesh.h"  // for TileMesh
 #include "misc/types.h"      // for GroupedMeshVertices
 #include "tal/camera.h"      // for Camera3D
@@ -39,7 +39,7 @@ class HoneycombCell : public TileMesh {
   void set_selection_material(Ref<ShaderMaterial> p_selection_material);
 
   void calculate_heights(float bottom_offset);
-  HexMesh* inner_mesh() const override { return _hex_mesh.ptr(); }
+  RegularHexMesh* inner_mesh() const override { return _hex_mesh.ptr(); }
 
   HoneycombCell(Hexagon hex, HoneycombCellMeshParams params);
 
@@ -49,7 +49,7 @@ class HoneycombCell : public TileMesh {
  private:
   Ref<FastNoiseLite> _noise;
   Ref<ShaderMaterial> _selection_material;
-  Ref<HexMesh> _hex_mesh;
+  Ref<RegularHexMesh> _hex_mesh;
 
   void handle_mouse_entered();
   void handle_mouse_exited();

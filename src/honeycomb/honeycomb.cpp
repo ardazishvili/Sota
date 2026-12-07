@@ -12,7 +12,7 @@
 #include "core/general_utility.h"      // for GeneralUtility
 #include "core/godot_utils.h"          // for clean_children
 #include "core/hex_grid.h"             // for TilesLayout
-#include "core/hex_mesh.h"             // for HexMesh, HexMeshParams
+#include "core/hex_mesh.h"             // for RegularHexMesh, HexMeshParams
 #include "core/hexagonal_utility.h"    // for HexagonalUtility
 #include "core/mesh.h"                 // for SotaMesh
 #include "core/rectangular_utility.h"  // for RectangularUtility
@@ -319,15 +319,11 @@ void Honeycomb::make_tiles() {
         cell_selection_material->set_shader_parameter("cell_texture", _selection_texture.ptr());
       }
       Hexagon cell_hex = make_hexagon_at_position(cells_offsets[id], _diameter);
-      HoneycombCellMeshParams cell_params{.hex_mesh_params = HexMeshParams{.id = id,
-                                                                           .diameter = _diameter,
-                                                                           .frame_state = _frame_state,
-                                                                           .frame_offset = _frame_offset,
-                                                                           .material = cell_material,
-                                                                           .divisions = _divisions,
-                                                                           .clip_options = ClipOptions{}},
-                                          .noise = _noise,
-                                          .selection_material = cell_selection_material};
+      HoneycombCellMeshParams cell_params{
+          .hex_mesh_params = HexMeshParams{id, _divisions, Orientation::Plane, TesselationMode::Iterative,
+                                          cell_material, {}, _frame_state, _frame_offset},
+          .noise = _noise,
+          .selection_material = cell_selection_material};
 
       Ref<ShaderMaterial> honey_material;
       honey_material.instantiate();
@@ -344,17 +340,13 @@ void Honeycomb::make_tiles() {
       Vector3 honey_offset(xz.x, y, xz.y);
       Hexagon honey_hex = make_hexagon_at_position(honey_offset, _diameter);
 
-      HoneycombHoneyMeshParams honey_params{.hex_mesh_params = HexMeshParams{.id = id + calculate_honey_id_offset(),
-                                                                             .diameter = _diameter,
-                                                                             .frame_state = false,
-                                                                             .frame_offset = 0.0,
-                                                                             .material = honey_material,
-                                                                             .divisions = _divisions,
-                                                                             .clip_options = ClipOptions{}},
-                                            .noise = _noise,
-                                            .max_level = _honey_fill_steps,
-                                            .fill_delta = get_honey_step_value(),
-                                            .min_offset = _honey_min_offset};
+      HoneycombHoneyMeshParams honey_params{
+          .hex_mesh_params = HexMeshParams{id + calculate_honey_id_offset(), _divisions, Orientation::Plane,
+                                          TesselationMode::Iterative, honey_material},
+          .noise = _noise,
+          .max_level = _honey_fill_steps,
+          .fill_delta = get_honey_step_value(),
+          .min_offset = _honey_min_offset};
 
       Ref<HoneycombCell> cell_tile = Ref<HoneycombCell>(memnew(HoneycombCell(cell_hex, cell_params)));
       Ref<HoneycombHoney> honey_tile = Ref<HoneycombHoney>(memnew(HoneycombHoney(honey_hex, honey_params)));

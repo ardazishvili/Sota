@@ -7,7 +7,7 @@
 #include <vector>     // for vector
 
 #include "core/general_utility.h"  // for GeneralUtility
-#include "core/hex_mesh.h"         // for HexMesh
+#include "core/hex_mesh.h"         // for RegularHexMesh
 #include "core/polygon_border_distance.h"
 #include "core/utils.h"            // for cosrp
 #include "misc/discretizer.h"      // for Dicretizer
@@ -26,7 +26,7 @@
 namespace sota {
 
 HoneycombCell::HoneycombCell(Hexagon hex, HoneycombCellMeshParams params)
-    : _hex_mesh(Ref<HexMesh>(memnew(HexMesh(hex, params.hex_mesh_params)))) {
+    : _hex_mesh(Ref<RegularHexMesh>(memnew(RegularHexMesh(hex, params.hex_mesh_params)))) {
   _hex_mesh->init();
   _noise = params.noise;
   _selection_material = params.selection_material;
