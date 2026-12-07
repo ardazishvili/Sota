@@ -9,6 +9,7 @@ namespace sota {
 class BiomeCalculator {
  public:
   BiomeCalculator();
+  explicit BiomeCalculator(BiomeThresholds thresholds);
   BiomeCalculator(float water_threshold, float plain_threshold, float hill_threshold);
   Biome calculate_biome(float min_z, float max_z, float cur_z) const;
   std::vector<std::vector<Biome>> calculate_biomes(float min_z, float max_z, std::vector<std::vector<float>> altitudes);

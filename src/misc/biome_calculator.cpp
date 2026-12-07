@@ -14,6 +14,8 @@ Biome report_unclassified_altitude() {
 
 BiomeCalculator::BiomeCalculator() = default;
 
+BiomeCalculator::BiomeCalculator(BiomeThresholds thresholds) : _classifier(thresholds) {}
+
 BiomeCalculator::BiomeCalculator(float water_threshold, float plain_threshold, float hill_threshold)
     : _classifier(water_threshold, plain_threshold, hill_threshold) {}
 

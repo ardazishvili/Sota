@@ -2,11 +2,13 @@
 
 #include <cmath>
 #include <cstddef>
+#include <limits>
 
 #include "misc/biome_classification.h"
 
 using sota::Biome;
 using sota::BiomeClassifier;
+using sota::BiomeThresholds;
 
 TEST_CASE("Biome cutoffs are inclusive at the top of each altitude band") {
   const BiomeClassifier classifier;
@@ -56,7 +58,7 @@ TEST_CASE("Biome grid preserves row shapes and agrees with scalar classification
 }
 
 TEST_CASE("Custom biome thresholds apply to scalar and grid classification") {
-  const BiomeClassifier classifier(0.125f, 0.5f, 0.875f);
+  const BiomeClassifier classifier(BiomeThresholds{.water = 0.125f, .plain = 0.5f, .hill = 0.875f});
   constexpr float min_z = 0.0f;
   constexpr float max_z = 8.0f;
   const std::vector<std::vector<float>> altitudes = {{1.0f, 1.5f, 4.0f, 4.5f, 7.0f, 7.5f}};
@@ -74,4 +76,31 @@ TEST_CASE("Custom biome thresholds apply to scalar and grid classification") {
     return Biome::WATER;
   });
   CHECK(grid == expected);
+}
+
+TEST_CASE("Biome thresholds require finite ordered cutoffs in the unit interval") {
+  const BiomeThresholds endpoints{.water = 0.0f, .plain = 1.0f, .hill = 1.0f};
+  CHECK(BiomeThresholds{}.is_valid());
+  CHECK(endpoints.is_valid());
+  const BiomeClassifier classifier(endpoints);
+  CHECK(classifier.classify_biome(0.0f, 1.0f, 0.0f) == Biome::WATER);
+  CHECK(classifier.classify_biome(0.0f, 1.0f, 1.0f) == Biome::PLAIN);
+
+  const BiomeThresholds invalid[] = {
+      {.water = -0.1f},
+      {.hill = 1.1f},
+      {.water = 0.7f},
+      {.plain = 0.8f},
+      {.water = std::numeric_limits<float>::quiet_NaN()},
+      {.plain = std::numeric_limits<float>::infinity()},
+      {.hill = -std::numeric_limits<float>::infinity()},
+  };
+
+  for (const auto& thresholds : invalid) {
+    CAPTURE(thresholds.water);
+    CAPTURE(thresholds.plain);
+    CAPTURE(thresholds.hill);
+    CHECK_FALSE(thresholds.is_valid());
+    CHECK_FALSE(BiomeClassifier(thresholds).classify_biome(0.0f, 1.0f, 0.5f).has_value());
+  }
 }
