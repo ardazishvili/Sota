@@ -22,6 +22,7 @@ class BiomeClassifier {
   explicit BiomeClassifier(BiomeThresholds thresholds);
   BiomeClassifier(float water_threshold, float plain_threshold, float hill_threshold);
 
+  /// A sample at the sole elevation of flat terrain is classified as water.
   /// Returns no biome for invalid thresholds or an unclassified altitude.
   std::optional<Biome> classify_biome(float min_z, float max_z, float cur_z) const;
   std::vector<std::vector<Biome>> classify_biomes(float min_z, float max_z,

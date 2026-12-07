@@ -104,3 +104,18 @@ TEST_CASE("Biome thresholds require finite ordered cutoffs in the unit interval"
     CHECK_FALSE(BiomeClassifier(thresholds).classify_biome(0.0f, 1.0f, 0.5f).has_value());
   }
 }
+
+TEST_CASE("Flat terrain preserves water at its only elevation") {
+  const BiomeClassifier classifier;
+  constexpr float elevation = 12.0f;
+  CHECK(classifier.classify_biome(elevation, elevation, elevation) == Biome::WATER);
+  CHECK_FALSE(classifier.classify_biome(elevation, elevation, elevation - 1.0f).has_value());
+  CHECK_FALSE(classifier.classify_biome(elevation, elevation, elevation + 1.0f).has_value());
+
+  const auto grid = classifier.classify_biomes(elevation, elevation, {{elevation, elevation}, {elevation}}, [] {
+    FAIL_CHECK("A sample on flat terrain was left unclassified");
+    return Biome::MOUNTAIN;
+  });
+  const std::vector<std::vector<Biome>> expected = {{Biome::WATER, Biome::WATER}, {Biome::WATER}};
+  CHECK(grid == expected);
+}

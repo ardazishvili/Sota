@@ -9,6 +9,7 @@ namespace sota {
 class BiomeCalculator {
  public:
   BiomeCalculator();
+  /// Logs invalid thresholds once and uses the default cutoffs.
   explicit BiomeCalculator(BiomeThresholds thresholds);
   BiomeCalculator(float water_threshold, float plain_threshold, float hill_threshold);
   Biome calculate_biome(float min_z, float max_z, float cur_z) const;

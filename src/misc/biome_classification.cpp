@@ -20,6 +20,13 @@ std::optional<Biome> BiomeClassifier::classify_biome(float min_z, float max_z, f
     return std::nullopt;
   }
 
+  if (min_z == max_z) {
+    if (std::isfinite(min_z) && cur_z == min_z) {
+      return Biome::WATER;
+    }
+    return std::nullopt;
+  }
+
   const auto amplitude = max_z - min_z;
   const auto water_max_z = min_z + amplitude * _thresholds->water;
   const auto plain_max_z = min_z + amplitude * _thresholds->plain;
