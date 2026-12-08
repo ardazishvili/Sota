@@ -42,6 +42,14 @@ Polyhedron::Polyhedron() {
 }
 
 void Polyhedron::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &Polyhedron::get_biome_preview_tiles);
+  ADD_SIGNAL(MethodInfo("biome_preview_changed"));
+
+  ClassDB::bind_method(D_METHOD("set_biome_settings", "settings"), &Polyhedron::set_biome_settings);
+  ClassDB::bind_method(D_METHOD("get_biome_settings"), &Polyhedron::get_biome_settings);
+  ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "biome_settings", PROPERTY_HINT_RESOURCE_TYPE, "BiomeSettings"),
+               "set_biome_settings", "get_biome_settings");
+
   ClassDB::bind_method(D_METHOD("set_biome_elevation_range", "range"), &Polyhedron::set_biome_elevation_range);
   ClassDB::bind_method(D_METHOD("get_biome_elevation_range"), &Polyhedron::get_biome_elevation_range);
   ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "biome_elevation_range"), "set_biome_elevation_range",
@@ -102,6 +110,42 @@ void Polyhedron::set_patch_resolution(const int p_patch_resolution) {
 void Polyhedron::set_shader(const Ref<Shader> p_shader) {
   _shader = p_shader;
   init();
+}
+
+Array Polyhedron::get_biome_preview_tiles() const {
+  Array tiles;
+  for (const auto* polygons : {&_hexagons, &_pentagons}) {
+    for (auto* tile : *polygons) {
+      Vector3Array points;
+      for (const auto& point : tile->polygon()->points()) {
+        points.push_back(point);
+      }
+      Array entry;
+      entry.push_back(static_cast<int>(tile->biome()));
+      entry.push_back(points);
+      tiles.push_back(entry);
+    }
+  }
+  return tiles;
+}
+
+void Polyhedron::set_biome_settings(const Ref<BiomeSettings>& settings) {
+  if (_biome_settings == settings) {
+    return;
+  }
+  const Callable regenerate(this, "init");
+  if (_biome_settings.is_valid()) {
+    _biome_settings->disconnect("changed", regenerate);
+  }
+  _biome_settings = settings;
+  if (_biome_settings.is_valid()) {
+    _biome_settings->connect("changed", regenerate);
+  }
+  init();
+}
+
+Ref<BiomeSettings> Polyhedron::get_biome_settings() const {
+  return _biome_settings;
 }
 
 void Polyhedron::set_biome_elevation_range(Vector2 range) {
@@ -302,9 +346,13 @@ void Polyhedron::process_ngons(std::vector<PolygonWrapper*>& ngons, float min_z,
   }
 
   id = 0;
-  BiomeCalculator biome_calculator({}, _biome_elevation_range);
+  const auto thresholds = _biome_settings.is_valid() ? _biome_settings->thresholds() : BiomeThresholds{};
+  const auto preset_range = _biome_settings.is_valid() ? _biome_settings->elevation_range() : BiomeElevationRange{};
+  const auto range = preset_range.is_valid() ? preset_range : _biome_elevation_range;
+  BiomeCalculator biome_calculator(thresholds, range);
   for (PolygonWrapper* ngon : ngons) {
     Biome biome = biome_calculator.calculate_biome(min_z, max_z, altitudes[id]);
+    ngon->set_biome(biome);
 
     Ref<ShaderMaterial> mat;
     mat.instantiate();
@@ -343,6 +391,7 @@ void Polyhedron::init() {
 
   process_cells();
   calculate_normals();
+  emit_signal("biome_preview_changed");
 }
 
 }  // namespace sota

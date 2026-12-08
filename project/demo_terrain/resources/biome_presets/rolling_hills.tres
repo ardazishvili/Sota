@@ -1,0 +1,5 @@
+[gd_resource type="BiomeSettings" format=3]
+
+[resource]
+resource_name = "Rolling Hills"
+thresholds = Vector3(0.12, 0.57, 0.92)

@@ -16,6 +16,7 @@ using ClassDB = godot::ClassDB;
 using UtilityFunctions = godot::UtilityFunctions;
 using Variant = godot::Variant;
 using PropertyInfo = godot::PropertyInfo;
+using MethodInfo = godot::MethodInfo;
 using ModuleInitializationLevel = godot::ModuleInitializationLevel;
 using GDExtensionBinding = godot::GDExtensionBinding;
 constexpr godot::PropertyHint PROPERTY_HINT_ENUM = godot::PROPERTY_HINT_ENUM;

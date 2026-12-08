@@ -1,0 +1,117 @@
+[gd_scene format=3]
+
+[ext_resource type="BiomeSettings" path="res://demo_terrain/resources/biome_presets/archipelago.tres" id="1_archipelago"]
+[ext_resource type="BiomeSettings" path="res://demo_terrain/resources/biome_presets/rolling_hills.tres" id="2_rolling_hills"]
+[ext_resource type="BiomeSettings" path="res://demo_terrain/resources/biome_presets/alpine.tres" id="3_alpine"]
+[ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_biomes_noise.tres" id="4_biome_noise"]
+[ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="5_plain_noise"]
+[ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_mountain_noise.tres" id="6_ridge_noise"]
+[ext_resource type="Texture2D" path="res://demo_terrain/textures/yellow_grass.png" id="7_plain"]
+[ext_resource type="Texture2D" path="res://demo_terrain/textures/grass0.png" id="8_hill"]
+[ext_resource type="Texture2D" path="res://demo_terrain/textures/water.png" id="9_water"]
+[ext_resource type="Texture2D" path="res://demo_terrain/textures/snow.png" id="10_mountain"]
+[ext_resource type="Shader" path="res://demo_terrain/shaders/terrain.gdshader" id="11_terrain"]
+
+[ext_resource type="Script" path="res://demo_terrain/biome_presets_demo.gd" id="12_vegetation"]
+
+[sub_resource type="Environment" id="Environment_demo"]
+background_mode = 1
+background_color = Color(0.085, 0.105, 0.13, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.81, 0.87, 0.98, 1)
+ambient_light_energy = 0.65
+
+[node name="BiomePresetsDemo" type="Node3D"]
+script = ExtResource("12_vegetation")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_demo")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, -35, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 1.15
+shadow_enabled = true
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 19, 17.4)
+rotation_degrees = Vector3(-55, 0, 0)
+keep_aspect = 1
+projection = 1
+size = 19.5
+current = true
+
+[node name="Archipelago" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(-4.763, 0, -5.3)
+biome_settings = ExtResource("1_archipelago")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+noise_biomes = ExtResource("4_biome_noise")
+noise_plain_hill = ExtResource("5_plain_noise")
+noise_mountain_water = ExtResource("6_ridge_noise")
+texture_plain = ExtResource("7_plain")
+texture_hill = ExtResource("8_hill")
+texture_water = ExtResource("9_water")
+texture_mountain = ExtResource("10_mountain")
+_divisions = 7
+_shader = ExtResource("11_terrain")
+_size = 5
+
+[node name="ArchipelagoLabel" type="Label3D" parent="."]
+position = Vector3(0, 0.15, 3.8)
+billboard = 1
+modulate = Color(0.9, 0.94, 1, 1)
+text = "Archipelago"
+font_size = 54
+outline_size = 0
+pixel_size = 0.014
+
+[node name="RollingHills" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(-10.013, 0, 5.3)
+biome_settings = ExtResource("2_rolling_hills")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+noise_biomes = ExtResource("4_biome_noise")
+noise_plain_hill = ExtResource("5_plain_noise")
+noise_mountain_water = ExtResource("6_ridge_noise")
+texture_plain = ExtResource("7_plain")
+texture_hill = ExtResource("8_hill")
+texture_water = ExtResource("9_water")
+texture_mountain = ExtResource("10_mountain")
+_divisions = 7
+_shader = ExtResource("11_terrain")
+_size = 5
+
+[node name="RollingHillsLabel" type="Label3D" parent="."]
+position = Vector3(-5.25, 0.15, 14.4)
+billboard = 1
+modulate = Color(0.9, 0.94, 1, 1)
+text = "Rolling Hills"
+font_size = 54
+outline_size = 0
+pixel_size = 0.014
+
+[node name="Alpine" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(0.487, 0, 5.3)
+biome_settings = ExtResource("3_alpine")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+noise_biomes = ExtResource("4_biome_noise")
+noise_plain_hill = ExtResource("5_plain_noise")
+noise_mountain_water = ExtResource("6_ridge_noise")
+texture_plain = ExtResource("7_plain")
+texture_hill = ExtResource("8_hill")
+texture_water = ExtResource("9_water")
+texture_mountain = ExtResource("10_mountain")
+_divisions = 7
+_shader = ExtResource("11_terrain")
+_size = 5
+
+[node name="AlpineLabel" type="Label3D" parent="."]
+position = Vector3(5.25, 0.15, 14.4)
+billboard = 1
+modulate = Color(0.9, 0.94, 1, 1)
+text = "Alpine"
+font_size = 54
+outline_size = 0
+pixel_size = 0.014

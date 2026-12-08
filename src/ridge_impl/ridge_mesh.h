@@ -91,6 +91,7 @@ class RidgeMesh : public TileMesh {
 
   Vector3Array _initial_vertices;
 
+  std::set<int> get_exclude_border_set() const;
   void shift_compress();
   void calculate_ridge_based_heights(std::function<double(double, double, double)> interpolation_func,
                                      float ridge_offset, DiscreteVertexToDistance& distance_map, int divisions);
@@ -113,8 +114,6 @@ class RidgeMesh : public TileMesh {
 
   template <typename T>
   friend Ref<RidgeMesh> make_ridge_hex_mesh(Hexagon hex, RidgeHexMeshParams params);
-
-  std::set<int> get_exclude_border_set() const;
 };
 
 template <typename T>

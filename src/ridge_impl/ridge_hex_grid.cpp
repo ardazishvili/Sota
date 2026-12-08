@@ -96,6 +96,7 @@ void RidgeHexGrid::init() {
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("grid layout", [this] { init_col_row_layout(); });
   if (_col_row_layout.empty()) {
+    emit_signal("biome_preview_changed");
     return;
   }
 
@@ -103,6 +104,7 @@ void RidgeHexGrid::init() {
   log.run("tile creation", [this] { make_tiles(); });
 
   calculate_geometry();
+  emit_signal("biome_preview_changed");
 }
 
 void RidgeHexGrid::calculate_geometry() {
@@ -133,6 +135,14 @@ void RidgeHexGrid::calculate_geometry() {
 }
 
 void RidgeHexGrid::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
+  ADD_SIGNAL(MethodInfo("biome_preview_changed"));
+
+  ClassDB::bind_method(D_METHOD("set_biome_settings", "settings"), &RidgeHexGrid::set_biome_settings);
+  ClassDB::bind_method(D_METHOD("get_biome_settings"), &RidgeHexGrid::get_biome_settings);
+  ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "biome_settings", PROPERTY_HINT_RESOURCE_TYPE, "BiomeSettings"),
+               "set_biome_settings", "get_biome_settings");
+
   ClassDB::bind_method(D_METHOD("set_biome_elevation_range", "range"), &RidgeHexGrid::set_biome_elevation_range);
   ClassDB::bind_method(D_METHOD("get_biome_elevation_range"), &RidgeHexGrid::get_biome_elevation_range);
   ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "biome_elevation_range"), "set_biome_elevation_range",
@@ -261,6 +271,50 @@ void RidgeHexGrid::set_biomes_plain_hill_gain(float p_biomes_plain_hill_gain) {
   init();
 }
 
+Array RidgeHexGrid::get_biome_preview_tiles() const {
+  Array tiles;
+  if (_col_row_layout.empty()) {
+    return tiles;
+  }
+
+  for (const auto& row : _tiles_layout) {
+    for (const Tile* tile : row) {
+      const auto* biome_tile = static_cast<const BiomeTile*>(tile);
+      const auto coord = biome_tile->get_offset_coords();
+      const auto center = _id_to_offset_coordinate.at(calculate_id(coord.row, coord.col));
+
+      Vector3Array points;
+      for (const auto& point : make_hexagon_at_position(center, _diameter).points()) {
+        points.push_back(point);
+      }
+      Array entry;
+      entry.push_back(static_cast<int>(biome_tile->biome()));
+      entry.push_back(points);
+      tiles.push_back(entry);
+    }
+  }
+  return tiles;
+}
+
+void RidgeHexGrid::set_biome_settings(const Ref<BiomeSettings>& settings) {
+  if (_biome_settings == settings) {
+    return;
+  }
+  const Callable regenerate(this, "init");
+  if (_biome_settings.is_valid()) {
+    _biome_settings->disconnect("changed", regenerate);
+  }
+  _biome_settings = settings;
+  if (_biome_settings.is_valid()) {
+    _biome_settings->connect("changed", regenerate);
+  }
+  init();
+}
+
+Ref<BiomeSettings> RidgeHexGrid::get_biome_settings() const {
+  return _biome_settings;
+}
+
 void RidgeHexGrid::set_biome_elevation_range(Vector2 range) {
   const BiomeElevationRange bounds{static_cast<float>(range.x), static_cast<float>(range.y)};
   if (range != Vector2() && !bounds.is_valid()) {
@@ -377,7 +431,10 @@ std::vector<std::vector<Biome>> RidgeHexGrid::calculate_biomes() {
     }
   }
 
-  return BiomeCalculator({}, _biome_elevation_range).calculate_biomes(min_z, max_z, altitudes);
+  const auto thresholds = _biome_settings.is_valid() ? _biome_settings->thresholds() : BiomeThresholds{};
+  const auto preset_range = _biome_settings.is_valid() ? _biome_settings->elevation_range() : BiomeElevationRange{};
+  const auto range = preset_range.is_valid() ? preset_range : _biome_elevation_range;
+  return BiomeCalculator(thresholds, range).calculate_biomes(min_z, max_z, altitudes);
 }
 
 Ref<RidgeMesh> RidgeHexGrid::make_biome_mesh(Biome biome, int id, Vector3i layout) {
@@ -563,6 +620,7 @@ void RidgeHexGrid::update_biome(BiomeTile* biome_tile, Biome new_biome) {
   }
 
   calculate_normals();
+  emit_signal("biome_preview_changed");
 }
 
 static bool is_member_of_group(const GroupOfRidgeMeshes* group, TileMesh* tile_mesh) {
