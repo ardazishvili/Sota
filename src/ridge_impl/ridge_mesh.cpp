@@ -121,15 +121,12 @@ void RidgeMesh::calculate_ridge_based_heights(std::function<double(double, doubl
 }
 
 void RidgeMesh::calculate_initial_heights() {
-  auto normal = _mesh->base().normal();
-  _initial_vertices = _mesh->get_vertices();
-
-  // TODO Pipe inputs/outputs
-  auto vertices = _mesh->get_vertices();
+  const auto normal = _mesh->base().normal();
+  _min_height = std::numeric_limits<float>::max();
+  _max_height = std::numeric_limits<float>::lowest();
+  auto vertices = _initial_vertices;
   _processor->calculate_initial_heights(vertices, _plain_noise, _min_height, _max_height, normal);
   _mesh->set_vertices(vertices);
-
-  _mesh->update();
 }
 
 void RidgeMesh::set_shift_compress(float y_shift, float y_compress) {

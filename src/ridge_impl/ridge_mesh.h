@@ -66,7 +66,11 @@ class RidgeMesh : public TileMesh {
   void calculate_normals() { _mesh->calculate_normals(); }
   void update() { _mesh->update(); }
   void recalculate_all_except_vertices() { _mesh->recalculate_all_except_vertices(); }
-  void init() { _mesh->init(); }
+  void init() {
+    _mesh->init();
+    _initial_vertices = _mesh->get_vertices();
+  }
+  const Vector3Array& initial_vertices() const { return _initial_vertices; }
   Vector3 get_center() { return _mesh->get_center(); }
   SotaMesh* inner_mesh() const override { return _mesh.ptr(); }
 
