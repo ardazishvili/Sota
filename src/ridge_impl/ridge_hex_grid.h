@@ -132,18 +132,13 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   float _biomes_plain_hill_gain{0.1f};
   std::unordered_map<int, Vector3> _id_to_offset_coordinate;
 
-  float _global_min_y = std::numeric_limits<float>::max();
-  float _global_max_y = std::numeric_limits<float>::min();
-
   void assign_neighbours(const GroupOfRidgeMeshes& group);
-  void init_ridges(std::vector<RidgeGroup>& groups, float ridge_offset);
+  void align_shared_edges();
 
   virtual BiomeGroups collect_biome_groups(Biome b) = 0;
   virtual ClipOptions get_clip_options(int row, int col) const = 0;
 
   void init_biomes();
-  void prepare_heights_calculation(RidgeGroup& group);
-  void calculate_final_heights(RidgeGroup& group);
 
   void assign_cube_coordinates_map();
   void calculate_normals() override;
@@ -153,9 +148,6 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   std::vector<TileMesh*> meshes();
 
   Ref<RidgeMesh> make_biome_mesh(Biome biome, int id, Vector3i layout);
-  RidgeGroup& get_group(BiomeTile* biome_tile);
-  void update_biome_groups(std::vector<RidgeGroup*> groups_to_be_removed, std::vector<RidgeGroup>& to_be_added,
-                           Biome biome);
 };
 
 class RectRidgeHexGrid : public RidgeHexGrid {

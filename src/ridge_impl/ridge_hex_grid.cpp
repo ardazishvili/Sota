@@ -3,6 +3,7 @@
 #include <algorithm>  // for find, max, min
 #include <cassert>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <functional>  // for reference_wrapper
 #include <iterator>
@@ -121,16 +122,42 @@ void RidgeHexGrid::calculate_geometry() {
     print("[Sota terrain] Tiles: ", tile_count, ", biome groups: ", static_cast<std::uint64_t>(group_count));
   }
 
-  log.run("height preparation", [this] {
-    for (RidgeGroup& group : all_groups()) {
-      prepare_heights_calculation(group);
+  const auto groups = all_groups();
+  log.run("height preparation", [this, &groups] {
+    _distance_map.clear();
+    float min_height = std::numeric_limits<float>::max();
+    float max_height = std::numeric_limits<float>::lowest();
+    for (RidgeGroup& group : groups) {
+      assign_neighbours(group.meshes());
+      if (group.has_ridge_set()) {
+        const auto offset = group.biome() == Biome::MOUNTAIN ? _ridge_config.top_ridge_offset
+                                                             : _ridge_config.bottom_ridge_offset;
+        group.init_ridges(_distance_map, offset, _divisions);
+      }
+      for (auto* mesh : group.meshes()) {
+        mesh->calculate_initial_heights();
+        const auto [low, high] = mesh->get_min_max_height();
+        min_height = std::min(min_height, low);
+        max_height = std::max(max_height, high);
+      }
+    }
+
+    const float amplitude = max_height - min_height;
+    const float compression = amplitude > 0.0f ? _biomes_plain_hill_gain / amplitude : 0.0f;
+    for (RidgeGroup& group : groups) {
+      for (auto* mesh : group.meshes()) {
+        mesh->set_shift_compress(-min_height, compression);
+      }
     }
   });
-  log.run("final height calculation", [this] {
-    for (RidgeGroup& group : all_groups()) {
-      calculate_final_heights(group);
+  log.run("final height calculation", [this, &groups] {
+    for (RidgeGroup& group : groups) {
+      for (auto* mesh : group.meshes()) {
+        mesh->calculate_final_heights(_distance_map, _diameter, _divisions);
+      }
     }
   });
+  log.run("shared edge alignment", [this] { align_shared_edges(); });
   log.run("normal calculation", [this] { calculate_normals(); });
 }
 
@@ -535,91 +562,17 @@ void RidgeHexGrid::init_biomes() {
   }
 }
 
-RidgeGroup& RidgeHexGrid::get_group(BiomeTile* biome_tile) {
-  Biome biome = biome_tile->biome();
-  std::vector<RidgeGroup>& groups = get_groups_by_biome(biome);
-  for (RidgeGroup& group : groups) {
-    if (group.has(dynamic_cast<RidgeMesh*>(biome_tile->mesh().ptr()))) {
-      return group;
-    }
-  }
-  printerr("Not reachable, can't get group by biome tile");
-  return _plain_groups[0];
-}
-
-void RidgeHexGrid::update_biome_groups(std::vector<RidgeGroup*> to_be_removed, std::vector<RidgeGroup>& to_be_added,
-                                       Biome biome) {
-  std::vector<RidgeGroup>& groups_to_be_modified = get_groups_by_biome(biome);
-  subtract(groups_to_be_modified, to_be_removed);
-  groups_to_be_modified.insert(groups_to_be_modified.cend(), std::make_move_iterator(to_be_added.begin()),
-                               std::make_move_iterator(to_be_added.end()));
-}
-
 void RidgeHexGrid::update_biome(BiomeTile* biome_tile, Biome new_biome) {
-  // Remove mesh from old group
-  RidgeGroup& old_group = get_group(biome_tile);
-  Biome old_biome = biome_tile->biome();
-  std::vector<RidgeGroup> groups_after_mesh_removal =
-      remove_mesh(old_group, dynamic_cast<RidgeMesh*>(biome_tile->mesh().ptr()), _ridge_config);
-  for (RidgeGroup& g : groups_after_mesh_removal) {
-    prepare_heights_calculation(g);
-    calculate_final_heights(g);
+  if (biome_tile->biome() == new_biome) {
+    return;
   }
-  update_biome_groups({&old_group}, groups_after_mesh_removal, old_biome);
 
-  // Update mesh
-  int row = biome_tile->row();
-  int col = biome_tile->col();
-  Vector3i val = _col_row_layout[row][col];
-  int id = calculate_id(val.x, val.z);
-  Ref<RidgeMesh> new_mesh = make_biome_mesh(new_biome, id, val);
-  biome_tile->replace_mesh(new_mesh);
+  const auto layout = _col_row_layout[biome_tile->row()][biome_tile->col()];
+  const int id = calculate_id(layout.x, layout.z);
+  biome_tile->replace_mesh(make_biome_mesh(new_biome, id, layout));
   biome_tile->set_biome(new_biome);
-  _cube_coord_to_tile_mesh[biome_tile->get_cube_coords()] = biome_tile->mesh().ptr();
 
-  // Collect groups of neighbouring tiles which have same biome
-  int i = 0;
-  std::vector<RidgeGroup*> groups_to_join;
-  Neighbours biome_tile_neighbours = get_neighbours(biome_tile, {});
-  for (TileMesh* neighbour_tile_mesh : biome_tile_neighbours) {
-    if (!neighbour_tile_mesh) {
-      continue;  // it's OK e.g. for border tiles
-    }
-
-    BiomeTile* neighbour_biome_tile = dynamic_cast<BiomeTile*>(neighbour_tile_mesh->tile());
-    RidgeGroup& group = get_group(neighbour_biome_tile);
-    Biome biome = neighbour_biome_tile->biome();
-    if (biome == new_biome && std::find(groups_to_join.begin(), groups_to_join.end(), &group) == groups_to_join.end()) {
-      groups_to_join.push_back(&group);
-    }
-
-    ++i;
-  }
-
-  // Combine groups of neighbouring tiles: if found combine multiple groups into one, produce new RidgeGroup from single
-  // mesh otherwise
-  std::vector<RidgeGroup> to_be_added;
-  std::optional<RidgeGroup> combined = combine(groups_to_join, _ridge_config);
-  RidgeMesh* new_ridge_mesh = dynamic_cast<RidgeMesh*>(biome_tile->mesh().ptr());
-  if (combined.has_value()) {
-    combined->add(new_ridge_mesh);
-    prepare_heights_calculation(combined.value());
-    calculate_final_heights(combined.value());
-
-    to_be_added.emplace_back(std::move(combined.value()));
-    update_biome_groups(groups_to_join /*to be deleted*/, to_be_added /*to be added*/, new_biome);
-  } else {
-    RidgeGroup new_group = (new_biome == Biome::MOUNTAIN || new_biome == Biome::WATER)
-                               ? RidgeGroup({new_ridge_mesh}, std::make_unique<RidgeSet>(_ridge_config), new_biome)
-                               : RidgeGroup({new_ridge_mesh}, new_biome);
-    prepare_heights_calculation(new_group);
-    calculate_final_heights(new_group);
-
-    to_be_added.emplace_back(std::move(new_group));
-    update_biome_groups({} /*to be deleted*/, to_be_added /* to be added*/, new_biome);
-  }
-
-  calculate_normals();
+  calculate_geometry();
   emit_signal("biome_preview_changed");
 }
 
@@ -635,9 +588,9 @@ Neighbours RidgeHexGrid::get_neighbours(BiomeTile* biome_tile, std::optional<con
 
   for (unsigned int i = 0; i < neighbours_hexes_coord.size(); ++i) {
     CubeCoordinates n = neighbours_hexes_coord[i];
-    bool check_group = group.has_value() ? is_member_of_group(group.value(), _cube_coord_to_tile_mesh[n]) : true;
-    if (_cube_coord_to_tile_mesh.contains(n) && check_group) {
-      hexagon_neighbours[i] = _cube_coord_to_tile_mesh[n];
+    const auto it = _cube_coord_to_tile_mesh.find(n);
+    if (it != _cube_coord_to_tile_mesh.end() && (!group || is_member_of_group(*group, it->second))) {
+      hexagon_neighbours[i] = it->second;
     }
   }
   return hexagon_neighbours;
@@ -656,42 +609,8 @@ void RidgeHexGrid::assign_neighbours(const GroupOfRidgeMeshes& group) {
   }
 }
 
-void RidgeHexGrid::init_ridges(std::vector<RidgeGroup>& groups, float ridge_offset) {
-  for (RidgeGroup& group : groups) {
-    group.init_ridges(_distance_map, ridge_offset, _divisions);
-  }
-}
-
-void RidgeHexGrid::prepare_heights_calculation(RidgeGroup& group) {
-  assign_neighbours(group.meshes());
-  if (group.has_ridge_set()) {
-    auto offset = group.biome() == Biome::MOUNTAIN ? _ridge_config.top_ridge_offset : _ridge_config.bottom_ridge_offset;
-    group.init_ridges(_distance_map, offset, _divisions);
-  }
-
-  auto calculate_initial = [this](const GroupOfRidgeMeshes& g) {
-    for (auto* mesh : g) {
-      mesh->calculate_initial_heights();
-      auto [mesh_min_z, mesh_max_z] = mesh->get_min_max_height();
-      _global_min_y = std::min(_global_min_y, mesh_min_z);
-      _global_max_y = std::max(_global_max_y, mesh_max_z);
-    }
-  };
-  group.fmap(calculate_initial);
-
-  float amplitude = _global_max_y - _global_min_y;
-  float compression_factor = _biomes_plain_hill_gain / amplitude;
-
-  auto shift_compress = [this, compression_factor](const GroupOfRidgeMeshes& g) {
-    for (auto* mesh : g) {
-      mesh->set_shift_compress(-_global_min_y, compression_factor);
-    }
-  };
-
-  group.fmap(shift_compress);
-}
-
 void RidgeHexGrid::assign_cube_coordinates_map() {
+  _cube_coord_to_tile_mesh.clear();
   for (auto& row : _tiles_layout) {
     for (auto& tile_ptr : row) {
       BiomeTile* tile = dynamic_cast<BiomeTile*>(tile_ptr);
@@ -700,15 +619,70 @@ void RidgeHexGrid::assign_cube_coordinates_map() {
   }
 }
 
-void RidgeHexGrid::calculate_final_heights(RidgeGroup& group) {
-  auto update_vertices = [this](GroupOfRidgeMeshes& group_of_ridge_meshes) {
-    for (RidgeMesh* ridge_mesh : group_of_ridge_meshes) {
-      ridge_mesh->calculate_final_heights(_distance_map, _diameter, _divisions);
-      ridge_mesh->calculate_normals();
-      ridge_mesh->update();
-    }
+void RidgeHexGrid::align_shared_edges() {
+  struct EdgeSample {
+    SotaMesh* first_mesh;
+    Vector3 position;
+    bool shared = false;
   };
-  group.fmap_mutable(update_vertices);
+  struct TileEdges {
+    SotaMesh* mesh;
+    std::vector<std::pair<int, DiscreteVertex>> samples;
+  };
+
+  std::map<DiscreteVertex, EdgeSample> samples;
+  std::vector<TileEdges> tile_edges;
+  const float hex_radius = radius(_diameter);
+  const float hex_apothem = small_radius(_diameter);
+  const float x_step = hex_apothem / (_divisions * 2);
+  const float z_step = hex_radius / (_divisions * 4);
+  const float edge_tolerance = hex_radius * 0.00005f;
+
+  for (const auto& row : _tiles_layout) {
+    for (auto* tile : row) {
+      auto* ridge_mesh = static_cast<RidgeMesh*>(tile->mesh().ptr());
+      auto* mesh = ridge_mesh->inner_mesh();
+      const auto center = mesh->base().center();
+      const auto& base_vertices = ridge_mesh->initial_vertices();
+      const auto vertices = mesh->get_vertices();
+      auto& tile_entry = tile_edges.emplace_back(TileEdges{mesh, {}});
+
+      for (int i = 0; i < base_vertices.size(); ++i) {
+        const auto offset = Vector3(base_vertices[i]) - center;
+        const auto x = std::abs(offset.x);
+        const auto z = std::abs(offset.z);
+        const bool on_edge = std::abs(x - hex_apothem) <= edge_tolerance ||
+                             std::abs(z + x * hex_radius / (2 * hex_apothem) - hex_radius) <= edge_tolerance;
+        if (offset.y != 0 || !on_edge) {
+          continue;
+        }
+
+        // Match top-surface samples on the tessellation lattice, including clipped rows.
+        const auto p = Vector3(vertices[i]);
+        const DiscreteVertex key(std::lround(p.x / x_step), 0, std::lround(p.z / z_step));
+        auto& sample = samples.try_emplace(key, EdgeSample{mesh, p}).first->second;
+        sample.shared |= sample.first_mesh != mesh;
+        // Never lift a submerged edge while closing a seam.
+        sample.position.y = std::min(sample.position.y, p.y);
+        tile_entry.samples.emplace_back(i, key);
+      }
+    }
+  }
+
+  for (const auto& tile : tile_edges) {
+    auto vertices = tile.mesh->get_vertices();
+    bool changed = false;
+    for (const auto& [index, key] : tile.samples) {
+      const auto& sample = samples.at(key);
+      if (sample.shared && Vector3(vertices[index]) != sample.position) {
+        vertices.set(index, sample.position);
+        changed = true;
+      }
+    }
+    if (changed) {
+      tile.mesh->set_vertices(vertices);
+    }
+  }
 }
 
 // RectRidgeHexGrid definitions
@@ -832,6 +806,7 @@ void RectRidgeHexGrid::set_biomes(String str, int row_num, int col_num) {
   }
 
   calculate_geometry();
+  emit_signal("biome_preview_changed");
 }
 
 // HexagonalRidgeHexGrid definitions
@@ -936,6 +911,7 @@ void HexagonalRidgeHexGrid::set_biomes(String str, int size) {
   }
 
   calculate_geometry();
+  emit_signal("biome_preview_changed");
 }
 
 }  // namespace sota
