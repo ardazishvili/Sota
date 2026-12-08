@@ -1,0 +1,47 @@
+#include "misc/climate_classification.h"
+
+#include <array>
+
+namespace sota {
+namespace {
+
+constexpr std::array land_cover_table{
+    std::array{LandCover::COLD_DESERT, LandCover::TUNDRA, LandCover::BOREAL_FOREST},
+    std::array{LandCover::DESERT, LandCover::GRASSLAND, LandCover::TEMPERATE_FOREST},
+    std::array{LandCover::HOT_DESERT, LandCover::SAVANNA, LandCover::TROPICAL_FOREST},
+};
+
+bool is_normalized(float value) {
+  return 0.0f <= value && value <= 1.0f;
+}
+
+int climate_band(float value, float first_threshold, float second_threshold) {
+  if (value < first_threshold) {
+    return 0;
+  }
+  return value < second_threshold ? 1 : 2;
+}
+
+}  // namespace
+
+bool ClimateThresholds::is_valid() const {
+  return is_normalized(dry_moisture) && is_normalized(wet_moisture) && dry_moisture < wet_moisture &&
+         is_normalized(cold_temperature) && is_normalized(hot_temperature) && cold_temperature < hot_temperature &&
+         is_normalized(snow_temperature);
+}
+
+std::optional<TileClimate> classify_climate(Biome biome, ClimateSample sample, const ClimateThresholds& thresholds) {
+  if (biome == Biome::WATER) {
+    return TileClimate{};
+  }
+  if (!thresholds.is_valid() || !is_normalized(sample.moisture) || !is_normalized(sample.temperature)) {
+    return std::nullopt;
+  }
+
+  const auto temperature_band = climate_band(sample.temperature, thresholds.cold_temperature, thresholds.hot_temperature);
+  const auto moisture_band = climate_band(sample.moisture, thresholds.dry_moisture, thresholds.wet_moisture);
+  return TileClimate{land_cover_table[temperature_band][moisture_band],
+                     sample.temperature <= thresholds.snow_temperature};
+}
+
+}  // namespace sota
