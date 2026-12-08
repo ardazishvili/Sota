@@ -13,10 +13,10 @@
 namespace sota::tests {
 
 TEST_CASE("[Sota][SceneTree] Seeded climate samples are stable across traversal order") {
-  const ClimateSamplingSettings settings{.seed = 137};
+  const ClimateSamplingSettings settings{137};
   const ClimateSampler first(settings);
   const ClimateSampler repeated(settings);
-  const ClimateSampler different_seed({.seed = 138});
+  const ClimateSampler different_seed(ClimateSamplingSettings{138});
 
   const std::array<Vector3, 3> centers{
       Vector3(3.0, -5.0, 7.0), Vector3(-11.0, 8.0, 4.0), Vector3(21.0, 3.0, -9.0),
@@ -50,7 +50,9 @@ TEST_CASE("[Sota][SceneTree] Seeded climate samples are stable across traversal 
   CHECK(seed_changes_grid);
   CHECK(seed_changes_globe);
 
-  const ClimateSampler invalid({.moisture_frequency = 0.0f});
+  ClimateSamplingSettings invalid_settings;
+  invalid_settings.moisture_frequency = 0.0f;
+  const ClimateSampler invalid(invalid_settings);
   CHECK_FALSE(invalid.sample_grid(centers[0]));
   CHECK_FALSE(first.sample_polyhedron(Vector3(0, std::numeric_limits<float>::infinity(), 0)));
 }
@@ -58,7 +60,7 @@ TEST_CASE("[Sota][SceneTree] Seeded climate samples are stable across traversal 
 TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without replacing meshes") {
   auto* grid = memnew(HexagonalRidgeHexGrid);
   auto* globe = memnew(PrismPolyhedron);
-  auto* root = SceneTree::get_singleton()->get_root();
+  auto root = SceneTree::get_singleton()->get_root();
   root->add_child(grid);
   root->add_child(globe);
 

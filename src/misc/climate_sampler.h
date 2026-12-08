@@ -16,7 +16,11 @@ struct ClimateSamplingSettings {
   float temperature_frequency = 0.07f;
 
   bool is_valid() const;
-  bool operator==(const ClimateSamplingSettings&) const = default;
+  constexpr bool operator==(const ClimateSamplingSettings& other) const noexcept {
+    return seed == other.seed && moisture_frequency == other.moisture_frequency &&
+           temperature_frequency == other.temperature_frequency;
+  }
+  constexpr bool operator!=(const ClimateSamplingSettings& other) const noexcept { return !(*this == other); }
 };
 
 class ClimateSampler {

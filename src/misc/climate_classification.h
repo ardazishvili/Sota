@@ -35,7 +35,12 @@ struct ClimateThresholds {
   float snow_temperature = 0.25f;
 
   bool is_valid() const;
-  bool operator==(const ClimateThresholds&) const = default;
+  constexpr bool operator==(const ClimateThresholds& other) const noexcept {
+    return dry_moisture == other.dry_moisture && wet_moisture == other.wet_moisture &&
+           cold_temperature == other.cold_temperature && hot_temperature == other.hot_temperature &&
+           snow_temperature == other.snow_temperature;
+  }
+  constexpr bool operator!=(const ClimateThresholds& other) const noexcept { return !(*this == other); }
 };
 
 struct TileClimate {
