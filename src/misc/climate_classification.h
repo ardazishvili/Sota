@@ -32,6 +32,7 @@ struct ClimateThresholds {
   float snow_temperature = 0.25f;
 
   bool is_valid() const;
+  bool operator==(const ClimateThresholds&) const = default;
 };
 
 struct TileClimate {

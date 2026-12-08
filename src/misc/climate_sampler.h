@@ -14,6 +14,9 @@ struct ClimateSamplingSettings {
   std::int32_t seed = 0;
   float moisture_frequency = 0.10f;
   float temperature_frequency = 0.07f;
+
+  bool is_valid() const;
+  bool operator==(const ClimateSamplingSettings&) const = default;
 };
 
 class ClimateSampler {

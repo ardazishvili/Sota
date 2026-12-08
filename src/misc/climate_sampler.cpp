@@ -23,8 +23,12 @@ std::optional<ClimateSample> normalize_samples(float moisture, float temperature
 
 }  // namespace
 
+bool ClimateSamplingSettings::is_valid() const {
+  return valid_frequency(moisture_frequency) && valid_frequency(temperature_frequency);
+}
+
 ClimateSampler::ClimateSampler(const ClimateSamplingSettings& settings) {
-  if (!valid_frequency(settings.moisture_frequency) || !valid_frequency(settings.temperature_frequency)) {
+  if (!settings.is_valid()) {
     return;
   }
   _moisture.instantiate();

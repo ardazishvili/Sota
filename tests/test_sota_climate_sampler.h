@@ -4,6 +4,10 @@
 #include <limits>
 
 #include "misc/climate_sampler.h"
+#include "polyhedron/prism_polyhedron.h"
+#include "ridge_impl/ridge_hex_grid.h"
+#include "scene/main/scene_tree.h"
+#include "scene/main/window.h"
 #include "tests/test_macros.h"
 
 namespace sota::tests {
@@ -49,6 +53,78 @@ TEST_CASE("[Sota][SceneTree] Seeded climate samples are stable across traversal 
   const ClimateSampler invalid({.moisture_frequency = 0.0f});
   CHECK_FALSE(invalid.sample_grid(centers[0]));
   CHECK_FALSE(first.sample_polyhedron(Vector3(0, std::numeric_limits<float>::infinity(), 0)));
+}
+
+TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without replacing meshes") {
+  auto* grid = memnew(HexagonalRidgeHexGrid);
+  auto* globe = memnew(PrismPolyhedron);
+  auto* root = SceneTree::get_singleton()->get_root();
+  root->add_child(grid);
+  root->add_child(globe);
+
+  Ref<FastNoiseLite> noise;
+  noise.instantiate();
+  noise->set_seed(137);
+  noise->set_frequency(0.35f);
+  grid->set_biomes_noise(noise);
+  grid->set_size(3);
+  globe->set_biomes_noise(noise);
+  CHECK(grid->get_climate_overlay().is_empty());
+  CHECK(globe->get_climate_overlay().is_empty());
+
+  Ref<ClimateSettings> shared;
+  shared.instantiate();
+  shared->set_seed(137);
+  shared->set_snow_temperature(0.0f);
+  grid->set_climate_settings(shared);
+  globe->set_climate_settings(shared);
+
+  const Array original_grid = grid->get_climate_overlay();
+  const Array original_globe = globe->get_climate_overlay();
+  REQUIRE(original_grid.size() == grid->get_biome_preview_tiles().size());
+  REQUIRE(original_globe.size() == globe->get_biome_preview_tiles().size());
+  REQUIRE(original_grid.size() > 0);
+  REQUIRE(original_globe.size() > 0);
+  const auto grid_tile_id = grid->get_child(0)->get_instance_id();
+  const auto globe_tile_id = globe->get_child(0)->get_instance_id();
+
+  shared->set_snow_temperature(1.0f);
+  for (const auto& terrain : {static_cast<Node3D*>(grid), static_cast<Node3D*>(globe)}) {
+    const Array tiles = terrain->call("get_biome_preview_tiles");
+    const Array overlay = terrain->call("get_climate_overlay");
+    bool has_land = false;
+    for (int i = 0; i < overlay.size(); ++i) {
+      const Array tile = tiles[i];
+      const Dictionary climate = overlay[i];
+      const bool water = static_cast<int>(tile[0]) == static_cast<int>(Biome::WATER);
+      CHECK(static_cast<bool>(climate["snow_covered"]) == !water);
+      CHECK((static_cast<int>(climate["land_cover"]) == static_cast<int>(LandCover::NONE)) == water);
+      has_land |= !water;
+    }
+    CHECK(has_land);
+  }
+  CHECK(grid->get_child(0)->get_instance_id() == grid_tile_id);
+  CHECK(globe->get_child(0)->get_instance_id() == globe_tile_id);
+
+  shared->set_snow_temperature(0.0f);
+  CHECK(grid->get_climate_overlay() == original_grid);
+  CHECK(globe->get_climate_overlay() == original_globe);
+  grid->call("init");
+  globe->call("init");
+  CHECK(grid->get_climate_overlay() == original_grid);
+  CHECK(globe->get_climate_overlay() == original_globe);
+
+  Ref<ClimateSettings> replacement;
+  replacement.instantiate();
+  grid->set_climate_settings(replacement);
+  const auto replacement_overlay = grid->get_climate_overlay();
+  shared->set_snow_temperature(1.0f);
+  CHECK(grid->get_climate_overlay() == replacement_overlay);
+  CHECK_FALSE(shared->is_connected("changed", Callable(grid, "_refresh_climate_overlay")));
+  grid->set_climate_settings({});
+  globe->set_climate_settings({});
+  CHECK(grid->get_climate_overlay().is_empty());
+  CHECK(globe->get_climate_overlay().is_empty());
 }
 
 }  // namespace sota::tests

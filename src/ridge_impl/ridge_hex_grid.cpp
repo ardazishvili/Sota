@@ -97,6 +97,7 @@ void RidgeHexGrid::init() {
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("grid layout", [this] { init_col_row_layout(); });
   if (_col_row_layout.empty()) {
+    refresh_climate_overlay();
     emit_signal("biome_preview_changed");
     return;
   }
@@ -105,6 +106,7 @@ void RidgeHexGrid::init() {
   log.run("tile creation", [this] { make_tiles(); });
 
   calculate_geometry();
+  refresh_climate_overlay();
   emit_signal("biome_preview_changed");
 }
 
@@ -164,6 +166,14 @@ void RidgeHexGrid::calculate_geometry() {
 void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
+
+  ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &RidgeHexGrid::set_climate_settings);
+  ClassDB::bind_method(D_METHOD("get_climate_settings"), &RidgeHexGrid::get_climate_settings);
+  ClassDB::bind_method(D_METHOD("get_climate_overlay"), &RidgeHexGrid::get_climate_overlay);
+  ClassDB::bind_method(D_METHOD("_refresh_climate_overlay"), &RidgeHexGrid::refresh_climate_overlay);
+  ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "climate_settings", PROPERTY_HINT_RESOURCE_TYPE, "ClimateSettings"),
+               "set_climate_settings", "get_climate_settings");
+  ADD_SIGNAL(MethodInfo("climate_overlay_changed"));
 
   ClassDB::bind_method(D_METHOD("set_biome_settings", "settings"), &RidgeHexGrid::set_biome_settings);
   ClassDB::bind_method(D_METHOD("get_biome_settings"), &RidgeHexGrid::get_biome_settings);
@@ -321,6 +331,36 @@ Array RidgeHexGrid::get_biome_preview_tiles() const {
     }
   }
   return tiles;
+}
+
+void RidgeHexGrid::set_climate_settings(const Ref<ClimateSettings>& settings) {
+  if (_climate_overlay.set_settings(settings, Callable(this, "_refresh_climate_overlay"))) {
+    refresh_climate_overlay();
+  }
+}
+
+Ref<ClimateSettings> RidgeHexGrid::get_climate_settings() const {
+  return _climate_overlay.settings();
+}
+
+Array RidgeHexGrid::get_climate_overlay() const {
+  return _climate_overlay.tiles();
+}
+
+void RidgeHexGrid::refresh_climate_overlay() {
+  _climate_overlay.clear();
+  const auto settings = _climate_overlay.settings();
+  if (settings.is_valid() && !_col_row_layout.empty()) {
+    const ClimateSampler sampler(settings->sampling());
+    for (const auto& row : _tiles_layout) {
+      for (const auto* tile : row) {
+        const auto biome = static_cast<const BiomeTile*>(tile)->biome();
+        const auto center = tile->mesh()->inner_mesh()->base().center();
+        _climate_overlay.append(biome, biome == Biome::WATER ? std::nullopt : sampler.sample_grid(center));
+      }
+    }
+  }
+  emit_signal("climate_overlay_changed");
 }
 
 void RidgeHexGrid::set_biome_settings(const Ref<BiomeSettings>& settings) {
@@ -573,6 +613,7 @@ void RidgeHexGrid::update_biome(BiomeTile* biome_tile, Biome new_biome) {
   biome_tile->set_biome(new_biome);
 
   calculate_geometry();
+  refresh_climate_overlay();
   emit_signal("biome_preview_changed");
 }
 
@@ -806,6 +847,7 @@ void RectRidgeHexGrid::set_biomes(String str, int row_num, int col_num) {
   }
 
   calculate_geometry();
+  refresh_climate_overlay();
   emit_signal("biome_preview_changed");
 }
 
@@ -911,6 +953,7 @@ void HexagonalRidgeHexGrid::set_biomes(String str, int size) {
   }
 
   calculate_geometry();
+  refresh_climate_overlay();
   emit_signal("biome_preview_changed");
 }
 

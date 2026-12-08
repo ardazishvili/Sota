@@ -1,0 +1,43 @@
+#pragma once
+
+#include "misc/climate_classification.h"
+#include "misc/climate_sampler.h"
+#include "tal/resource.h"
+#include "tal/vector2.h"
+
+namespace sota {
+
+class ClimateSettings : public Resource {
+  GDCLASS(ClimateSettings, Resource);
+
+ public:
+  void set_seed(std::int32_t seed);
+  std::int32_t get_seed() const;
+  void set_moisture_frequency(float frequency);
+  float get_moisture_frequency() const;
+  void set_temperature_frequency(float frequency);
+  float get_temperature_frequency() const;
+
+  // X and Y are the lower and upper band cutoffs, respectively.
+  void set_moisture_cutoffs(Vector2 cutoffs);
+  Vector2 get_moisture_cutoffs() const;
+  void set_temperature_cutoffs(Vector2 cutoffs);
+  Vector2 get_temperature_cutoffs() const;
+  void set_snow_temperature(float temperature);
+  float get_snow_temperature() const;
+
+  const ClimateSamplingSettings& sampling() const { return _sampling; }
+  const ClimateThresholds& thresholds() const { return _thresholds; }
+
+ protected:
+  static void _bind_methods();
+
+ private:
+  void set_sampling(ClimateSamplingSettings settings);
+  void set_thresholds(ClimateThresholds thresholds);
+
+  ClimateSamplingSettings _sampling;
+  ClimateThresholds _thresholds;
+};
+
+}  // namespace sota

@@ -1,0 +1,25 @@
+#pragma once
+
+#include "misc/climate_settings.h"
+#include "tal/arrays.h"
+#include "tal/callable.h"
+
+namespace sota {
+
+class ClimateOverlay {
+ public:
+  bool set_settings(const Ref<ClimateSettings>& settings, const Callable& refresh);
+  Ref<ClimateSettings> settings() const { return _settings; }
+
+  void clear() { _tiles.clear(); }
+  void append(Biome biome, std::optional<ClimateSample> sample);
+
+  // Each record contains land_cover and snow_covered, in biome preview tile order.
+  Array tiles() const { return _tiles.duplicate(true); }
+
+ private:
+  Ref<ClimateSettings> _settings;
+  Array _tiles;
+};
+
+}  // namespace sota
