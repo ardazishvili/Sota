@@ -1,5 +1,6 @@
 #include "misc/climate_settings.h"
 
+#include <cmath>
 #include <utility>
 
 #include "tal/godot_core.h"
@@ -32,6 +33,10 @@ void ClimateSettings::_bind_methods() {
   ClassDB::bind_method(D_METHOD("set_snow_temperature", "temperature"), &ClimateSettings::set_snow_temperature);
   ClassDB::bind_method(D_METHOD("get_snow_temperature"), &ClimateSettings::get_snow_temperature);
   ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snow_temperature"), "set_snow_temperature", "get_snow_temperature");
+
+  ClassDB::bind_method(D_METHOD("set_elevation_cooling", "cooling"), &ClimateSettings::set_elevation_cooling);
+  ClassDB::bind_method(D_METHOD("get_elevation_cooling"), &ClimateSettings::get_elevation_cooling);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "elevation_cooling"), "set_elevation_cooling", "get_elevation_cooling");
 
   const std::pair<const char*, LandCover> cover_constants[] = {
       {"LAND_COVER_NONE", LandCover::NONE},
@@ -103,6 +108,19 @@ void ClimateSettings::set_snow_temperature(float temperature) {
 }
 
 float ClimateSettings::get_snow_temperature() const { return _thresholds.snow_temperature; }
+
+void ClimateSettings::set_elevation_cooling(float cooling) {
+  if (!std::isfinite(cooling) || cooling < 0.0f) {
+    printerr("Invalid elevation cooling. Supply a finite nonnegative rate.");
+    return;
+  }
+  if (_elevation_cooling != cooling) {
+    _elevation_cooling = cooling;
+    emit_changed();
+  }
+}
+
+float ClimateSettings::get_elevation_cooling() const { return _elevation_cooling; }
 
 void ClimateSettings::set_sampling(ClimateSamplingSettings settings) {
   if (!settings.is_valid()) {

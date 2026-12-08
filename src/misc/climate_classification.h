@@ -24,6 +24,9 @@ struct ClimateSample {
   float temperature;
 };
 
+// Cooling is measured in normalized temperature per unit above the terrain datum.
+ClimateSample cool_at_elevation(ClimateSample sample, float elevation, float cooling);
+
 struct ClimateThresholds {
   float dry_moisture = 0.30f;
   float wet_moisture = 0.60f;

@@ -6,13 +6,15 @@
 
 namespace sota {
 
+class SotaMesh;
+
 class ClimateOverlay {
  public:
   bool set_settings(const Ref<ClimateSettings>& settings, const Callable& refresh);
   Ref<ClimateSettings> settings() const { return _settings; }
 
   void clear() { _tiles.clear(); }
-  void append(Biome biome, std::optional<ClimateSample> sample);
+  void append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh);
 
   // Each record contains land_cover and snow_covered, in biome preview tile order.
   Array tiles() const { return _tiles.duplicate(true); }

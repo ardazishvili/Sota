@@ -1,5 +1,6 @@
 #include "misc/climate_classification.h"
 
+#include <algorithm>
 #include <array>
 
 namespace sota {
@@ -23,6 +24,14 @@ int climate_band(float value, float first_threshold, float second_threshold) {
 }
 
 }  // namespace
+
+ClimateSample cool_at_elevation(ClimateSample sample, float elevation, float cooling) {
+  // Avoid promoting an invalid temperature into the valid range.
+  if (is_normalized(sample.temperature) && elevation > 0.0f && cooling > 0.0f) {
+    sample.temperature = std::max(sample.temperature - elevation * cooling, 0.0f);
+  }
+  return sample;
+}
 
 bool ClimateThresholds::is_valid() const {
   return is_normalized(dry_moisture) && is_normalized(wet_moisture) && dry_moisture < wet_moisture &&

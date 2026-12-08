@@ -1,0 +1,7 @@
+[gd_scene load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://demo_terrain/climate_vegetation_model.gd" id="1_model"]
+
+[node name="TemperateBroadleaf" type="Node3D"]
+script = ExtResource("1_model")
+model = 0

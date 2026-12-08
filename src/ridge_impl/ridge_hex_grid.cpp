@@ -355,8 +355,9 @@ void RidgeHexGrid::refresh_climate_overlay() {
     for (const auto& row : _tiles_layout) {
       for (const auto* tile : row) {
         const auto biome = static_cast<const BiomeTile*>(tile)->biome();
-        const auto center = tile->mesh()->inner_mesh()->base().center();
-        _climate_overlay.append(biome, biome == Biome::WATER ? std::nullopt : sampler.sample_grid(center));
+        const auto& mesh = *tile->mesh()->inner_mesh();
+        const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
+        _climate_overlay.append(biome, sample, mesh);
       }
     }
   }

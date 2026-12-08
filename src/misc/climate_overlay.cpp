@@ -1,10 +1,28 @@
 #include "misc/climate_overlay.h"
 
+#include <algorithm>
+
+#include "core/mesh.h"
+
 #ifdef SOTA_GDEXTENSION
 #include "godot_cpp/variant/dictionary.hpp"
 #endif
 
 namespace sota {
+namespace {
+
+float summit_elevation(const SotaMesh& mesh) {
+  const bool flat = mesh.get_orientation() == Orientation::Plane;
+  const auto datum = flat ? mesh.base().center().y : 1.0;
+  float highest = 0.0f;
+  for (const Vector3& vertex : mesh.get_vertices()) {
+    const auto height = flat ? vertex.y : vertex.length();
+    highest = std::max(highest, static_cast<float>(height - datum));
+  }
+  return highest;
+}
+
+}  // namespace
 
 bool ClimateOverlay::set_settings(const Ref<ClimateSettings>& settings, const Callable& refresh) {
   if (_settings == settings) {
@@ -20,7 +38,7 @@ bool ClimateOverlay::set_settings(const Ref<ClimateSettings>& settings, const Ca
   return true;
 }
 
-void ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample) {
+void ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh) {
 #ifdef SOTA_GDEXTENSION
   godot::Dictionary tile;
 #else
@@ -28,6 +46,10 @@ void ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample) {
 #endif
   TileClimate climate;
   if (sample) {
+    const float cooling = _settings->get_elevation_cooling();
+    if (cooling > 0.0f) {
+      *sample = cool_at_elevation(*sample, summit_elevation(mesh), cooling);
+    }
     climate = classify_climate(biome, *sample, _settings->thresholds()).value_or(TileClimate{});
   }
   tile["land_cover"] = static_cast<int>(climate.land_cover);

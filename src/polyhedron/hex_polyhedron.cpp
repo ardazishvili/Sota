@@ -159,8 +159,8 @@ void Polyhedron::refresh_climate_overlay() {
     for (const auto* polygons : {&_hexagons, &_pentagons}) {
       for (auto* tile : *polygons) {
         const auto biome = tile->biome();
-        _climate_overlay.append(
-            biome, biome == Biome::WATER ? std::nullopt : sampler.sample_polyhedron(tile->polygon()->center()));
+        const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_polyhedron(tile->polygon()->center());
+        _climate_overlay.append(biome, sample, *tile->mesh()->inner_mesh());
       }
     }
   }
