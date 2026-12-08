@@ -38,7 +38,7 @@ bool ClimateOverlay::set_settings(const Ref<ClimateSettings>& settings, const Ca
   return true;
 }
 
-void ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh) {
+TileClimate ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh) {
 #ifdef SOTA_GDEXTENSION
   godot::Dictionary tile;
 #else
@@ -55,6 +55,7 @@ void ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample, co
   tile["land_cover"] = static_cast<int>(climate.land_cover);
   tile["snow_covered"] = climate.snow_covered;
   _tiles.push_back(tile);
+  return climate;
 }
 
 }  // namespace sota

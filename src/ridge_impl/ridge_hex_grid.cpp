@@ -1,6 +1,7 @@
 #include "ridge_hex_grid.h"
 
 #include <algorithm>  // for find, max, min
+#include <array>
 #include <cassert>
 #include <chrono>
 #include <cmath>
@@ -348,17 +349,61 @@ Array RidgeHexGrid::get_climate_overlay() const {
 }
 
 void RidgeHexGrid::refresh_climate_overlay() {
-  _climate_overlay.clear();
-  const auto settings = _climate_overlay.settings();
-  if (settings.is_valid() && !_col_row_layout.empty()) {
-    const ClimateSampler sampler(settings->sampling());
-    for (const auto& row : _tiles_layout) {
-      for (const auto* tile : row) {
-        const auto biome = static_cast<const BiomeTile*>(tile)->biome();
-        const auto& mesh = *tile->mesh()->inner_mesh();
-        const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
-        _climate_overlay.append(biome, sample, mesh);
+  std::uint64_t tile_count = 0;
+  std::uint64_t water_count = 0;
+  std::uint64_t snow_count = 0;
+  std::uint64_t unclassified_count = 0;
+  std::array<std::uint64_t, 10> land_cover_counts{};
+  TerrainPhaseLogger log(_terrain_log_level);
+  log.run("climate overlay", [this, &tile_count, &water_count, &snow_count, &unclassified_count,
+                              &land_cover_counts] {
+    _climate_overlay.clear();
+    const auto settings = _climate_overlay.settings();
+    if (settings.is_valid() && !_col_row_layout.empty()) {
+      const ClimateSampler sampler(settings->sampling());
+      for (const auto& row : _tiles_layout) {
+        for (const auto* tile : row) {
+          const auto biome = static_cast<const BiomeTile*>(tile)->biome();
+          const auto& mesh = *tile->mesh()->inner_mesh();
+          const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
+          const TileClimate climate = _climate_overlay.append(biome, sample, mesh);
+          ++tile_count;
+          if (biome == Biome::WATER) {
+            ++water_count;
+          } else {
+            const auto cover = static_cast<std::size_t>(climate.land_cover);
+            if (cover < land_cover_counts.size()) {
+              ++land_cover_counts[cover];
+            }
+            if (climate.land_cover == LandCover::NONE) {
+              ++unclassified_count;
+            }
+            if (climate.snow_covered) {
+              ++snow_count;
+            }
+          }
+        }
       }
+    }
+  });
+  if (_terrain_log_level == LOG_VERBOSE) {
+    print("[Sota terrain] Climate summary: ", tile_count, " tiles, ", water_count, " water, ", snow_count,
+          " snow, ", unclassified_count, " unclassified");
+    constexpr std::array<const char*, 10> land_cover_names{
+        "none",          "cold desert", "tundra",         "boreal forest", "desert",
+        "grassland",     "temperate forest", "hot desert", "savanna",       "tropical forest",
+    };
+    for (std::size_t cover = 1; cover < land_cover_counts.size(); ++cover) {
+      if (land_cover_counts[cover] > 0) {
+        print("[Sota terrain]   ", land_cover_names[cover], ": ", land_cover_counts[cover]);
+      }
+    }
+    const auto settings = _climate_overlay.settings();
+    if (settings.is_valid()) {
+      print("[Sota terrain]   seed: ", settings->get_seed(), ", elevation cooling: ",
+            settings->get_elevation_cooling());
+    } else {
+      print("[Sota terrain]   climate settings: disabled");
     }
   }
   emit_signal("climate_overlay_changed");
