@@ -24,6 +24,9 @@ class WaterMesh : public RidgeMesh {
 
  protected:
   static void _bind_methods() {}
+
+ private:
+  void submerge_interior_edges(float diameter);
 };
 
 }  // namespace sota

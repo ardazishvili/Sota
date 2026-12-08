@@ -7,6 +7,7 @@
 #include "honeycomb/honeycomb.h"
 #include "honeycomb/honeycomb_cell.h"
 #include "honeycomb/honeycomb_honey.h"
+#include "misc/biome_settings.h"
 #include "misc/polyhedron_tile.h"
 #include "polyhedron/hex_polyhedron.h"
 #include "polyhedron/noise_polyhedron.h"
@@ -69,6 +70,8 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
   GDREGISTER_ABSTRACT_CLASS(sota::HillMesh);      // NOT ABSTRACT, see comment to `initialize_Sota_module`
   GDREGISTER_ABSTRACT_CLASS(sota::MountainMesh);  // NOT ABSTRACT, see comment to `initialize_Sota_module`
   GDREGISTER_ABSTRACT_CLASS(sota::WaterMesh);     // NOT ABSTRACT, see comment to `initialize_Sota_module`
+
+  GDREGISTER_CLASS(sota::BiomeSettings);
 
   // Grids made of ridge hexes - hexes based on global graph of ridges
   GDREGISTER_ABSTRACT_CLASS(sota::RidgeHexGrid);

@@ -8,7 +8,7 @@
 #include <vector>         // for vector
 
 #include "core/tile_mesh.h"  // for TileMesh
-#include "misc/biome_classification.h"  // for BiomeElevationRange
+#include "misc/biome_settings.h"
 #include "misc/discretizer.h"
 #include "misc/polyhedron_tile.h"
 #include "misc/types.h"  // for Biome
@@ -49,6 +49,8 @@ class PolygonWrapper : public Node3D {
   RegularPolygon* polygon() { return _polygon.get(); }
   Ref<TileMesh> mesh() { return _tile_mesh; }
   int id() const { return _id; }
+  Biome biome() const { return _biome; }
+  void set_biome(Biome biome) { _biome = biome; }
 
   // setters
   void set_mesh(Ref<TileMesh> tile_mesh, Node3D* parent) {
@@ -62,6 +64,7 @@ class PolygonWrapper : public Node3D {
  private:
   static int CNT;
   int _id;
+  Biome _biome = Biome::PLAIN;
   std::unique_ptr<RegularPolygon> _polygon;
 
   Ref<TileMesh> _tile_mesh;
@@ -91,6 +94,11 @@ class Polyhedron : public Node3D {
   Ref<FastNoiseLite> get_biomes_noise() const;
 
   /// A zero vector selects local elevation bounds.
+  void set_biome_settings(const Ref<BiomeSettings>& settings);
+  Ref<BiomeSettings> get_biome_settings() const;
+
+  Array get_biome_preview_tiles() const;
+
   void set_biome_elevation_range(Vector2 range);
   Vector2 get_biome_elevation_range() const;
 
@@ -116,6 +124,7 @@ class Polyhedron : public Node3D {
   std::vector<PolygonWrapper*> _pentagons;
 
   BiomeElevationRange _biome_elevation_range;
+  Ref<BiomeSettings> _biome_settings;
 
   static void _bind_methods();
 
