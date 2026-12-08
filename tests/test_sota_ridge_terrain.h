@@ -1,7 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cmath>
 
+#include "polyhedron/prism_polyhedron.h"
 #include "ridge_impl/hill_mesh.h"
 #include "ridge_impl/mountain_mesh.h"
 #include "ridge_impl/plain_mesh.h"
@@ -24,6 +26,58 @@ void configure_sota_ridge_fixture(RidgeHexGrid &grid) {
   grid.set_hex_noise(noise);
   grid.set_divisions(2);
 }
+
+void check_sota_shared_edge(const TileMesh &first, const TileMesh &second) {
+  const auto first_vertices = first.inner_mesh()->get_vertices();
+  const auto second_vertices = second.inner_mesh()->get_vertices();
+  constexpr real_t tolerance = 0.0001;
+  PackedVector2Array shared_vertices;
+  for (const Vector3 &left : first_vertices) {
+    for (const Vector3 &right : second_vertices) {
+      if (std::abs(left.x - right.x) < tolerance && std::abs(left.z - right.z) < tolerance) {
+        CHECK(std::abs(left.y - right.y) < tolerance);
+        const Vector2 position(left.x, left.z);
+        if (!shared_vertices.has(position)) {
+          shared_vertices.push_back(position);
+        }
+      }
+    }
+  }
+  CHECK(shared_vertices.size() >= 2);
+}
+
+std::array<int, 4> count_sota_preview_biomes(const Array &tiles) {
+  std::array<int, 4> counts{};
+  for (int i = 0; i < tiles.size(); ++i) {
+    const Array tile = tiles[i];
+    const int biome = tile[0];
+    REQUIRE(biome >= 0);
+    REQUIRE(biome < static_cast<int>(counts.size()));
+    ++counts[biome];
+  }
+  return counts;
+}
+
+void check_sota_grid_seams(HexagonalRidgeHexGrid &grid) {
+  int mixed_edges = 0;
+  for (int i = 0; i < grid.get_child_count(); ++i) {
+    auto *tile = Object::cast_to<BiomeTile>(grid.get_child(i));
+    REQUIRE(tile != nullptr);
+    for (const auto *neighbor : grid.get_neighbours(tile, std::nullopt)) {
+      if (neighbor == nullptr || neighbor->tile()->id() <= tile->id()) {
+        continue;
+      }
+      const auto *adjacent_tile = Object::cast_to<BiomeTile>(neighbor->tile());
+      REQUIRE(adjacent_tile != nullptr);
+      if (tile->biome() != adjacent_tile->biome()) {
+        ++mixed_edges;
+      }
+      check_sota_shared_edge(*tile->mesh().ptr(), *neighbor);
+    }
+  }
+  CHECK(mixed_edges > 0);
+}
+
 
 }  // namespace
 
@@ -75,22 +129,7 @@ TEST_CASE("[Sota][SceneTree] Rectangular ridge terrain connects neighboring moun
   CHECK(ridges.ridges()->front().start().is_equal_approx(start));
   CHECK(ridges.ridges()->back().end().is_equal_approx(end));
 
-  const auto first_vertices = first->inner_mesh()->get_vertices();
-  const auto second_vertices = second->inner_mesh()->get_vertices();
-  constexpr real_t tolerance = 0.0001;
-  PackedVector2Array shared_vertices;
-  for (const Vector3 &left : first_vertices) {
-    for (const Vector3 &right : second_vertices) {
-      if (std::abs(left.x - right.x) < tolerance && std::abs(left.z - right.z) < tolerance) {
-        CHECK(std::abs(left.y - right.y) < tolerance);
-        const Vector2 position(left.x, left.z);
-        if (!shared_vertices.has(position)) {
-          shared_vertices.push_back(position);
-        }
-      }
-    }
-  }
-  CHECK(shared_vertices.size() >= 2);
+  check_sota_shared_edge(*first, *second);
 }
 
 TEST_CASE("[Sota][SceneTree] Hexagonal ridge terrain generates seven plain meshes") {
@@ -106,6 +145,81 @@ TEST_CASE("[Sota][SceneTree] Hexagonal ridge terrain generates seven plain meshe
     CHECK(tile->biome() == Biome::PLAIN);
     CHECK(Object::cast_to<PlainMesh>(tile->mesh().ptr()) != nullptr);
   }
+}
+
+TEST_CASE("[Sota][SceneTree] Shared biome settings refresh previews and restore defaults") {
+  auto *grid = memnew(HexagonalRidgeHexGrid);
+  configure_sota_ridge_fixture(*grid);
+  auto *polyhedron = memnew(PrismPolyhedron);
+  SceneTree::get_singleton()->get_root()->add_child(polyhedron);
+
+  Ref<FastNoiseLite> noise;
+  noise.instantiate();
+  noise->set_seed(137);
+  noise->set_frequency(0.35f);
+  grid->set_biomes_noise(noise);
+  grid->set_size(2);
+  polyhedron->set_biomes_noise(noise);
+
+  const Array grid_tiles = grid->get_biome_preview_tiles();
+  const Array polyhedron_tiles = polyhedron->get_biome_preview_tiles();
+  REQUIRE(grid_tiles.size() == 19);
+  REQUIRE(polyhedron_tiles.size() == 42);
+  const auto grid_defaults = count_sota_preview_biomes(grid_tiles);
+  const auto polyhedron_defaults = count_sota_preview_biomes(polyhedron_tiles);
+
+  Ref<BiomeSettings> shared;
+  shared.instantiate();
+  grid->set_biome_settings(shared);
+  polyhedron->set_biome_settings(shared);
+  CHECK(count_sota_preview_biomes(grid->get_biome_preview_tiles()) == grid_defaults);
+  CHECK(count_sota_preview_biomes(polyhedron->get_biome_preview_tiles()) == polyhedron_defaults);
+
+  shared->set_elevation_range(Vector2(-1, 1));
+  shared->set_thresholds(Vector3(1, 1, 1));
+  const auto water = static_cast<int>(Biome::WATER);
+  const auto mountain = static_cast<int>(Biome::MOUNTAIN);
+  CHECK(count_sota_preview_biomes(grid->get_biome_preview_tiles())[water] == grid_tiles.size());
+  CHECK(count_sota_preview_biomes(polyhedron->get_biome_preview_tiles())[water] == polyhedron_tiles.size());
+
+  Ref<BiomeSettings> replacement;
+  replacement.instantiate();
+  replacement->set_elevation_range(Vector2(-1, 1));
+  replacement->set_thresholds(Vector3(1, 1, 1));
+  grid->set_biome_settings(replacement);
+  shared->set_thresholds(Vector3(0, 0, 0));
+  CHECK_FALSE(shared->is_connected("changed", Callable(grid, "init")));
+  CHECK(count_sota_preview_biomes(grid->get_biome_preview_tiles())[water] == grid_tiles.size());
+  CHECK(count_sota_preview_biomes(polyhedron->get_biome_preview_tiles())[mountain] == polyhedron_tiles.size());
+
+  grid->set_biome_settings({});
+  polyhedron->set_biome_settings({});
+  CHECK(count_sota_preview_biomes(grid->get_biome_preview_tiles()) == grid_defaults);
+  CHECK(count_sota_preview_biomes(polyhedron->get_biome_preview_tiles()) == polyhedron_defaults);
+}
+
+TEST_CASE("[Sota][SceneTree] Ridge grid aligns shared edges on first generation and after painting") {
+  auto *grid = memnew(HexagonalRidgeHexGrid);
+  configure_sota_ridge_fixture(*grid);
+  Ref<FastNoiseLite> biome_noise;
+  biome_noise.instantiate();
+  biome_noise->set_noise_type(FastNoiseLite::TYPE_PERLIN);
+  biome_noise->set_frequency(0.3458f);
+  grid->set_biomes_noise(biome_noise);
+  grid->set_size(5);
+  REQUIRE(grid->get_child_count() == 91);
+  check_sota_grid_seams(*grid);
+
+  auto *tile = Object::cast_to<BiomeTile>(grid->get_child(0));
+  REQUIRE(tile != nullptr);
+  const auto new_biome = tile->biome() == Biome::WATER ? Biome::MOUNTAIN : Biome::WATER;
+  Ref<Terraformer> brush;
+  brush.instantiate();
+  grid->set_terraformer(brush);
+  brush->set_biome_to_set(static_cast<int>(new_biome));
+  brush->process(tile->row(), tile->col());
+  CHECK(tile->biome() == new_biome);
+  check_sota_grid_seams(*grid);
 }
 
 }  // namespace sota::tests
