@@ -4,6 +4,7 @@ env.Append(CXXFLAGS=["/std:c++20"] if env.get("MSVC_VERSION") else ["-std=c++20"
 
 coordinates = env.Object("cube_coordinates", "#src/misc/cube_coordinates.cpp")
 biome_classification = env.Object("biome_classification", "#src/misc/biome_classification.cpp")
+climate_classification = env.Object("climate_classification", "#src/misc/climate_classification.cpp")
 border_distance = env.Object("polygon_border_distance", "#src/core/polygon_border_distance.cpp")
 polygon_geometry = env.Object("polygon_geometry", "#src/primitives/polygon_geometry.cpp")
 ridge_graph = env.Object("ridge_graph", "#src/ridge_impl/ridge_graph.cpp")
@@ -16,6 +17,8 @@ binary = env.Program("unit-tests", source=[
     coordinates,
     "biome_classification_test.cpp",
     biome_classification,
+    "climate_classification_test.cpp",
+    climate_classification,
     "polygon_border_distance_test.cpp",
     border_distance,
     "polygon_geometry_test.cpp",

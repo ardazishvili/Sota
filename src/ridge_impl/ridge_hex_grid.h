@@ -8,6 +8,7 @@
 
 #include "core/hex_grid.h"  // for HexGrid
 #include "misc/biome_settings.h"
+#include "misc/climate_overlay.h"
 #include "misc/cube_coordinates.h"
 #include "misc/types.h"                     // for Biome, ClipOptions
 #include "ridge_impl/ridge_based_object.h"  // for RidgeBased
@@ -45,6 +46,10 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Ref<BiomeSettings> get_biome_settings() const;
 
   Array get_biome_preview_tiles() const;
+
+  void set_climate_settings(const Ref<ClimateSettings>& settings);
+  Ref<ClimateSettings> get_climate_settings() const;
+  Array get_climate_overlay() const;
 
   void set_biome_elevation_range(Vector2 range);
   Vector2 get_biome_elevation_range() const;
@@ -110,6 +115,8 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   BiomeElevationRange _biome_elevation_range;
   Ref<BiomeSettings> _biome_settings;
+  ClimateOverlay _climate_overlay;
+  void refresh_climate_overlay();
 
   static void _bind_methods();
 
