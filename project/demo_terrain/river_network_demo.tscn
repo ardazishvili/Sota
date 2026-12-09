@@ -1,0 +1,50 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo_terrain/river_network_demo.gd" id="1_layout"]
+[ext_resource type="Shader" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_terrain"]
+[ext_resource type="Texture2D" path="res://demo_terrain/textures/grass0.png" id="3_grass"]
+[ext_resource type="Texture2D" path="res://demo_terrain/textures/water.png" id="4_water"]
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_relief"]
+seed = 191
+frequency = 0.025
+fractal_octaves = 2
+
+[sub_resource type="Environment" id="Environment_rivers"]
+background_mode = 1
+background_color = Color(0.085, 0.105, 0.13, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.81, 0.87, 0.98, 1)
+ambient_light_energy = 0.55
+
+[node name="RiverNetworkDemo" type="Node3D"]
+script = ExtResource("1_layout")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_rivers")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-55, -35, 0)
+light_color = Color(1, 0.94, 0.84, 1)
+light_energy = 0.9
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(14.07, 32, 28.3)
+rotation_degrees = Vector3(-63, 0, 0)
+projection = 1
+size = 29
+near = 1.0
+far = 100.0
+current = true
+
+[node name="Terrain" type="RectRidgeHexGrid" parent="."]
+render_rivers = true
+_smooth_normals = true
+biomes_plain_hill_gain = 0.9
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+texture_plain = ExtResource("3_grass")
+texture_water = ExtResource("4_water")
+_divisions = 3
+_shader = ExtResource("2_terrain")
+_width = 33
+_height = 33

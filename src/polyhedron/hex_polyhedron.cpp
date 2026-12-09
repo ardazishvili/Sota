@@ -19,6 +19,7 @@
 #include "polygon.h"
 #include "primitives/hexagon.h"   // for Hexagon
 #include "primitives/pentagon.h"  // for Pentagon
+#include "ridge_impl/river_ribbon.h"
 #include "tal/arrays.h"           // for Vector3Array, Array
 #include "tal/callable.h"         // for Callable
 #include "tal/godot_core.h"       // for D_METHOD, ClassDB
@@ -44,6 +45,9 @@ Polyhedron::Polyhedron() {
 void Polyhedron::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &Polyhedron::get_biome_preview_tiles);
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &Polyhedron::get_water_feature_preview);
+  ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &Polyhedron::set_render_rivers);
+  ClassDB::bind_method(D_METHOD("get_render_rivers"), &Polyhedron::get_render_rivers);
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_rivers"), "set_render_rivers", "get_render_rivers");
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
 
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &Polyhedron::set_climate_settings);
@@ -150,6 +154,31 @@ Ref<ClimateSettings> Polyhedron::get_climate_settings() const {
 
 Array Polyhedron::get_climate_overlay() const {
   return _climate_overlay.tiles();
+}
+
+void Polyhedron::set_render_rivers(bool enabled) {
+  if (_render_rivers != enabled) {
+    _render_rivers = enabled;
+    refresh_river_network();
+  }
+}
+
+bool Polyhedron::get_render_rivers() const { return _render_rivers; }
+
+void Polyhedron::refresh_river_network() {
+  if (!_render_rivers || _river_routing.empty()) {
+    update_river_mesh(*this, _river_network, {});
+    return;
+  }
+
+  std::map<int, const SotaMesh*> tiles;
+  int id = 0;
+  for (const auto* polygons : {&_hexagons, &_pentagons}) {
+    for (auto* tile : *polygons) {
+      tiles.emplace(id++, tile->mesh()->inner_mesh());
+    }
+  }
+  update_river_mesh(*this, _river_network, make_river_network(_river_routing, tiles));
 }
 
 Dictionary Polyhedron::get_water_feature_preview() const {
@@ -475,6 +504,7 @@ void Polyhedron::init() {
   process_cells();
   calculate_normals();
   rebuild_hydrology_terrain();
+  refresh_river_network();
   refresh_climate_overlay();
   emit_signal("biome_preview_changed");
 }

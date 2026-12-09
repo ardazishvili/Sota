@@ -48,6 +48,8 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   Array get_biome_preview_tiles() const;
   Dictionary get_water_feature_preview() const;
+  void set_render_rivers(bool enabled);
+  bool get_render_rivers() const;
 
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
@@ -151,6 +153,10 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   void assign_neighbours(const GroupOfRidgeMeshes& group);
   void align_shared_edges();
+  void refresh_river_network();
+
+  bool _render_rivers = false;
+  MeshInstance3D* _river_network = nullptr;
 
   virtual BiomeGroups collect_biome_groups(Biome b) = 0;
   virtual ClipOptions get_clip_options(int row, int col) const = 0;

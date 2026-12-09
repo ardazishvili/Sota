@@ -7,7 +7,8 @@
 namespace sota {
 
 void clean_children(Node3D& parent) {
-  TypedArray<Node> children = parent.get_children();
+  // Keep internal runtime helpers when regenerating scene children.
+  TypedArray<Node> children = parent.get_children(false);
   for (int i = 0; i < children.size(); ++i) {
     Node* child = Object::cast_to<Node>(children[i].operator Object*());
     parent.remove_child(child);

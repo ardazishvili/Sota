@@ -1,5 +1,6 @@
 extends Node
 
+const RIVER_CHECK = preload("res://rivers.gd")
 const HONEYCOMB_SCENE = "res://honeycomb.tscn"
 const EXPECTED_CELL_COUNT = 6
 
@@ -49,6 +50,11 @@ func _ready() -> void:
 			return
 		terrain.free()
 		print("Sota terrain smoke end: ", level)
+
+	var river_error := RIVER_CHECK.run(self)
+	if not river_error.is_empty():
+		fail(river_error)
+		return
 
 	print("Sota runtime check passed")
 	get_tree().quit()

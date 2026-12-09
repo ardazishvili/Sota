@@ -101,6 +101,8 @@ class Polyhedron : public Node3D {
 
   Array get_biome_preview_tiles() const;
   Dictionary get_water_feature_preview() const;
+  void set_render_rivers(bool enabled);
+  bool get_render_rivers() const;
 
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
@@ -172,6 +174,10 @@ class Polyhedron : public Node3D {
                                                     std::map<Vector3i, PolygonWrapper*>& polygons) const;
 
   void clear();
+  void refresh_river_network();
+
+  bool _render_rivers = false;
+  MeshInstance3D* _river_network = nullptr;
 };
 
 }  // namespace sota

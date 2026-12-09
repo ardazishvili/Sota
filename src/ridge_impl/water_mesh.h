@@ -22,11 +22,11 @@ class WaterMesh : public RidgeMesh {
   WaterMesh(Pentagon pentagon, RidgePentagonMeshParams params) : RidgeMesh(pentagon, params) {}
   void calculate_final_heights(DiscreteVertexToDistance& distance_map, float diameter, int divisions) override;
 
+  void submerge_interior_edges(float diameter, float submerged_height);
+
  protected:
   static void _bind_methods() {}
 
- private:
-  void submerge_interior_edges(float diameter);
 };
 
 }  // namespace sota

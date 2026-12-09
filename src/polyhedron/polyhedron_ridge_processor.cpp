@@ -1,5 +1,7 @@
 #include "polyhedron/polyhedron_ridge_processor.h"
 
+#include <cmath>
+
 #include <algorithm>      // for copy_if, find, max
 #include <functional>     // for reference_wrapper
 #include <iterator>       // for back_insert_iterator
@@ -24,6 +26,7 @@
 #include "ridge_impl/ridge_config.h"      // for RidgeConfig
 #include "ridge_impl/ridge_group.h"       // for RidgeGroup, GroupOf...
 #include "ridge_impl/ridge_mesh.h"        // for RidgeMesh, RidgeHex...
+#include "ridge_impl/water_mesh.h"
 #include "ridge_impl/ridge_set.h"         // for RidgeSet
 #include "tal/godot_core.h"               // for print, printerr
 #include "tal/reference.h"                // for Ref
@@ -213,24 +216,90 @@ void PolyhedronRidgeProcessor::process_meshes() {
   }
 
   float amplitude = global_max_y - global_min_y;
-  float compress = _ridge_polyhedron._compression_factor / amplitude;
+  float compress = amplitude > 0.0f ? _ridge_polyhedron._compression_factor / amplitude : 0.0f;
   for (PolygonWrapper* wrapper : _meshes_wrapped) {
     RidgeMesh* ridge_mesh = dynamic_cast<RidgeMesh*>(wrapper->mesh().ptr());
     ridge_mesh->set_shift_compress(-global_min_y, compress);
   }
 
-  // final heights calculation
-  for (PolygonWrapper* wrapper : _meshes_wrapped) {
-    RidgeMesh* ridge_mesh = dynamic_cast<RidgeMesh*>(wrapper->mesh().ptr());
-
-    float approx_diameter = _meshes_wrapped[0]->mesh()->inner_mesh()->get_R() * 2;
-    ridge_mesh->calculate_final_heights(_distance_map, approx_diameter, _ridge_polyhedron._divisions);
+  // Finish all elevations before matching radial samples and refreshing mesh attributes.
+  for (auto* wrapper : _meshes_wrapped) {
+    auto* ridge_mesh = static_cast<RidgeMesh*>(wrapper->mesh().ptr());
+    const float diameter = ridge_mesh->inner_mesh()->get_R() * 2.0f;
+    ridge_mesh->calculate_final_heights(_distance_map, diameter, _ridge_polyhedron._divisions);
+    if (wrapper->biome() == Biome::WATER) {
+      const float submerged_radius = 1.0f + _ridge_config.bottom_ridge_offset - diameter * 0.01f;
+      static_cast<WaterMesh*>(ridge_mesh)->submerge_interior_edges(diameter, submerged_radius);
+    }
+  }
+  align_shared_edges();
+  for (auto* wrapper : _meshes_wrapped) {
+    auto* ridge_mesh = static_cast<RidgeMesh*>(wrapper->mesh().ptr());
     ridge_mesh->recalculate_all_except_vertices();
     ridge_mesh->update();
   }
 }
 
+void PolyhedronRidgeProcessor::align_shared_edges() {
+  struct Sample {
+    SotaMesh* first_mesh;
+    Vector3 direction;
+    real_t radius;
+    bool shared = false;
+  };
+  struct TileSamples {
+    SotaMesh* mesh;
+    std::vector<std::pair<int, DiscreteVertex>> vertices;
+  };
+
+  constexpr float tolerance = 0.000002f;
+  constexpr float direction_step = 0.00002f;
+  std::map<DiscreteVertex, Sample> samples;
+  std::vector<TileSamples> tiles;
+  for (auto* wrapper : _meshes_wrapped) {
+    const auto* ridge_mesh = static_cast<const RidgeMesh*>(wrapper->mesh().ptr());
+    auto* mesh = ridge_mesh->inner_mesh();
+    const auto corners = mesh->base().points();
+    std::vector<Vector3> edge_normals;
+    for (std::size_t edge = 0; edge < corners.size(); ++edge) {
+      edge_normals.push_back(corners[edge].cross(corners[(edge + 1) % corners.size()]).normalized());
+    }
+    const auto vertices = mesh->get_vertices();
+    const auto& initial = ridge_mesh->initial_vertices();
+    auto& tile = tiles.emplace_back(TileSamples{mesh, {}});
+    for (int i = 0; i < initial.size(); ++i) {
+      const auto direction = Vector3(initial[i]).normalized();
+      const bool on_edge = std::any_of(edge_normals.begin(), edge_normals.end(), [&direction](const Vector3& normal) {
+        return std::abs(direction.dot(normal)) < tolerance;
+      });
+      if (!on_edge) {
+        continue;
+      }
+
+      const auto key = VertexToNormalDiscretizer::get_discrete_vertex(direction, direction_step);
+      const auto radius = Vector3(vertices[i]).length();
+      auto& sample = samples.try_emplace(key, Sample{mesh, direction, radius}).first->second;
+      sample.shared |= sample.first_mesh != mesh;
+      // Preserve the lower radius so a shore cannot pull a submerged edge upward.
+      sample.radius = std::min(sample.radius, radius);
+      tile.vertices.emplace_back(i, key);
+    }
+  }
+
+  for (const auto& tile : tiles) {
+    auto vertices = tile.mesh->get_vertices();
+    for (const auto& [index, key] : tile.vertices) {
+      const auto& sample = samples.at(key);
+      if (sample.shared) {
+        vertices.set(index, sample.direction * sample.radius);
+      }
+    }
+    tile.mesh->set_vertices(vertices);
+  }
+}
+
 void PolyhedronRidgeProcessor::init() {
+  _distance_map.clear();
   _meshes_wrapped.clear();
   std::transform(_ridge_polyhedron._hexagons.begin(), _ridge_polyhedron._hexagons.end(),
                  std::back_inserter(_meshes_wrapped), [](PolygonWrapper* wrapper) { return wrapper; });
