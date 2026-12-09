@@ -54,6 +54,7 @@ current = true
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="."]
 biome_settings = SubResource("BiomeSettings_terrain")
 climate_settings = SubResource("ClimateSettings_zones")
+render_rivers = true
 _smooth_normals = true
 biomes_plain_hill_gain = 0.15
 noise_biomes = SubResource("FastNoiseLite_elevation")

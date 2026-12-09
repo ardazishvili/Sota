@@ -94,6 +94,7 @@ pixel_size = 0.014
 [node name="Alpine" type="HexagonalRidgeHexGrid" parent="."]
 position = Vector3(0.487, 0, 5.3)
 biome_settings = ExtResource("3_alpine")
+render_rivers = true
 _smooth_normals = true
 biomes_plain_hill_gain = 0.22
 noise_biomes = ExtResource("4_biome_noise")

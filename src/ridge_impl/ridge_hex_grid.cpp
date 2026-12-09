@@ -35,6 +35,7 @@
 #include "ridge_impl/ridge_config.h"  // for RidgeConfig
 #include "ridge_impl/ridge_group.h"   // for RidgeGroup, GroupOf...
 #include "ridge_impl/ridge_mesh.h"    // for RidgeMesh, RidgeHex...
+#include "ridge_impl/river_ribbon.h"
 #include "ridge_impl/ridge_set.h"     // for RidgeSet
 #include "ridge_impl/terraformer.h"
 #include "tal/callable.h"    // for Callable
@@ -102,6 +103,7 @@ void RidgeHexGrid::init() {
     _water_features = {};
     _river_routing.clear();
     _river_proximity.clear();
+    refresh_river_network();
     refresh_climate_overlay();
     emit_signal("biome_preview_changed");
     return;
@@ -167,6 +169,7 @@ void RidgeHexGrid::calculate_geometry() {
   log.run("shared edge alignment", [this] { align_shared_edges(); });
   log.run("normal calculation", [this] { calculate_normals(); });
   log.run("hydrology", [this] { rebuild_hydrology_terrain(); });
+  refresh_river_network();
   if (_terrain_log_level == LOG_VERBOSE) {
     std::uint64_t lakes = 0;
     std::uint64_t oceans = 0;
@@ -193,6 +196,10 @@ void RidgeHexGrid::calculate_geometry() {
 void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
+  ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
+  ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_rivers"),
+               "set_render_rivers", "get_render_rivers");
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
 
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &RidgeHexGrid::set_climate_settings);
@@ -373,6 +380,31 @@ Ref<ClimateSettings> RidgeHexGrid::get_climate_settings() const {
 
 Array RidgeHexGrid::get_climate_overlay() const {
   return _climate_overlay.tiles();
+}
+
+void RidgeHexGrid::set_render_rivers(bool enabled) {
+  if (_render_rivers != enabled) {
+    _render_rivers = enabled;
+    refresh_river_network();
+  }
+}
+
+bool RidgeHexGrid::get_render_rivers() const { return _render_rivers; }
+
+void RidgeHexGrid::refresh_river_network() {
+  if (!_render_rivers || _river_routing.empty()) {
+    update_river_mesh(*this, _river_network, {});
+    return;
+  }
+
+  std::map<int, const SotaMesh*> tiles;
+  for (const auto& row : _tiles_layout) {
+    for (const auto* tile : row) {
+      const auto mesh = tile->mesh();
+      tiles.emplace(mesh->get_id(), mesh->inner_mesh());
+    }
+  }
+  update_river_mesh(*this, _river_network, make_river_network(_river_routing, tiles, _diameter));
 }
 
 Dictionary RidgeHexGrid::get_water_feature_preview() const {

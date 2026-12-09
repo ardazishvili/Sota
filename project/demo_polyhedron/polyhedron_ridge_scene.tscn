@@ -1,4 +1,4 @@
-[gd_scene load_steps=18 format=3 uid="uid://bdxn6fvhokycx"]
+[gd_scene load_steps=15 format=3 uid="uid://bdxn6fvhokycx"]
 
 [ext_resource type="Shader" uid="uid://bny1m06qhs82i" path="res://demo_polyhedron/shaders/polyhedron_biome.gdshader" id="1_cvwy6"]
 [ext_resource type="Texture2D" uid="uid://do00yjl6ipe16" path="res://demo_terrain/textures/water.png" id="2_psly8"]
@@ -32,40 +32,17 @@ frequency = 1.0
 noise_type = 3
 frequency = 0.9713
 
-[sub_resource type="Shader" id="Shader_dpf7n"]
-code = "shader_type spatial;
-
-uniform vec3 albedo : source_color;
-uniform float alpha;
-uniform sampler2D noise;
-
-void vertex() {
-	float disp = texture(noise, VERTEX.xz * TIME * 0.01).r;
-	VERTEX +=  normalize(VERTEX) * (-0.002 + disp * 0.004);
-}
-
-void fragment() {
-	ALBEDO = albedo;
-	ALPHA = alpha;
-}"
-
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_u1618"]
-
-[sub_resource type="NoiseTexture2D" id="NoiseTexture2D_puu3a"]
-in_3d_space = true
-noise = SubResource("FastNoiseLite_u1618")
-
-[sub_resource type="ShaderMaterial" id="ShaderMaterial_mlfhi"]
-render_priority = 0
-shader = SubResource("Shader_dpf7n")
-shader_parameter/albedo = Color(0.337427, 0.716106, 0.89139, 1)
-shader_parameter/alpha = 0.22
-shader_parameter/noise = SubResource("NoiseTexture2D_puu3a")
+[sub_resource type="StandardMaterial3D" id="Material_water"]
+albedo_color = Color(0.11, 0.39, 0.71, 1)
+roughness = 0.28
 
 [sub_resource type="SphereMesh" id="SphereMesh_ybalp"]
-material = SubResource("ShaderMaterial_mlfhi")
-radius = 0.91
-height = 1.855
+resource_local_to_scene = true
+material = SubResource("Material_water")
+radius = 0.925
+height = 1.85
+radial_segments = 128
+rings = 64
 
 [node name="Node3D" type="Node3D"]
 
@@ -79,6 +56,7 @@ transform = Transform3D(-0.492469, 0, 0.87033, 0, 1, 0, -0.87033, 0, -0.492469, 
 transform = Transform3D(-1, -4.8379e-08, 7.28163e-08, 0, 0.832921, 0.553392, -8.74228e-08, 0.553392, -0.832921, 0, 1.374, -2.414)
 
 [node name="RidgePolyhedronMesh" type="RidgePolyhedron" parent="."]
+render_rivers = true
 _smooth_normals = true
 compression_factor = 0.215
 plain_noise = SubResource("FastNoiseLite_ehatv")

@@ -53,6 +53,7 @@ class PolyhedronRidgeProcessor : public PolyhedronProcessor, public RidgeBased {
   void init();
 
   void process_meshes();
+  void align_shared_edges();
   void set_neighbours();
   void set_group_neighbours();
   void init_biomes();
