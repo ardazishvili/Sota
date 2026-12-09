@@ -2,10 +2,12 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <initializer_list>
 #include <optional>
 #include <vector>
 
+#include "algo/constants.h"
 #include "core/mesh.h"
 #include "tal/color.h"
 #include "tal/godot_core.h"
@@ -33,6 +35,7 @@ struct RiverPort {
   Vector3 across;
   float half_width;
   float diameter;
+  std::size_t runoff;
   bool upstream;
 };
 
@@ -85,13 +88,26 @@ void append_region(Vector3Array& surface, const Vector3Array& terrain, std::init
                    const Vector3& up, float lift, bool radial, RiverCrossing* crossing = nullptr,
                    bool upstream = false) {
   auto center = Vector3();
+  auto minimum = *corners.begin();
+  auto maximum = minimum;
   for (const auto& corner : corners) {
     center += corner;
+    minimum.x = std::min(minimum.x, corner.x);
+    minimum.z = std::min(minimum.z, corner.z);
+    maximum.x = std::max(maximum.x, corner.x);
+    maximum.z = std::max(maximum.z, corner.z);
   }
   center /= corners.size();
 
   for (int i = 0; i + 2 < terrain.size(); i += 3) {
-    std::vector<Vector3> polygon{terrain[i], terrain[i + 1], terrain[i + 2]};
+    const Vector3 a = terrain[i];
+    const Vector3 b = terrain[i + 1];
+    const Vector3 c = terrain[i + 2];
+    if (!radial && (std::min({a.x, b.x, c.x}) > maximum.x || std::max({a.x, b.x, c.x}) < minimum.x ||
+                    std::min({a.z, b.z, c.z}) > maximum.z || std::max({a.z, b.z, c.z}) < minimum.z)) {
+      continue;
+    }
+    std::vector<Vector3> polygon{a, b, c};
     const auto triangle_normal = (polygon[1] - polygon[0]).cross(polygon[2] - polygon[0]);
     const auto projected_area = triangle_normal.dot(radial ? polygon[0] : up);
     if (std::abs(projected_area) <= triangle_normal.length() * 0.00001) {
@@ -126,6 +142,170 @@ void append_region(Vector3Array& surface, const Vector3Array& terrain, std::init
         surface.push_back(polygon[j]);
         surface.push_back(polygon[j + 1]);
       }
+    }
+  }
+}
+
+constexpr int bend_samples = 8;
+constexpr int junction_samples = 4;
+const Vector3 plane_up(0, 1, 0);
+
+struct RiverCurve {
+  Vector3 start;
+  Vector3 first_control;
+  Vector3 last_control;
+  Vector3 end;
+
+  Vector3 point(real_t t) const {
+    const auto first = start.lerp(first_control, t);
+    const auto middle = first_control.lerp(last_control, t);
+    const auto last = last_control.lerp(end, t);
+    return first.lerp(middle, t).lerp(middle.lerp(last, t), t);
+  }
+
+  Vector3 tangent(real_t t) const {
+    return (first_control - start)
+        .lerp(last_control - first_control, t)
+        .lerp((last_control - first_control).lerp(end - last_control, t), t)
+        .normalized();
+  }
+};
+
+Vector3 midpoint(const Edge& edge) {
+  return (edge.a + edge.b) * 0.5;
+}
+
+void append_flat_curve(Vector3Array& surface, const Vector3Array& terrain, const RiverCurve& curve,
+                       const Edge& incoming, const Edge& outgoing, float lift, int samples) {
+  const auto first_width = incoming.a.distance_to(incoming.b) * 0.5;
+  const auto last_width = outgoing.a.distance_to(outgoing.b) * 0.5;
+  auto previous = incoming;
+  for (int i = 1; i < samples; ++i) {
+    const auto t = static_cast<real_t>(i) / samples;
+    const auto center = curve.point(t);
+    const auto offset = curve.tangent(t).cross(plane_up) * std::lerp(first_width, last_width, t);
+    const Edge next{center - offset, center + offset};
+    append_region(surface, terrain, {previous.a, next.a, next.b, previous.b}, plane_up, lift, false);
+    previous = next;
+  }
+  append_region(surface, terrain, {previous.a, outgoing.a, outgoing.b, previous.b}, plane_up, lift, false);
+}
+
+void append_flat_bow(Vector3Array& surface, const Vector3Array& terrain, const Edge& entry, const Edge& exit,
+                     int tile_id, float bend_scale, float lift) {
+  const auto start = midpoint(entry);
+  const auto end = midpoint(exit);
+  const auto direction = (end - start).normalized();
+  const auto across = direction.cross(plane_up);
+  const auto distance = start.distance_to(end);
+
+  // Vary the side and depth of the bend without moving either crossing.
+  const std::uint32_t pattern = static_cast<std::uint32_t>(tile_id) * 0x9E3779B9u;
+  const auto variation = static_cast<real_t>((pattern >> 24) & 127u) / 127;
+  const auto sign = (pattern >> 31) != 0 ? 1 : -1;
+  const auto center = start.lerp(end, 0.5) + across * (distance * bend_scale * (0.10 + variation * 0.08) * sign);
+  const auto half_width = (entry.a.distance_to(entry.b) + exit.a.distance_to(exit.b)) * 0.25;
+  const Edge middle{center - across * half_width, center + across * half_width};
+
+  // Both spans have the same tangent at the middle and at their tile crossings.
+  const auto handle = direction * (distance / 6.0);
+  append_flat_curve(surface, terrain, {start, start + handle, center - handle, center}, entry, middle,
+                    lift, bend_samples / 2);
+  append_flat_curve(surface, terrain, {center, center + handle, end - handle, end}, middle, exit,
+                    lift, bend_samples / 2);
+}
+
+void append_flat_land_tile(Vector3Array& surface, const Vector3Array& terrain, const Vector3& center,
+                           const std::vector<RiverPort>& ports, int tile_id, float lift) {
+  const RiverPort* outlet = nullptr;
+  const RiverPort* main_inlet = nullptr;
+  float hub_radius = 0.0f;
+  for (const auto& port : ports) {
+    if (port.upstream) {
+      outlet = &port;
+    } else if (!main_inlet || port.runoff > main_inlet->runoff) {
+      main_inlet = &port;
+    }
+    hub_radius = std::max(hub_radius, 2.8f * port.half_width);
+  }
+
+  if (ports.size() == 1) {
+    const auto& port = ports.front();
+    const auto left = center - port.across * port.half_width;
+    const auto right = center + port.across * port.half_width;
+    append_flat_bow(surface, terrain, {left, right}, port.banks, tile_id, 0.6f, lift);
+    auto previous = left;
+    for (int i = 1; i <= bend_samples; ++i) {
+      const auto angle = PI * i / bend_samples;
+      const auto next = i == bend_samples ? right : center + port.half_width *
+          (-std::cos(angle) * port.across - std::sin(angle) * port.outward);
+      append_region(surface, terrain, {center, previous, next}, plane_up, lift, false);
+      previous = next;
+    }
+    return;
+  }
+
+  if (ports.size() == 2 && outlet && main_inlet) {
+    const Edge entry{main_inlet->banks.b, main_inlet->banks.a};
+    const auto start = midpoint(entry);
+    const auto end = midpoint(outlet->banks);
+    if (main_inlet->outward.dot(outlet->outward) < -0.999f) {
+      append_flat_bow(surface, terrain, entry, outlet->banks, tile_id, 1.0f, lift);
+    } else {
+      // The control points give a curve that enters and leaves perpendicular to
+      // the edges, including when the route takes a sharp turn across adjacent sides.
+      append_flat_curve(surface, terrain,
+                        {start, start.lerp(center, 2.0 / 3.0), end.lerp(center, 2.0 / 3.0), end},
+                        entry, outlet->banks, lift, bend_samples);
+    }
+    return;
+  }
+
+  struct HubArm {
+    Edge banks;
+    Vector3 outward;
+  };
+  std::vector<HubArm> hub;
+  hub.reserve(ports.size());
+  for (const auto& port : ports) {
+    const auto* join = port.upstream ? main_inlet : outlet;
+    auto direction = port.outward;
+    if (join) {
+      const auto angle = std::atan2(plane_up.dot(direction.cross(join->outward)), direction.dot(join->outward));
+      if (std::abs(angle) < PI - 0.0001) {
+        // Keep each arm inside its sector so neighboring ribbons meet only at the hub.
+        const real_t limit = (&port == main_inlet || port.upstream) ? 0.08 : 0.13;
+        direction = direction.rotated(plane_up, std::clamp(angle * real_t(0.25), -limit, limit));
+      }
+    }
+    const auto start = center + direction * hub_radius;
+    const auto end = midpoint(port.banks);
+    const auto offset = direction.cross(plane_up) * port.half_width;
+    const Edge inner_banks{start - offset, start + offset};
+    const auto handle = start.distance_to(end) / 3.0;
+    append_flat_curve(surface, terrain, {start, start + direction * handle, end - port.outward * handle, end},
+                      inner_banks, port.banks, lift, junction_samples);
+    hub.push_back({inner_banks, direction});
+  }
+
+  for (std::size_t i = 0; i < hub.size(); ++i) {
+    const auto& arm = hub[i];
+    const auto& next = hub[(i + 1) % hub.size()];
+    append_region(surface, terrain, {center, arm.banks.a, arm.banks.b}, plane_up, lift, false);
+    const auto start = arm.banks.b;
+    const auto end = next.banks.a;
+    if ((start - center).cross(end - center).dot(plane_up) >= 0.0) {
+      continue;
+    }
+    // Round the inner bank between branches, with the bank tangent continuing
+    // from each arm. These triangles fill the junction without overlapping arms.
+    const auto handle = std::min(start.distance_to(end) * 0.35, hub_radius * 0.5);
+    const RiverCurve bank{start, start - arm.outward * handle, end - next.outward * handle, end};
+    auto previous = start;
+    for (int sample = 1; sample <= junction_samples; ++sample) {
+      const auto point = bank.point(static_cast<real_t>(sample) / junction_samples);
+      append_region(surface, terrain, {center, previous, point}, plane_up, lift, false);
+      previous = point;
     }
   }
 }
@@ -224,7 +404,7 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
       const auto side = outward.cross(up);
       const auto bank_offset = across * (side.dot(across) < 0.0 ? -half_width : half_width);
       ports[tile_id].push_back({Edge{middle - bank_offset, middle + bank_offset}, crossing_index, outward, side,
-                                half_width, diameter, tile_id == id});
+                                half_width, diameter, flow.runoff, tile_id == id});
     }
   }
 
@@ -254,6 +434,11 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
     });
 
     const float lift = diameter * 0.015f;
+    if (!radial && !water) {
+      append_flat_land_tile(surface, terrain, center, tile_ports, id, lift);
+      continue;
+    }
+
     std::vector<Edge> hub_edges;
     for (const auto& port : tile_ports) {
       const auto crossing = (port.banks.a + port.banks.b) * 0.5;
