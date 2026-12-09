@@ -397,14 +397,22 @@ void RidgeHexGrid::refresh_river_network() {
     return;
   }
 
-  std::map<int, const SotaMesh*> tiles;
-  for (const auto& row : _tiles_layout) {
-    for (const auto* tile : row) {
-      const auto mesh = tile->mesh();
-      tiles.emplace(mesh->get_id(), mesh->inner_mesh());
+  const bool verbose = _terrain_log_level == LOG_VERBOSE;
+  const TerrainPhaseLogger log(verbose ? LOG_VERBOSE : LOG_OFF);
+  log.run("river mesh generation", [this, verbose] {
+    std::map<int, const SotaMesh*> tiles;
+    for (const auto& row : _tiles_layout) {
+      for (const auto* tile : row) {
+        const auto mesh = tile->mesh();
+        tiles.emplace(mesh->get_id(), mesh->inner_mesh());
+      }
     }
-  }
-  update_river_mesh(*this, _river_network, make_river_network(_river_routing, tiles, _diameter));
+    const auto vertices = make_river_network(_river_routing, tiles, _diameter);
+    update_river_mesh(*this, _river_network, vertices);
+    if (verbose) {
+      print("[Sota terrain] River mesh triangles: ", vertices.size() / 3);
+    }
+  });
 }
 
 Dictionary RidgeHexGrid::get_water_feature_preview() const {
