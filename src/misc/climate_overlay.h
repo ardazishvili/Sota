@@ -14,7 +14,8 @@ class ClimateOverlay {
   Ref<ClimateSettings> settings() const { return _settings; }
 
   void clear() { _tiles.clear(); }
-  TileClimate append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh);
+  TileClimate append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh,
+                     float river_proximity);
 
   // Each record contains land_cover and snow_covered, in biome preview tile order.
   Array tiles() const { return _tiles.duplicate(true); }

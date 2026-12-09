@@ -43,6 +43,7 @@ Polyhedron::Polyhedron() {
 
 void Polyhedron::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &Polyhedron::get_biome_preview_tiles);
+  ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &Polyhedron::get_water_feature_preview);
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
 
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &Polyhedron::set_climate_settings);
@@ -151,16 +152,56 @@ Array Polyhedron::get_climate_overlay() const {
   return _climate_overlay.tiles();
 }
 
+Dictionary Polyhedron::get_water_feature_preview() const {
+  std::vector<int> ids;
+  ids.reserve(_hydrology_terrain.size());
+  for (const auto& [id, tile] : _hydrology_terrain) {
+    ids.push_back(id);
+  }
+  return make_water_feature_preview(_water_features, _river_routing, ids);
+}
+
+void Polyhedron::rebuild_hydrology_terrain() {
+  _hydrology_terrain.clear();
+
+  // Wrapper IDs are process-wide. Use tile order to get reproducible local IDs.
+  std::map<int, int> local_ids;
+  int next_id = 0;
+  for (const auto* polygons : {&_hexagons, &_pentagons}) {
+    for (auto* tile : *polygons) {
+      local_ids.emplace(tile->id(), next_id++);
+    }
+  }
+
+  for (const auto* polygons : {&_hexagons, &_pentagons}) {
+    for (auto* tile : *polygons) {
+      HydrologyTile input{
+          hydrology_elevation(*tile->mesh()->inner_mesh()), tile->biome() == Biome::WATER, false, {}};
+      for (const int neighbour : _neighbours_map.at(tile->id())) {
+        input.neighbours.push_back(local_ids.at(neighbour));
+      }
+      std::sort(input.neighbours.begin(), input.neighbours.end());
+      _hydrology_terrain.emplace(local_ids.at(tile->id()), std::move(input));
+    }
+  }
+  _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Closed);
+  _river_routing = route_rivers(_hydrology_terrain);
+  _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
+}
+
 void Polyhedron::refresh_climate_overlay() {
   _climate_overlay.clear();
   const auto settings = _climate_overlay.settings();
   if (settings.is_valid()) {
     const ClimateSampler sampler(settings->sampling());
+    int id = 0;
     for (const auto* polygons : {&_hexagons, &_pentagons}) {
       for (auto* tile : *polygons) {
         const auto biome = tile->biome();
         const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_polyhedron(tile->polygon()->center());
-        _climate_overlay.append(biome, sample, *tile->mesh()->inner_mesh());
+        const auto river = _river_proximity.find(id++);
+        const float proximity = river != _river_proximity.end() ? river->second : 0.0f;
+        _climate_overlay.append(biome, sample, *tile->mesh()->inner_mesh(), proximity);
       }
     }
   }
@@ -363,6 +404,10 @@ void Polyhedron::clear() {
   _hexagons.clear();
   _pentagons.clear();
   _neighbours_map.clear();
+  _hydrology_terrain.clear();
+  _water_features = {};
+  _river_routing.clear();
+  _river_proximity.clear();
 }
 
 template <typename T>
@@ -429,6 +474,7 @@ void Polyhedron::init() {
 
   process_cells();
   calculate_normals();
+  rebuild_hydrology_terrain();
   refresh_climate_overlay();
   emit_signal("biome_preview_changed");
 }

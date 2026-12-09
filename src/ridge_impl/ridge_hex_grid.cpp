@@ -98,6 +98,10 @@ void RidgeHexGrid::init() {
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("grid layout", [this] { init_col_row_layout(); });
   if (_col_row_layout.empty()) {
+    _hydrology_terrain.clear();
+    _water_features = {};
+    _river_routing.clear();
+    _river_proximity.clear();
     refresh_climate_overlay();
     emit_signal("biome_preview_changed");
     return;
@@ -162,10 +166,33 @@ void RidgeHexGrid::calculate_geometry() {
   });
   log.run("shared edge alignment", [this] { align_shared_edges(); });
   log.run("normal calculation", [this] { calculate_normals(); });
+  log.run("hydrology", [this] { rebuild_hydrology_terrain(); });
+  if (_terrain_log_level == LOG_VERBOSE) {
+    std::uint64_t lakes = 0;
+    std::uint64_t oceans = 0;
+    for (const auto& body : _water_features.bodies) {
+      if (body.type == WaterBodyType::Ocean) {
+        ++oceans;
+      } else {
+        ++lakes;
+      }
+    }
+
+    std::uint64_t sinks = 0;
+    std::uint64_t river_segments = 0;
+    for (const auto& [id, flow] : _river_routing) {
+      sinks += !flow.downstream.has_value();
+      river_segments += flow.river;
+    }
+    print("[Sota terrain] Hydrology summary: ", static_cast<std::uint64_t>(_water_features.shorelines.size()),
+          " shoreline edges, ", lakes, " lakes, ", oceans, " oceans, ", sinks, " sinks, ", river_segments,
+          " river segments");
+  }
 }
 
 void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
+  ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
 
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &RidgeHexGrid::set_climate_settings);
@@ -348,6 +375,41 @@ Array RidgeHexGrid::get_climate_overlay() const {
   return _climate_overlay.tiles();
 }
 
+Dictionary RidgeHexGrid::get_water_feature_preview() const {
+  std::vector<int> ids;
+  ids.reserve(_hydrology_terrain.size());
+  if (!_col_row_layout.empty()) {
+    for (const auto& row : _tiles_layout) {
+      for (const auto* tile : row) {
+        ids.push_back(tile->mesh()->get_id());
+      }
+    }
+  }
+  return make_water_feature_preview(_water_features, _river_routing, ids);
+}
+
+void RidgeHexGrid::rebuild_hydrology_terrain() {
+  _hydrology_terrain.clear();
+  for (const auto& row : _tiles_layout) {
+    for (auto* tile_ptr : row) {
+      auto* tile = static_cast<BiomeTile*>(tile_ptr);
+      const auto mesh = tile->mesh();
+      HydrologyTile input{hydrology_elevation(*mesh->inner_mesh()), tile->biome() == Biome::WATER, false, {}};
+      for (auto* neighbour : get_neighbours(tile, std::nullopt)) {
+        if (neighbour) {
+          input.neighbours.push_back(neighbour->get_id());
+        } else {
+          input.boundary = true;
+        }
+      }
+      _hydrology_terrain.emplace(mesh->get_id(), std::move(input));
+    }
+  }
+  _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
+  _river_routing = route_rivers(_hydrology_terrain);
+  _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
+}
+
 void RidgeHexGrid::refresh_climate_overlay() {
   std::uint64_t tile_count = 0;
   std::uint64_t water_count = 0;
@@ -366,7 +428,9 @@ void RidgeHexGrid::refresh_climate_overlay() {
           const auto biome = static_cast<const BiomeTile*>(tile)->biome();
           const auto& mesh = *tile->mesh()->inner_mesh();
           const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
-          const TileClimate climate = _climate_overlay.append(biome, sample, mesh);
+          const auto river = _river_proximity.find(mesh.get_id());
+          const float proximity = river != _river_proximity.end() ? river->second : 0.0f;
+          const TileClimate climate = _climate_overlay.append(biome, sample, mesh, proximity);
           ++tile_count;
           if (biome == Biome::WATER) {
             ++water_count;

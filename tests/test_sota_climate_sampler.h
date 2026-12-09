@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <limits>
 
@@ -127,6 +128,65 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
   globe->set_climate_settings({});
   CHECK(grid->get_climate_overlay().is_empty());
   CHECK(globe->get_climate_overlay().is_empty());
+}
+
+TEST_CASE("[Sota][SceneTree] Hydrology uses full terrain adjacency after biome edits") {
+  auto* grid = memnew(RectRidgeHexGrid);
+  auto* globe = memnew(PrismPolyhedron);
+  auto root = SceneTree::get_singleton()->get_root();
+  root->add_child(grid);
+  root->add_child(globe);
+  grid->set_width(3);
+  grid->set_height(3);
+  globe->call("init");
+
+  grid->set_biomes("PPPPWPPPP", 3, 3);
+  const auto& terrain = grid->hydrology_terrain();
+  REQUIRE(terrain.size() == 9);
+  const int center_id = grid->calculate_id(1, 1);
+  const auto& center = terrain.at(center_id);
+  CHECK(center.water);
+  CHECK_FALSE(center.boundary);
+  REQUIRE(center.neighbours.size() == 6);
+  for (const int neighbour : center.neighbours) {
+    const auto& adjacent = terrain.at(neighbour);
+    CHECK_FALSE(adjacent.water);
+    CHECK(adjacent.boundary);
+    CHECK(std::find(adjacent.neighbours.begin(), adjacent.neighbours.end(), center_id) != adjacent.neighbours.end());
+  }
+
+  const auto& routing = grid->river_routing();
+  CHECK(routing.size() == 8);
+  CHECK(routing.find(center_id) == routing.end());
+
+  const auto& features = grid->water_features();
+  REQUIRE(features.bodies.size() == 1);
+  CHECK(features.bodies.front().type == WaterBodyType::Lake);
+  REQUIRE(features.shorelines.size() == 6);
+  for (const auto& edge : features.shorelines) {
+    CHECK(edge.water_tile == center_id);
+  }
+
+  grid->set_biomes("PPPPPPPPP", 3, 3);
+  CHECK_FALSE(terrain.at(center_id).water);
+  CHECK(terrain.at(center_id).neighbours.size() == 6);
+  CHECK(features.bodies.empty());
+  CHECK(features.shorelines.empty());
+  CHECK(routing.size() == 9);
+  CHECK(routing.find(center_id) != routing.end());
+
+  const auto original_globe = globe->hydrology_terrain();
+  REQUIRE_FALSE(original_globe.empty());
+  globe->call("init");
+  const auto& regenerated = globe->hydrology_terrain();
+  REQUIRE(regenerated.size() == original_globe.size());
+  for (const auto& [id, tile] : original_globe) {
+    const auto regenerated_tile = regenerated.find(id);
+    REQUIRE(regenerated_tile != regenerated.end());
+    CHECK_FALSE(tile.boundary);
+    CHECK((tile.neighbours.size() == 5 || tile.neighbours.size() == 6));
+    CHECK(regenerated_tile->second.neighbours == tile.neighbours);
+  }
 }
 
 }  // namespace sota::tests

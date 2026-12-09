@@ -10,6 +10,7 @@
 #include "core/tile_mesh.h"  // for TileMesh
 #include "misc/biome_settings.h"
 #include "misc/climate_overlay.h"
+#include "misc/water_feature_preview.h"
 #include "misc/discretizer.h"
 #include "misc/polyhedron_tile.h"
 #include "misc/types.h"  // for Biome
@@ -99,10 +100,14 @@ class Polyhedron : public Node3D {
   Ref<BiomeSettings> get_biome_settings() const;
 
   Array get_biome_preview_tiles() const;
+  Dictionary get_water_feature_preview() const;
 
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
   Array get_climate_overlay() const;
+  const HydrologyTerrain& hydrology_terrain() const { return _hydrology_terrain; }
+  const WaterFeatures& water_features() const { return _water_features; }
+  const RiverRouting& river_routing() const { return _river_routing; }
 
   void set_biome_elevation_range(Vector2 range);
   Vector2 get_biome_elevation_range() const;
@@ -131,7 +136,12 @@ class Polyhedron : public Node3D {
   BiomeElevationRange _biome_elevation_range;
   Ref<BiomeSettings> _biome_settings;
   ClimateOverlay _climate_overlay;
+  HydrologyTerrain _hydrology_terrain;
+  WaterFeatures _water_features;
+  RiverRouting _river_routing;
+  std::map<int, float> _river_proximity;
   void refresh_climate_overlay();
+  void rebuild_hydrology_terrain();
 
   static void _bind_methods();
 

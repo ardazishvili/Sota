@@ -1,0 +1,25 @@
+#pragma once
+
+#include <cstddef>
+#include <map>
+#include <optional>
+
+#include "misc/hydrology_terrain.h"
+
+namespace sota {
+
+struct RiverFlow {
+  std::optional<int> downstream;
+  std::size_t runoff = 1;
+  bool river = false;
+};
+
+// One entry per land tile. A river is a directed segment from the tile to its downstream neighbour.
+using RiverRouting = std::map<int, RiverFlow>;
+
+RiverRouting route_rivers(const HydrologyTerrain& terrain, std::size_t river_threshold = 8);
+
+// Influence is 1 on a river tile and falls to 0 three land steps away.
+std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing);
+
+}  // namespace sota

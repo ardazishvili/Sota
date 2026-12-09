@@ -38,6 +38,11 @@ void ClimateSettings::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_elevation_cooling"), &ClimateSettings::get_elevation_cooling);
   ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "elevation_cooling"), "set_elevation_cooling", "get_elevation_cooling");
 
+  ClassDB::bind_method(D_METHOD("set_river_moisture_boost", "boost"), &ClimateSettings::set_river_moisture_boost);
+  ClassDB::bind_method(D_METHOD("get_river_moisture_boost"), &ClimateSettings::get_river_moisture_boost);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_moisture_boost"), "set_river_moisture_boost",
+               "get_river_moisture_boost");
+
   const std::pair<const char*, LandCover> cover_constants[] = {
       {"LAND_COVER_NONE", LandCover::NONE},
       {"LAND_COVER_COLD_DESERT", LandCover::COLD_DESERT},
@@ -121,6 +126,19 @@ void ClimateSettings::set_elevation_cooling(float cooling) {
 }
 
 float ClimateSettings::get_elevation_cooling() const { return _elevation_cooling; }
+
+void ClimateSettings::set_river_moisture_boost(float boost) {
+  if (!std::isfinite(boost) || boost < 0.0f || boost > 1.0f) {
+    printerr("Invalid river moisture boost. Supply a value in [0, 1].");
+    return;
+  }
+  if (_river_moisture_boost != boost) {
+    _river_moisture_boost = boost;
+    emit_changed();
+  }
+}
+
+float ClimateSettings::get_river_moisture_boost() const { return _river_moisture_boost; }
 
 void ClimateSettings::set_sampling(ClimateSamplingSettings settings) {
   if (!settings.is_valid()) {
