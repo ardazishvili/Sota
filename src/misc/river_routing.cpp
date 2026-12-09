@@ -1,0 +1,127 @@
+#include "misc/river_routing.h"
+
+#include <queue>
+
+namespace sota {
+
+RiverRouting route_rivers(const HydrologyTerrain& terrain, std::size_t river_threshold) {
+  RiverRouting routing;
+  std::queue<int> flat_outlets;
+  for (const auto& [id, tile] : terrain) {
+    if (tile.water) {
+      continue;
+    }
+
+    auto& flow = routing[id];
+    std::optional<int> water_outlet;
+    float lowest = tile.elevation;
+    for (const int neighbour : tile.neighbours) {
+      const auto& adjacent = terrain.at(neighbour);
+      if (adjacent.elevation < lowest ||
+          (flow.downstream && adjacent.elevation == lowest && neighbour < *flow.downstream)) {
+        flow.downstream = neighbour;
+        lowest = adjacent.elevation;
+      }
+      if (adjacent.water && (!water_outlet || neighbour < *water_outlet)) {
+        water_outlet = neighbour;
+      }
+    }
+    if (!flow.downstream) {
+      flow.downstream = water_outlet;
+    }
+    if (flow.downstream) {
+      flat_outlets.push(id);
+    }
+  }
+
+  // Spread from outlets in tile-ID order. Each equal-height step leads to a tile reached earlier.
+  const auto route_flat = [&terrain, &routing, &flat_outlets] {
+    while (!flat_outlets.empty()) {
+      const int id = flat_outlets.front();
+      flat_outlets.pop();
+      const auto& tile = terrain.at(id);
+      for (const int neighbour : tile.neighbours) {
+        const auto& adjacent = terrain.at(neighbour);
+        if (!adjacent.water && adjacent.elevation == tile.elevation && !routing.at(neighbour).downstream) {
+          routing.at(neighbour).downstream = id;
+          flat_outlets.push(neighbour);
+        }
+      }
+    }
+  };
+  route_flat();
+
+  // An enclosed flat drains to its lowest-ID tile. Keep that tile marked as a sink.
+  for (auto& [id, flow] : routing) {
+    if (!flow.downstream) {
+      flow.downstream = id;
+      flat_outlets.push(id);
+      route_flat();
+      flow.downstream.reset();
+    }
+  }
+
+  std::map<int, std::size_t> upstream_counts;
+  for (const auto& [id, flow] : routing) {
+    upstream_counts.try_emplace(id, 0);
+    if (flow.downstream && routing.contains(*flow.downstream)) {
+      ++upstream_counts[*flow.downstream];
+    }
+  }
+  std::queue<int> ready;
+  for (const auto& [id, count] : upstream_counts) {
+    if (count == 0) {
+      ready.push(id);
+    }
+  }
+  while (!ready.empty()) {
+    auto& flow = routing.at(ready.front());
+    ready.pop();
+    if (!flow.downstream) {
+      continue;
+    }
+    flow.river = flow.runoff >= river_threshold;
+    const int downstream = *flow.downstream;
+    if (auto receiver = routing.find(downstream); receiver != routing.end()) {
+      receiver->second.runoff += flow.runoff;
+      if (--upstream_counts.at(downstream) == 0) {
+        ready.push(downstream);
+      }
+    }
+  }
+  return routing;
+}
+
+std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing) {
+  constexpr int reach = 3;
+  std::map<int, float> proximity;
+  std::queue<std::pair<int, int>> frontier;
+  for (const auto& [id, flow] : routing) {
+    if (!flow.river) {
+      continue;
+    }
+    for (const int endpoint : {id, *flow.downstream}) {
+      if (routing.contains(endpoint) && proximity.try_emplace(endpoint, 1.0f).second) {
+        frontier.emplace(endpoint, 0);
+      }
+    }
+  }
+
+  while (!frontier.empty()) {
+    const auto [id, distance] = frontier.front();
+    frontier.pop();
+    const int next_distance = distance + 1;
+    if (next_distance == reach) {
+      continue;
+    }
+    const float influence = 1.0f - static_cast<float>(next_distance) / reach;
+    for (const int neighbour : terrain.at(id).neighbours) {
+      if (!terrain.at(neighbour).water && proximity.try_emplace(neighbour, influence).second) {
+        frontier.emplace(neighbour, next_distance);
+      }
+    }
+  }
+  return proximity;
+}
+
+}  // namespace sota

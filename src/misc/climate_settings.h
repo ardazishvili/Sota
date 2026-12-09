@@ -30,6 +30,10 @@ class ClimateSettings : public Resource {
   void set_elevation_cooling(float cooling);
   float get_elevation_cooling() const;
 
+  // Maximum normalized moisture added on river tiles. Zero disables the effect.
+  void set_river_moisture_boost(float boost);
+  float get_river_moisture_boost() const;
+
   const ClimateSamplingSettings& sampling() const { return _sampling; }
   const ClimateThresholds& thresholds() const { return _thresholds; }
 
@@ -43,6 +47,7 @@ class ClimateSettings : public Resource {
   ClimateSamplingSettings _sampling;
   ClimateThresholds _thresholds;
   float _elevation_cooling = 0.0f;
+  float _river_moisture_boost = 0.0f;
 };
 
 }  // namespace sota
