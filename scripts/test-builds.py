@@ -261,10 +261,13 @@ def main():
             binary = runtime_binary(platform, mode, arch, target, directory,
                                     binaries or Path("<godot-binaries>"), args.godot_version,
                                     f".{TEST_EDITOR_SUFFIX}" if with_tests else "")
-        if windows_test_directory:
+        windows_editor = None
+        if windows_module_editor and binary:
             windows_editor = binary.with_name(binary.name.removesuffix(".console.exe") + ".exe")
         print(f"{directory}  {shlex.join(command)}", flush=True)
         if args.dry_run:
+            if windows_editor:
+                print(f"Relink Windows module editor: {windows_editor}", flush=True)
             if run_desktop:
                 print(f"Run headless: {binary}", flush=True)
             if windows_module_tests:
@@ -282,6 +285,11 @@ def main():
             try:
                 if linux_module_editor and not test_binary:
                     repair_linux_editor_archives(directory, arch)
+                if windows_editor and windows_editor.exists():
+                    # SCons can update the custom module archive without relinking
+                    # the Windows editor that the smoke test launches.
+                    print(f"Relinking Windows module editor: {windows_editor}", flush=True)
+                    windows_editor.unlink()
                 subprocess.run(command, cwd=directory, check=True)
                 if run_desktop:
                     run_godot(platform, mode, arch, target, binary)
