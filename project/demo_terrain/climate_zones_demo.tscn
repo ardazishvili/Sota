@@ -7,6 +7,11 @@
 [ext_resource type="Texture2D" path="res://demo_terrain/textures/yellow_grass.png" id="5_plain"]
 [ext_resource type="Texture2D" path="res://demo_terrain/textures/water.png" id="6_water"]
 [ext_resource type="Texture2D" path="res://demo_terrain/textures/snow.png" id="7_snow"]
+[ext_resource type="Script" path="res://demo_terrain/climate_surface_profile.gd" id="8_profile"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/dune_sand.tres" id="9_sand"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres" id="10_tundra"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres" id="11_temperate"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres" id="12_tropical"]
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_elevation"]
 seed = 384
@@ -34,6 +39,13 @@ ambient_light_energy = 0.45
 
 [node name="ClimateZonesDemo" type="Node3D"]
 script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_profile")]({
+2: ExtResource("10_tundra"),
+4: ExtResource("9_sand"),
+6: ExtResource("11_temperate"),
+7: ExtResource("9_sand"),
+9: ExtResource("12_tropical")
+})
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_demo")
