@@ -11,8 +11,8 @@ const BIOME_COLORS := [
 
 enum Mode { BIOME, CLIMATE, WATER }
 
-const WATER_NAMES := ["Land", "Lake tiles", "Ocean tiles"]
-const WATER_COLORS := [Color("#637461"), Color("#58bbb4"), Color("#406c9f")]
+const WATER_NAMES := ["Land", "Lake tiles", "Ocean tiles", "Marsh tiles"]
+const WATER_COLORS := [Color("#637461"), Color("#58bbb4"), Color("#406c9f"), Color("#50866c")]
 const SHORE_COLOR := Color("#f0ca83")
 const RIVER_COLOR := Color("#88deff")
 
@@ -161,6 +161,9 @@ func _refresh() -> void:
 		for body: Dictionary in water_features.bodies:
 			for tile_index: int in body.tiles:
 				water_categories[tile_index] = 2 if body.ocean else 1
+		for basin: Dictionary in water_features.get("basins", []):
+			for tile_index: int in basin.tiles:
+				water_categories[tile_index] = 3 if basin.marsh else 1
 
 	var counts := PackedInt32Array()
 	counts.resize(names.size())
@@ -199,8 +202,8 @@ func _refresh() -> void:
 				colors.append(palette[category])
 
 	if _water:
-		counts[3] = water_features.shorelines.size() >> 1
-		counts[4] = water_features.rivers.size() >> 1
+		counts[WATER_NAMES.size()] = water_features.shorelines.size() >> 1
+		counts[WATER_NAMES.size() + 1] = water_features.rivers.size() >> 1
 	_update_counts(names, palette, counts)
 
 	if not vertices.is_empty():

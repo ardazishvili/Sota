@@ -178,7 +178,8 @@ void Polyhedron::refresh_river_network() {
       tiles.emplace(id++, tile->mesh()->inner_mesh());
     }
   }
-  update_river_mesh(*this, _river_network, make_river_network(_river_routing, tiles));
+  update_river_mesh(*this, _river_network, make_river_network(_river_routing, tiles),
+                    make_basin_surfaces(_terminal_basins, tiles), get_water_texture(), true);
 }
 
 Dictionary Polyhedron::get_water_feature_preview() const {
@@ -187,7 +188,7 @@ Dictionary Polyhedron::get_water_feature_preview() const {
   for (const auto& [id, tile] : _hydrology_terrain) {
     ids.push_back(id);
   }
-  return make_water_feature_preview(_water_features, _river_routing, ids);
+  return make_water_feature_preview(_water_features, _river_routing, ids, _terminal_basins);
 }
 
 void Polyhedron::rebuild_hydrology_terrain() {
@@ -213,8 +214,9 @@ void Polyhedron::rebuild_hydrology_terrain() {
       _hydrology_terrain.emplace(local_ids.at(tile->id()), std::move(input));
     }
   }
-  _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Closed);
   _river_routing = route_rivers(_hydrology_terrain);
+  _terminal_basins = build_terminal_basins(_hydrology_terrain, _river_routing);
+  _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Closed);
   _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
 }
 
@@ -436,6 +438,7 @@ void Polyhedron::clear() {
   _hydrology_terrain.clear();
   _water_features = {};
   _river_routing.clear();
+  _terminal_basins.clear();
   _river_proximity.clear();
 }
 

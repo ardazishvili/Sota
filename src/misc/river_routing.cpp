@@ -61,6 +61,15 @@ RiverRouting route_rivers(const HydrologyTerrain& terrain, std::size_t river_thr
     }
   }
 
+  accumulate_river_runoff(routing, river_threshold);
+  return routing;
+}
+
+void accumulate_river_runoff(RiverRouting& routing, std::size_t river_threshold) {
+  for (auto& [id, flow] : routing) {
+    flow.runoff = 1;
+    flow.river = false;
+  }
   std::map<int, std::size_t> upstream_counts;
   for (const auto& [id, flow] : routing) {
     upstream_counts.try_emplace(id, 0);
@@ -89,7 +98,6 @@ RiverRouting route_rivers(const HydrologyTerrain& terrain, std::size_t river_thr
       }
     }
   }
-  return routing;
 }
 
 std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing) {

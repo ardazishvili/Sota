@@ -141,6 +141,7 @@ class Polyhedron : public Node3D {
   HydrologyTerrain _hydrology_terrain;
   WaterFeatures _water_features;
   RiverRouting _river_routing;
+  std::vector<TerminalBasin> _terminal_basins;
   std::map<int, float> _river_proximity;
   void refresh_climate_overlay();
   void rebuild_hydrology_terrain();

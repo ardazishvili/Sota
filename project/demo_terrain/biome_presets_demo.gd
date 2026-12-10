@@ -2,11 +2,11 @@
 extends Node3D
 
 enum Biome { PLAIN, HILL, MOUNTAIN, WATER }
-enum Terrain { ARCHIPELAGO, ROLLING_HILLS, ALPINE }
+enum Terrain { ARCHIPELAGO, ROLLING_HILLS, ALPINE, RIVER_VALLEYS }
 
 const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
 
-@onready var _grids: Array[HexagonalRidgeHexGrid] = [$Archipelago, $RollingHills, $Alpine]
+@onready var _grids: Array[HexagonalRidgeHexGrid] = [$Archipelago, $RollingHills, $Alpine, $RiverValleys]
 
 var _refresh_pending := false
 
@@ -71,4 +71,9 @@ func _choose_plant(terrain: int, biome: int, roll: float) -> PackedScene:
 					return VEGETATION.SHRUB
 			elif biome == Biome.MOUNTAIN and roll < 0.2:
 				return VEGETATION.SHRUB
+		Terrain.RIVER_VALLEYS:
+			if biome == Biome.PLAIN and roll < 0.16:
+				return VEGETATION.BROADLEAF
+			if biome == Biome.HILL and roll < 0.22:
+				return VEGETATION.SPRUCE
 	return null

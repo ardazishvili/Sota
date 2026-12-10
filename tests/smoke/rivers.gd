@@ -63,11 +63,13 @@ static func _check_river_crossings(terrain: Node3D, radial: bool) -> String:
 	var features: Dictionary = terrain.call("get_water_feature_preview")
 	var routes: PackedInt32Array = features.rivers
 	var incoming := {}
+	var upstream_by_tile := {}
 	var mouth_count := 0
 	for index in range(0, routes.size(), 2):
 		var source := routes[index]
 		var destination := routes[index + 1]
 		incoming[destination] = incoming.get(destination, 0) + 1
+		upstream_by_tile[destination] = source
 		mouth_count += int(tiles[destination][0] == WATER_BIOME)
 		var edge := _shared_edge(tiles[source][1], tiles[destination][1])
 		if edge.size() != 2:
@@ -97,6 +99,22 @@ static func _check_river_crossings(terrain: Node3D, radial: bool) -> String:
 					return "gap at confluence on tile %d" % id
 		if confluences == 0:
 			return "grid fixture generated no confluences"
+		var diameter: float = terrain.call("get_diameter")
+		var bowed_reaches := 0
+		for index in range(0, routes.size(), 2):
+			var id := routes[index]
+			if incoming.get(id, 0) != 1:
+				continue
+			var center := _center(tiles[id][1])
+			var before := center.direction_to(_center(tiles[upstream_by_tile[id]][1]))
+			var after := center.direction_to(_center(tiles[routes[index + 1]][1]))
+			if before.dot(after) > -0.999:
+				continue
+			var side := after.cross(Vector3.UP) * diameter * 0.11
+			if _ribbon_covers(vertices, center + side, false) or _ribbon_covers(vertices, center - side, false):
+				bowed_reaches += 1
+		if bowed_reaches == 0:
+			return "no opposite-edge reach curved outside its old straight width"
 	return ""
 
 

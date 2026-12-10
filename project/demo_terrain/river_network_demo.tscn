@@ -8,7 +8,9 @@
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_relief"]
 seed = 191
 frequency = 0.025
-fractal_octaves = 2
+fractal_octaves = 3
+fractal_lacunarity = 2.15
+fractal_gain = 0.40
 
 [sub_resource type="Environment" id="Environment_rivers"]
 background_mode = 1
@@ -24,7 +26,7 @@ script = ExtResource("1_layout")
 environment = SubResource("Environment_rivers")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-55, -35, 0)
+rotation_degrees = Vector3(-38, -35, 0)
 light_color = Color(1, 0.94, 0.84, 1)
 light_energy = 0.9
 
@@ -40,7 +42,7 @@ current = true
 [node name="Terrain" type="RectRidgeHexGrid" parent="."]
 render_rivers = true
 _smooth_normals = true
-biomes_plain_hill_gain = 0.9
+biomes_plain_hill_gain = 1.8
 noise_plain_hill = SubResource("FastNoiseLite_relief")
 texture_plain = ExtResource("3_grass")
 texture_water = ExtResource("4_water")
