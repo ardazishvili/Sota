@@ -13,6 +13,7 @@
 #include <numeric>
 #include <optional>
 #include <unordered_map>  // for unordered_map, unor...
+#include <unordered_set>
 #include <vector>
 
 #include "algo/dsu.h"                  // for DSU
@@ -96,12 +97,14 @@ int RidgeHexGrid::get_terrain_log_level() const {
 }
 
 void RidgeHexGrid::init() {
+  _skip_hydrology_rebuild_once = false;
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("grid layout", [this] { init_col_row_layout(); });
   if (_col_row_layout.empty()) {
     _hydrology_terrain.clear();
     _water_features = {};
     _river_routing.clear();
+    _terminal_basins.clear();
     _river_proximity.clear();
     refresh_river_network();
     refresh_climate_overlay();
@@ -168,7 +171,18 @@ void RidgeHexGrid::calculate_geometry() {
   });
   log.run("shared edge alignment", [this] { align_shared_edges(); });
   log.run("normal calculation", [this] { calculate_normals(); });
-  log.run("hydrology", [this] { rebuild_hydrology_terrain(); });
+  if (_skip_hydrology_rebuild_once) {
+    _skip_hydrology_rebuild_once = false;
+  } else {
+    log.run("hydrology", [this] { rebuild_hydrology_terrain(); });
+    if (promote_terminal_lakes_to_water_tiles()) {
+      // Rebuild biome groups and meshes once so generated lake tiles use WaterMesh,
+      // while retaining hydrology computed from the original terrain heights.
+      _skip_hydrology_rebuild_once = true;
+      calculate_geometry();
+      return;
+    }
+  }
   refresh_river_network();
   if (_terrain_log_level == LOG_VERBOSE) {
     std::uint64_t lakes = 0;
@@ -191,6 +205,34 @@ void RidgeHexGrid::calculate_geometry() {
           " shoreline edges, ", lakes, " lakes, ", oceans, " oceans, ", sinks, " sinks, ", river_segments,
           " river segments");
   }
+}
+
+bool RidgeHexGrid::promote_terminal_lakes_to_water_tiles() {
+  std::unordered_set<int> lake_ids;
+  for (const auto& basin : _terminal_basins) {
+    if (basin.type == TerminalBasinType::Lake) {
+      lake_ids.insert(basin.tiles.begin(), basin.tiles.end());
+    }
+  }
+
+  bool changed = false;
+  for (std::size_t row = 0; row < _tiles_layout.size(); ++row) {
+    for (std::size_t col = 0; col < _tiles_layout[row].size(); ++col) {
+      auto* tile = static_cast<BiomeTile*>(_tiles_layout[row][col]);
+      if (tile->biome() == Biome::WATER) {
+        continue;
+      }
+      const auto layout = _col_row_layout[row][col];
+      const int id = calculate_id(layout.x, layout.z);
+      if (!lake_ids.contains(id)) {
+        continue;
+      }
+      tile->replace_mesh(make_biome_mesh(Biome::WATER, id, layout));
+      tile->set_biome(Biome::WATER);
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 void RidgeHexGrid::_bind_methods() {
@@ -401,14 +443,22 @@ void RidgeHexGrid::refresh_river_network() {
   const TerrainPhaseLogger log(verbose ? LOG_VERBOSE : LOG_OFF);
   log.run("river mesh generation", [this, verbose] {
     std::map<int, const SotaMesh*> tiles;
+    std::unordered_set<int> submerged_tiles;
     for (const auto& row : _tiles_layout) {
       for (const auto* tile : row) {
         const auto mesh = tile->mesh();
-        tiles.emplace(mesh->get_id(), mesh->inner_mesh());
+        const int id = mesh->get_id();
+        tiles.emplace(id, mesh->inner_mesh());
+        // Only promoted lake tiles still have routing entries after becoming water.
+        if (static_cast<const BiomeTile*>(tile)->biome() == Biome::WATER && _river_routing.contains(id)) {
+          submerged_tiles.insert(id);
+        }
       }
     }
-    const auto vertices = make_river_network(_river_routing, tiles, _diameter);
-    update_river_mesh(*this, _river_network, vertices);
+    const auto vertices = make_river_network(_river_routing, tiles, _diameter, submerged_tiles);
+    const auto water_texture = _texture.find(Biome::WATER);
+    update_river_mesh(*this, _river_network, vertices, make_basin_surfaces(_terminal_basins, tiles, false),
+                      water_texture == _texture.end() ? Ref<Texture>{} : water_texture->second);
     if (verbose) {
       print("[Sota terrain] River mesh triangles: ", vertices.size() / 3);
     }
@@ -425,7 +475,7 @@ Dictionary RidgeHexGrid::get_water_feature_preview() const {
       }
     }
   }
-  return make_water_feature_preview(_water_features, _river_routing, ids);
+  return make_water_feature_preview(_water_features, _river_routing, ids, _terminal_basins);
 }
 
 void RidgeHexGrid::rebuild_hydrology_terrain() {
@@ -445,8 +495,9 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
       _hydrology_terrain.emplace(mesh->get_id(), std::move(input));
     }
   }
-  _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
   _river_routing = route_rivers(_hydrology_terrain);
+  _terminal_basins = build_terminal_basins(_hydrology_terrain, _river_routing);
+  _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
   _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
 }
 

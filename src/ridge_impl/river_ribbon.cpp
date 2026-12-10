@@ -17,10 +17,12 @@
 #ifdef SOTA_GDEXTENSION
 #include "godot_cpp/classes/array_mesh.hpp"
 #include "godot_cpp/classes/standard_material3d.hpp"
+#include "godot_cpp/classes/texture2d.hpp"
 using godot::ArrayMesh;
 using godot::BaseMaterial3D;
 using godot::Mesh;
 using godot::StandardMaterial3D;
+using godot::Texture2D;
 #else
 #include "scene/resources/mesh.h"
 #endif
@@ -85,8 +87,7 @@ void clip_to_plane(std::vector<Vector3>& polygon, const Vector3& normal, const V
 // On a polyhedron the clip planes pass through the globe center. In either
 // projection the output vertices remain on the original terrain triangles.
 void append_region(Vector3Array& surface, const Vector3Array& terrain, std::initializer_list<Vector3> corners,
-                   const Vector3& up, float lift, bool radial, RiverCrossing* crossing = nullptr,
-                   bool upstream = false) {
+                   const Vector3& up, float lift, bool radial) {
   auto center = Vector3();
   auto minimum = *corners.begin();
   auto maximum = minimum;
@@ -132,9 +133,6 @@ void append_region(Vector3Array& surface, const Vector3Array& terrain, std::init
     }
     for (auto& vertex : polygon) {
       vertex += (radial ? vertex.normalized() : up) * lift;
-      if (crossing && std::abs(crossing->normal.dot(vertex)) < 0.00001) {
-        (upstream ? crossing->upstream : crossing->downstream).push_back(vertex);
-      }
     }
     for (std::size_t j = 1; j + 1 < polygon.size(); ++j) {
       if ((polygon[j] - polygon[0]).cross(polygon[j + 1] - polygon[0]).length_squared() > 0) {
@@ -175,28 +173,28 @@ Vector3 midpoint(const Edge& edge) {
   return (edge.a + edge.b) * 0.5;
 }
 
-void append_flat_curve(Vector3Array& surface, const Vector3Array& terrain, const RiverCurve& curve,
-                       const Edge& incoming, const Edge& outgoing, float lift, int samples) {
+void append_curve(Vector3Array& surface, const Vector3Array& terrain, const RiverCurve& curve,
+                       const Edge& incoming, const Edge& outgoing, const Vector3& up, float lift, bool radial, int samples) {
   const auto first_width = incoming.a.distance_to(incoming.b) * 0.5;
   const auto last_width = outgoing.a.distance_to(outgoing.b) * 0.5;
   auto previous = incoming;
   for (int i = 1; i < samples; ++i) {
     const auto t = static_cast<real_t>(i) / samples;
     const auto center = curve.point(t);
-    const auto offset = curve.tangent(t).cross(plane_up) * std::lerp(first_width, last_width, t);
+    const auto offset = curve.tangent(t).cross(up) * std::lerp(first_width, last_width, t);
     const Edge next{center - offset, center + offset};
-    append_region(surface, terrain, {previous.a, next.a, next.b, previous.b}, plane_up, lift, false);
+    append_region(surface, terrain, {previous.a, next.a, next.b, previous.b}, up, lift, radial);
     previous = next;
   }
-  append_region(surface, terrain, {previous.a, outgoing.a, outgoing.b, previous.b}, plane_up, lift, false);
+  append_region(surface, terrain, {previous.a, outgoing.a, outgoing.b, previous.b}, up, lift, radial);
 }
 
-void append_flat_bow(Vector3Array& surface, const Vector3Array& terrain, const Edge& entry, const Edge& exit,
-                     int tile_id, float bend_scale, float lift) {
+void append_bow(Vector3Array& surface, const Vector3Array& terrain, const Edge& entry, const Edge& exit,
+                     int tile_id, float bend_scale, const Vector3& up, float lift, bool radial) {
   const auto start = midpoint(entry);
   const auto end = midpoint(exit);
   const auto direction = (end - start).normalized();
-  const auto across = direction.cross(plane_up);
+  const auto across = direction.cross(up);
   const auto distance = start.distance_to(end);
 
   // Vary the side and depth of the bend without moving either crossing.
@@ -209,14 +207,14 @@ void append_flat_bow(Vector3Array& surface, const Vector3Array& terrain, const E
 
   // Both spans have the same tangent at the middle and at their tile crossings.
   const auto handle = direction * (distance / 6.0);
-  append_flat_curve(surface, terrain, {start, start + handle, center - handle, center}, entry, middle,
-                    lift, bend_samples / 2);
-  append_flat_curve(surface, terrain, {center, center + handle, end - handle, end}, middle, exit,
-                    lift, bend_samples / 2);
+  append_curve(surface, terrain, {start, start + handle, center - handle, center}, entry, middle,
+                    up, lift, radial, bend_samples / 2);
+  append_curve(surface, terrain, {center, center + handle, end - handle, end}, middle, exit,
+                    up, lift, radial, bend_samples / 2);
 }
 
-void append_flat_land_tile(Vector3Array& surface, const Vector3Array& terrain, const Vector3& center,
-                           const std::vector<RiverPort>& ports, int tile_id, float lift) {
+void append_land_tile(Vector3Array& surface, const Vector3Array& terrain, const Vector3& center,
+                           const std::vector<RiverPort>& ports, int tile_id, const Vector3& up, float lift, bool radial) {
   const RiverPort* outlet = nullptr;
   const RiverPort* main_inlet = nullptr;
   float hub_radius = 0.0f;
@@ -233,13 +231,13 @@ void append_flat_land_tile(Vector3Array& surface, const Vector3Array& terrain, c
     const auto& port = ports.front();
     const auto left = center - port.across * port.half_width;
     const auto right = center + port.across * port.half_width;
-    append_flat_bow(surface, terrain, {left, right}, port.banks, tile_id, 0.6f, lift);
+    append_bow(surface, terrain, {left, right}, port.banks, tile_id, 0.6f, up, lift, radial);
     auto previous = left;
     for (int i = 1; i <= bend_samples; ++i) {
       const auto angle = PI * i / bend_samples;
       const auto next = i == bend_samples ? right : center + port.half_width *
           (-std::cos(angle) * port.across - std::sin(angle) * port.outward);
-      append_region(surface, terrain, {center, previous, next}, plane_up, lift, false);
+      append_region(surface, terrain, {center, previous, next}, up, lift, radial);
       previous = next;
     }
     return;
@@ -250,13 +248,13 @@ void append_flat_land_tile(Vector3Array& surface, const Vector3Array& terrain, c
     const auto start = midpoint(entry);
     const auto end = midpoint(outlet->banks);
     if (main_inlet->outward.dot(outlet->outward) < -0.999f) {
-      append_flat_bow(surface, terrain, entry, outlet->banks, tile_id, 1.0f, lift);
+      append_bow(surface, terrain, entry, outlet->banks, tile_id, 1.0f, up, lift, radial);
     } else {
       // The control points give a curve that enters and leaves perpendicular to
       // the edges, including when the route takes a sharp turn across adjacent sides.
-      append_flat_curve(surface, terrain,
+      append_curve(surface, terrain,
                         {start, start.lerp(center, 2.0 / 3.0), end.lerp(center, 2.0 / 3.0), end},
-                        entry, outlet->banks, lift, bend_samples);
+                        entry, outlet->banks, up, lift, radial, bend_samples);
     }
     return;
   }
@@ -271,30 +269,30 @@ void append_flat_land_tile(Vector3Array& surface, const Vector3Array& terrain, c
     const auto* join = port.upstream ? main_inlet : outlet;
     auto direction = port.outward;
     if (join) {
-      const auto angle = std::atan2(plane_up.dot(direction.cross(join->outward)), direction.dot(join->outward));
+      const auto angle = std::atan2(up.dot(direction.cross(join->outward)), direction.dot(join->outward));
       if (std::abs(angle) < PI - 0.0001) {
         // Keep each arm inside its sector so neighboring ribbons meet only at the hub.
         const real_t limit = (&port == main_inlet || port.upstream) ? 0.08 : 0.13;
-        direction = direction.rotated(plane_up, std::clamp(angle * real_t(0.25), -limit, limit));
+        direction = direction.rotated(up, std::clamp(angle * real_t(0.25), -limit, limit));
       }
     }
     const auto start = center + direction * hub_radius;
     const auto end = midpoint(port.banks);
-    const auto offset = direction.cross(plane_up) * port.half_width;
+    const auto offset = direction.cross(up) * port.half_width;
     const Edge inner_banks{start - offset, start + offset};
     const auto handle = start.distance_to(end) / 3.0;
-    append_flat_curve(surface, terrain, {start, start + direction * handle, end - port.outward * handle, end},
-                      inner_banks, port.banks, lift, junction_samples);
+    append_curve(surface, terrain, {start, start + direction * handle, end - port.outward * handle, end},
+                      inner_banks, port.banks, up, lift, radial, junction_samples);
     hub.push_back({inner_banks, direction});
   }
 
   for (std::size_t i = 0; i < hub.size(); ++i) {
     const auto& arm = hub[i];
     const auto& next = hub[(i + 1) % hub.size()];
-    append_region(surface, terrain, {center, arm.banks.a, arm.banks.b}, plane_up, lift, false);
+    append_region(surface, terrain, {center, arm.banks.a, arm.banks.b}, up, lift, radial);
     const auto start = arm.banks.b;
     const auto end = next.banks.a;
-    if ((start - center).cross(end - center).dot(plane_up) >= 0.0) {
+    if ((start - center).cross(end - center).dot(up) >= 0.0) {
       continue;
     }
     // Round the inner bank between branches, with the bank tangent continuing
@@ -304,7 +302,7 @@ void append_flat_land_tile(Vector3Array& surface, const Vector3Array& terrain, c
     auto previous = start;
     for (int sample = 1; sample <= junction_samples; ++sample) {
       const auto point = bank.point(static_cast<real_t>(sample) / junction_samples);
-      append_region(surface, terrain, {center, previous, point}, plane_up, lift, false);
+      append_region(surface, terrain, {center, previous, point}, up, lift, radial);
       previous = point;
     }
   }
@@ -369,7 +367,7 @@ void join_crossing(Vector3Array& surface, RiverCrossing& crossing) {
 }  // namespace
 
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
-                                float tile_diameter) {
+                                float tile_diameter, const std::unordered_set<int>& submerged_tiles) {
   Vector3Array surface;
   const bool radial = tile_diameter == 0.0f;
   std::vector<RiverCrossing> crossings;
@@ -398,6 +396,9 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
       crossings.push_back({edge->a.cross(edge->b).normalized(), middle.normalized(), across, {}, {}});
     }
     for (const int tile_id : {id, *flow.downstream}) {
+      if (submerged_tiles.contains(tile_id)) {
+        continue;
+      }
       const auto center = tiles.at(tile_id)->base().center();
       const auto up = radial ? center.normalized() : Vector3(0, 1, 0);
       const auto outward = (middle - center).slide(up).normalized();
@@ -414,14 +415,9 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
     const auto up = radial ? center.normalized() : Vector3(0, 1, 0);
     const auto terrain = tile->get_vertices();
     const bool water = routing.find(id) == routing.end();
-    float hub_radius = 0.0f;
     float diameter = tile_ports.front().diameter;
     for (const auto& port : tile_ports) {
-      hub_radius = std::max(hub_radius, 2.0f * port.half_width);
       diameter = std::min(diameter, port.diameter);
-    }
-    if (water || tile_ports.size() == 1) {
-      hub_radius = 0.0f;
     }
 
     const auto axis = tile_ports.front().outward;
@@ -434,31 +430,33 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
     });
 
     const float lift = diameter * 0.015f;
-    if (!radial && !water) {
-      append_flat_land_tile(surface, terrain, center, tile_ports, id, lift);
-      continue;
+    const auto first_vertex = surface.size();
+    if (water) {
+      for (const auto& port : tile_ports) {
+        const auto inner_center = midpoint(port.banks) - port.outward * port.diameter * 0.18f;
+        const auto inner_width = port.across * port.half_width;
+        append_region(surface, terrain, {inner_center - inner_width, port.banks.a, port.banks.b,
+                                         inner_center + inner_width}, up, lift, radial);
+      }
+    } else if (tile_ports.size() == 1 && !routing.at(id).downstream) {
+      // A river ending on land narrows into the sink instead of stopping at a blunt bank.
+      const auto& port = tile_ports.front();
+      append_region(surface, terrain, {center, port.banks.a, port.banks.b}, up, lift, radial);
+    } else {
+      append_land_tile(surface, terrain, center, tile_ports, id, up, lift, radial);
     }
 
-    std::vector<Edge> hub_edges;
-    for (const auto& port : tile_ports) {
-      const auto crossing = (port.banks.a + port.banks.b) * 0.5;
-      const auto inner_center = water ? crossing - port.outward * port.diameter * 0.18f
-                                      : center + port.outward * hub_radius;
-      const auto inner_width = port.across * port.half_width;
-      const Edge inner_banks{inner_center - inner_width, inner_center + inner_width};
-      auto* seam = radial ? &crossings[port.crossing] : nullptr;
-      append_region(surface, terrain, {inner_banks.a, port.banks.a, port.banks.b, inner_banks.b},
-                    up, lift, radial, seam, port.upstream);
-      if (hub_radius > 0.0f) {
-        hub_edges.push_back(inner_banks);
-      }
-    }
-    for (std::size_t i = 0; i < hub_edges.size(); ++i) {
-      const auto& edge = hub_edges[i];
-      const auto& next = hub_edges[(i + 1) % hub_edges.size()];
-      append_region(surface, terrain, {center, edge.a, edge.b}, up, lift, radial);
-      if ((edge.b - center).cross(next.a - center).dot(up) < 0.0) {
-        append_region(surface, terrain, {center, edge.b, next.a}, up, lift, radial);
+    if (radial) {
+      // Collect the projected banks where each ribbon meets a shared tile edge.
+      for (const auto& port : tile_ports) {
+        auto& crossing = crossings[port.crossing];
+        auto& samples = port.upstream ? crossing.upstream : crossing.downstream;
+        for (auto i = first_vertex; i < surface.size(); ++i) {
+          const auto vertex = surface[i];
+          if (std::abs(crossing.normal.dot(vertex)) < 0.00001) {
+            samples.push_back(vertex);
+          }
+        }
       }
     }
   }
@@ -469,8 +467,58 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
   return surface;
 }
 
-void update_river_mesh(Node3D& parent, MeshInstance3D*& instance, const Vector3Array& vertices) {
-  if (vertices.is_empty()) {
+BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
+                                  const std::map<int, const SotaMesh*>& tiles, bool include_lakes) {
+  BasinSurfaces surfaces;
+  for (const auto& basin : basins) {
+    if (basin.type == TerminalBasinType::Lake && !include_lakes) {
+      continue;
+    }
+    auto& surface = basin.type == TerminalBasinType::Lake ? surfaces.lakes : surfaces.marshes;
+    for (const int id : basin.tiles) {
+      const auto* tile = tiles.at(id);
+      const auto vertices = tile->get_vertices();
+      const bool radial = tile->get_orientation() == Orientation::Polyhedron;
+      const real_t level = basin.surface_elevation + (radial ? 1.0 : 0.0);
+      const real_t lift = tile->get_R() * 0.035;
+      const auto height = [radial](const Vector3& point) { return radial ? point.length() : point.y; };
+      for (int i = 0; i + 2 < vertices.size(); i += 3) {
+        const Vector3 triangle[] = {vertices[i], vertices[i + 1], vertices[i + 2]};
+        std::vector<Vector3> wet;
+        auto previous = triangle[2];
+        auto previous_depth = level - height(previous);
+        for (const auto& point : triangle) {
+          const auto depth = level - height(point);
+          if ((depth >= 0.0) != (previous_depth >= 0.0)) {
+            wet.push_back(previous.lerp(point, previous_depth / (previous_depth - depth)));
+          }
+          if (depth >= 0.0) {
+            wet.push_back(point);
+          }
+          previous = point;
+          previous_depth = depth;
+        }
+        for (auto& point : wet) {
+          if (basin.type == TerminalBasinType::Lake) {
+            point = radial ? point.normalized() * (level + lift) : Vector3(point.x, level + lift, point.z);
+          } else {
+            point += (radial ? point.normalized() : plane_up) * lift;
+          }
+        }
+        for (std::size_t j = 1; j + 1 < wet.size(); ++j) {
+          surface.push_back(wet[0]);
+          surface.push_back(wet[j]);
+          surface.push_back(wet[j + 1]);
+        }
+      }
+    }
+  }
+  return surfaces;
+}
+
+void update_river_mesh(Node3D& parent, MeshInstance3D*& instance, const Vector3Array& vertices,
+                       const BasinSurfaces& basins, const Ref<Texture>& water_texture, bool radial) {
+  if (vertices.is_empty() && basins.lakes.is_empty() && basins.marshes.is_empty()) {
     if (instance) {
       instance->set_mesh({});
     }
@@ -481,21 +529,55 @@ void update_river_mesh(Node3D& parent, MeshInstance3D*& instance, const Vector3A
     instance->set_name("RiverNetwork");
     parent.add_child(instance, false, Node::INTERNAL_MODE_BACK);
 
-    Ref<StandardMaterial3D> material;
-    material.instantiate();
-    material->set_albedo(Color(0.10f, 0.62f, 0.80f));
-    material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
-    material->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
-    instance->set_material_override(material);
     instance->set_cast_shadows_setting(MeshInstance3D::SHADOW_CASTING_SETTING_OFF);
   }
 
-  Array arrays;
-  arrays.resize(Mesh::ARRAY_MAX);
-  arrays[Mesh::ARRAY_VERTEX] = vertices;
   Ref<ArrayMesh> mesh;
   mesh.instantiate();
-  mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+  const auto append_surface = [&mesh, radial](const Vector3Array& points, const Color& color,
+                                      const Ref<Texture2D>& texture = {}) {
+    if (points.is_empty()) {
+      return;
+    }
+    Array arrays;
+    arrays.resize(Mesh::ARRAY_MAX);
+    arrays[Mesh::ARRAY_VERTEX] = points;
+
+    Ref<StandardMaterial3D> material;
+    material.instantiate();
+    if (texture.is_valid()) {
+      Vector3Array normals;
+      normals.resize(points.size());
+      if (radial) {
+        material->set_flag(BaseMaterial3D::FLAG_UV1_USE_TRIPLANAR, true);
+        for (int i = 0; i < points.size(); ++i) {
+          normals.set(i, points[i].normalized());
+        }
+      } else {
+        Vector2Array uv;
+        uv.resize(points.size());
+        for (int i = 0; i < points.size(); ++i) {
+          const auto point = points[i];
+          uv.set(i, {point.x, point.z});
+          normals.set(i, plane_up);
+        }
+        arrays[Mesh::ARRAY_TEX_UV] = uv;
+      }
+      arrays[Mesh::ARRAY_NORMAL] = normals;
+      material->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, texture);
+      material->set_roughness(1.0f);
+    } else {
+      material->set_albedo(color);
+      material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
+    }
+    material->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
+    mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
+    mesh->surface_set_material(mesh->get_surface_count() - 1, material);
+  };
+  const Ref<Texture2D> texture(water_texture);
+  append_surface(vertices, Color(0.08f, 0.38f, 0.78f), texture);
+  append_surface(basins.lakes, Color(0.067f, 0.337f, 0.812f), texture);
+  append_surface(basins.marshes, Color(0.20f, 0.44f, 0.34f));
   instance->set_mesh(mesh);
 }
 

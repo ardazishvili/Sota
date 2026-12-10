@@ -6,7 +6,7 @@
 #include "core/variant/dictionary.h"
 #endif
 
-#include "misc/river_routing.h"
+#include "misc/terminal_basins.h"
 #include "misc/water_features.h"
 
 namespace sota {
@@ -17,6 +17,6 @@ using godot::Dictionary;
 
 // Tile indices refer to the order returned by get_biome_preview_tiles().
 Dictionary make_water_feature_preview(const WaterFeatures& features, const RiverRouting& routing,
-                                      const std::vector<int>& tile_ids);
+                                      const std::vector<int>& tile_ids, const std::vector<TerminalBasin>& basins);
 
 }  // namespace sota

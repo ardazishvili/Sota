@@ -21,6 +21,18 @@ ambient_light_source = 3
 ambient_light_color = Color(0.81, 0.87, 0.98, 1)
 ambient_light_energy = 0.65
 
+[sub_resource type="BiomeSettings" id="BiomeSettings_river_valleys"]
+resource_name = "River Valleys"
+thresholds = Vector3(0.03, 0.48, 0.74)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_valley_biomes"]
+noise_type = 3
+frequency = 0.1
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_valley_relief"]
+noise_type = 3
+frequency = 0.08
+
 [node name="BiomePresetsDemo" type="Node3D"]
 script = ExtResource("12_vegetation")
 
@@ -38,11 +50,11 @@ position = Vector3(0, 19, 17.4)
 rotation_degrees = Vector3(-55, 0, 0)
 keep_aspect = 1
 projection = 1
-size = 19.5
+size = 25.0
 current = true
 
 [node name="Archipelago" type="HexagonalRidgeHexGrid" parent="."]
-position = Vector3(-4.763, 0, -5.3)
+position = Vector3(-11.263, 0, -6.5)
 biome_settings = ExtResource("1_archipelago")
 _smooth_normals = true
 biomes_plain_hill_gain = 0.22
@@ -58,7 +70,7 @@ _shader = ExtResource("11_terrain")
 _size = 5
 
 [node name="ArchipelagoLabel" type="Label3D" parent="."]
-position = Vector3(0, 0.15, 3.8)
+position = Vector3(-6.5, 0.15, 2.6)
 billboard = 1
 modulate = Color(0.9, 0.94, 1, 1)
 text = "Archipelago"
@@ -67,7 +79,7 @@ outline_size = 0
 pixel_size = 0.014
 
 [node name="RollingHills" type="HexagonalRidgeHexGrid" parent="."]
-position = Vector3(-10.013, 0, 5.3)
+position = Vector3(1.737, 0, -6.5)
 biome_settings = ExtResource("2_rolling_hills")
 _smooth_normals = true
 biomes_plain_hill_gain = 0.22
@@ -83,7 +95,7 @@ _shader = ExtResource("11_terrain")
 _size = 5
 
 [node name="RollingHillsLabel" type="Label3D" parent="."]
-position = Vector3(-5.25, 0.15, 14.4)
+position = Vector3(6.5, 0.15, 2.6)
 billboard = 1
 modulate = Color(0.9, 0.94, 1, 1)
 text = "Rolling Hills"
@@ -92,7 +104,7 @@ outline_size = 0
 pixel_size = 0.014
 
 [node name="Alpine" type="HexagonalRidgeHexGrid" parent="."]
-position = Vector3(0.487, 0, 5.3)
+position = Vector3(-11.263, 0, 6.5)
 biome_settings = ExtResource("3_alpine")
 render_rivers = true
 _smooth_normals = true
@@ -109,10 +121,36 @@ _shader = ExtResource("11_terrain")
 _size = 5
 
 [node name="AlpineLabel" type="Label3D" parent="."]
-position = Vector3(5.25, 0.15, 14.4)
+position = Vector3(-6.5, 0.15, 15.6)
 billboard = 1
 modulate = Color(0.9, 0.94, 1, 1)
 text = "Alpine"
+font_size = 54
+outline_size = 0
+pixel_size = 0.014
+
+[node name="RiverValleys" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(0.005, 0, 4.5)
+biome_settings = SubResource("BiomeSettings_river_valleys")
+render_rivers = true
+_smooth_normals = true
+biomes_plain_hill_gain = 0.5
+noise_biomes = SubResource("FastNoiseLite_valley_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_valley_relief")
+noise_mountain_water = ExtResource("6_ridge_noise")
+texture_plain = ExtResource("7_plain")
+texture_hill = ExtResource("8_hill")
+texture_water = ExtResource("9_water")
+texture_mountain = ExtResource("10_mountain")
+_divisions = 7
+_shader = ExtResource("11_terrain")
+_size = 7
+
+[node name="RiverValleysLabel" type="Label3D" parent="."]
+position = Vector3(6.5, 0.15, 16.6)
+billboard = 1
+modulate = Color(0.9, 0.94, 1, 1)
+text = "River Valleys"
 font_size = 54
 outline_size = 0
 pixel_size = 0.014

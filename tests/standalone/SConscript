@@ -5,6 +5,7 @@ env.Append(CXXFLAGS=["/std:c++20"] if env.get("MSVC_VERSION") else ["-std=c++20"
 coordinates = env.Object("cube_coordinates", "#src/misc/cube_coordinates.cpp")
 biome_classification = env.Object("biome_classification", "#src/misc/biome_classification.cpp")
 climate_classification = env.Object("climate_classification", "#src/misc/climate_classification.cpp")
+terminal_basins = env.Object("terminal_basins", "#src/misc/terminal_basins.cpp")
 river_routing = env.Object("river_routing", "#src/misc/river_routing.cpp")
 water_features = env.Object("water_features", "#src/misc/water_features.cpp")
 border_distance = env.Object("polygon_border_distance", "#src/core/polygon_border_distance.cpp")
@@ -25,6 +26,8 @@ binary = env.Program("unit-tests", source=[
     water_features,
     "river_routing_test.cpp",
     river_routing,
+    "terminal_basins_test.cpp",
+    terminal_basins,
     "polygon_border_distance_test.cpp",
     border_distance,
     "polygon_geometry_test.cpp",
