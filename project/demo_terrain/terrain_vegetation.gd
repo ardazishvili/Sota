@@ -25,7 +25,7 @@ static func reset_layer(grid: Node3D) -> Node3D:
 
 
 static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: PackedVector3Array,
-		biome: int, asset: PackedScene, rng: RandomNumberGenerator) -> void:
+		biome: int, asset: PackedScene, rng: RandomNumberGenerator, peak_clearance: float = 0.0) -> void:
 	var center := Vector3.ZERO
 	for corner in corners:
 		center += corner
@@ -33,6 +33,8 @@ static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: Packe
 	var jitter := Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
 	var ground: Variant = _find_ground(mesh, center + jitter * diameter)
 	if ground == null or ground.y < 0:
+		return
+	if peak_clearance > 0.0 and _is_near_peak(mesh, ground, diameter * peak_clearance):
 		return
 	if biome == Biome.MOUNTAIN:
 		var bounds := mesh.get_aabb()
@@ -64,6 +66,18 @@ static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: Packe
 	var size_variation := 1.0 if is_tree else rng.randf_range(0.82, 1.18)
 	plant.scale = Vector3.ONE * diameter * base_scale * size_variation
 	layer.add_child(plant)
+
+
+static func _is_near_peak(mesh: SotaMesh, point: Vector3, clearance: float) -> bool:
+	var bounds := mesh.get_aabb()
+	if is_zero_approx(bounds.size.y):
+		return false
+	var crest_height := bounds.position.y + bounds.size.y * 0.70
+	var clearance_squared := clearance * clearance
+	for vertex in mesh.get_vertices():
+		if vertex.y >= crest_height and Vector2(vertex.x - point.x, vertex.z - point.z).length_squared() <= clearance_squared:
+			return true
+	return false
 
 
 static func _find_ground(mesh: SotaMesh, point: Vector3) -> Variant:

@@ -7,6 +7,6 @@
 script = ExtResource("1_profile")
 ground_texture = ExtResource("2_ground")
 texture_scale = Vector2(0.65, 0.65)
-tint = Color(0.52, 0.60, 0.61, 1)
-texture_mipmap_bias = 2.5
-palette_blend = 0.90
+tint = Color(0.71, 0.64, 0.43, 1)
+texture_mipmap_bias = 1.7
+palette_blend = 0.82

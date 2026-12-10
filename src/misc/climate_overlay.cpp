@@ -40,11 +40,13 @@ bool ClimateOverlay::set_settings(const Ref<ClimateSettings>& settings, const Ca
 
 TileClimate ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh,
                                    float river_proximity) {
-#ifdef SOTA_GDEXTENSION
-  godot::Dictionary tile;
-#else
-  Dictionary tile;
-#endif
+  const auto climate = classify(biome, sample, mesh, river_proximity);
+  append(climate);
+  return climate;
+}
+
+TileClimate ClimateOverlay::classify(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh,
+                                     float river_proximity) const {
   TileClimate climate;
   if (sample) {
     sample->moisture = std::min(1.0f, sample->moisture + river_proximity * _settings->get_river_moisture_boost());
@@ -54,10 +56,18 @@ TileClimate ClimateOverlay::append(Biome biome, std::optional<ClimateSample> sam
     }
     climate = classify_climate(biome, *sample, _settings->thresholds()).value_or(TileClimate{});
   }
+  return climate;
+}
+
+void ClimateOverlay::append(TileClimate climate) {
+#ifdef SOTA_GDEXTENSION
+  godot::Dictionary tile;
+#else
+  Dictionary tile;
+#endif
   tile["land_cover"] = static_cast<int>(climate.land_cover);
   tile["snow_covered"] = climate.snow_covered;
   _tiles.push_back(tile);
-  return climate;
 }
 
 }  // namespace sota

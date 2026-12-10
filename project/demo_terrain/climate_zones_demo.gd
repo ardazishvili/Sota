@@ -12,6 +12,13 @@ const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
 		if is_node_ready():
 			_queue_refresh()
 
+## Optional continuous mask for patchy tundra snow.
+@export var snow_patch_texture: Texture2D:
+	set(value):
+		snow_patch_texture = value
+		if is_node_ready():
+			_queue_refresh()
+
 ## Width of the transition on each side, as a fraction of the tile diameter.
 @export_range(0.0, 0.25, 0.01) var surface_blend_width := 0.20:
 	set(value):
@@ -26,13 +33,50 @@ const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
 		if is_node_ready():
 			_queue_refresh()
 
+## Maximum dune height as a fraction of the tile diameter.
+@export_range(0.0, 0.30, 0.01) var dune_height := 0.16:
+	set(value):
+		dune_height = value
+		_update_relief()
+
+## Maximum tundra relief as a fraction of the tile diameter.
+@export_range(0.0, 0.30, 0.01) var tundra_height := 0.07:
+	set(value):
+		tundra_height = value
+		_update_relief()
+
+## Horizontal clearance between tundra plants and high ground, in tile diameters.
+@export_range(0.0, 0.4, 0.01) var tundra_peak_clearance := 0.22:
+	set(value):
+		tundra_peak_clearance = value
+		if is_node_ready():
+			_queue_refresh()
+
+## Wind direction in degrees, measured from positive X toward positive Z.
+@export_range(0.0, 360.0, 1.0) var dune_direction_degrees := 30.0:
+	set(value):
+		dune_direction_degrees = value
+		_update_relief()
+
+## Continue dune crests across adjacent desert tiles.
+@export var continuous_dunes := false:
+	set(value):
+		continuous_dunes = value
+		_update_relief()
+
 @onready var _terrain: HexagonalRidgeHexGrid = $Terrain
 var _refresh_pending := false
 
 
 func _ready() -> void:
 	_terrain.climate_overlay_changed.connect(_queue_refresh)
+	_update_relief()
 	_queue_refresh()
+
+
+func _update_relief() -> void:
+	if is_node_ready():
+		_terrain.set_climate_relief(dune_height, tundra_height, dune_direction_degrees, continuous_dunes)
 
 
 func _queue_refresh() -> void:
@@ -59,9 +103,13 @@ func _refresh() -> void:
 	for i in meshes.size():
 		var mesh: SotaMesh = meshes[i]
 		var material := mesh.material as ShaderMaterial
+		var cover: int = ClimateSettings.LAND_COVER_NONE if overlay.is_empty() else overlay[i].land_cover
 		if material != null:
 			# Snow and fallback surfaces need the same detail across elevation biomes.
 			material.set_shader_parameter("plain_texture", ground_detail)
+			material.set_shader_parameter("use_snow_patches",
+					snow_patch_texture != null and (blend != null or cover == ClimateSettings.LAND_COVER_TUNDRA))
+			material.set_shader_parameter("snow_patch_texture", snow_patch_texture)
 			material.set_shader_parameter("ground_warp", Vector2(surface_distortion * diameter, 1.0 / diameter))
 			if blend != null and tiles[i][0] != SurfaceBlend.WATER_BIOME:
 				blend.apply(material, i)
@@ -74,7 +122,6 @@ func _refresh() -> void:
 				_apply_surface(material, null)
 			continue
 
-		var cover: int = overlay[i].land_cover
 		var snowy: bool = overlay[i].snow_covered
 		if material != null:
 			var surface_cover := ClimateSettings.LAND_COVER_DESERT if cover == ClimateSettings.LAND_COVER_NONE else cover
@@ -87,7 +134,8 @@ func _refresh() -> void:
 		rng.seed = hash(Vector2(center.x, center.z).snapped(Vector2.ONE * 0.001))
 		var plant := _choose_plant(cover, snowy, rng.randf())
 		if plant != null:
-			VEGETATION.place(layer, mesh, _terrain.get_diameter(), tiles[i][1], tiles[i][0], plant, rng)
+			var clearance := tundra_peak_clearance if cover == ClimateSettings.LAND_COVER_TUNDRA else 0.0
+			VEGETATION.place(layer, mesh, diameter, tiles[i][1], tiles[i][0], plant, rng, clearance)
 
 
 func _apply_surface(material: ShaderMaterial, profile: SurfaceProfile) -> void:

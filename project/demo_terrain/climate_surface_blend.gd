@@ -16,6 +16,7 @@ var _neighbors: Array[PackedVector4Array] = []
 var _inner_radius: float
 var _outer_radius: float
 var _snow_texture: ImageTexture
+var _cold_desert_proximity_texture: ImageTexture
 var _snow_bounds: Vector4
 
 
@@ -42,6 +43,7 @@ func apply(material: ShaderMaterial, tile: int) -> void:
 	material.set_shader_parameter("land_blend_center", _centers[tile])
 	material.set_shader_parameter("land_blend_neighbors", _neighbors[tile])
 	material.set_shader_parameter("land_snow_texture", _snow_texture)
+	material.set_shader_parameter("land_cold_desert_proximity", _cold_desert_proximity_texture)
 	material.set_shader_parameter("land_snow_bounds", _snow_bounds)
 
 
@@ -124,8 +126,10 @@ func _build_snow_field(tiles: Array, overlay: Array, diameter: float) -> void:
 	var size := Vector2i((span / spacing).ceil())
 	var weights := PackedFloat32Array()
 	var snow := PackedFloat32Array()
+	var cold_desert_proximity := PackedFloat32Array()
 	weights.resize(size.x * size.y)
 	snow.resize(weights.size())
+	cold_desert_proximity.resize(weights.size())
 
 	# Average snow over a wider neighborhood than the ground-material blend.
 	var radius := SNOW_SAMPLES_PER_TILE * 1.5
@@ -146,12 +150,34 @@ func _build_snow_field(tiles: Array, overlay: Array, diameter: float) -> void:
 				if snowy:
 					snow[index] += weight
 
+	# Spread a cold-desert influence field far enough to vary snow across tundra tiles.
+	var influence_radius := SNOW_SAMPLES_PER_TILE * 2.5
+	for i in _centers.size():
+		if tiles[i][0] == WATER_BIOME or _covers[i] != ClimateSettings.LAND_COVER_COLD_DESERT:
+			continue
+		var center := (_centers[i] - origin) / spacing - Vector2.ONE * 0.5
+		var start := Vector2i((center - Vector2.ONE * influence_radius).ceil()).max(Vector2i.ZERO)
+		var end := Vector2i((center + Vector2.ONE * influence_radius).floor()).min(size - Vector2i.ONE)
+		for y in range(start.y, end.y + 1):
+			for x in range(start.x, end.x + 1):
+				var distance := Vector2(x, y).distance_to(center) / influence_radius
+				if distance >= 1.0:
+					continue
+				var eased_distance := distance * distance * (3.0 - 2.0 * distance)
+				var index := y * size.x + x
+				cold_desert_proximity[index] = maxf(cold_desert_proximity[index], 1.0 - eased_distance)
+
 	var data := PackedByteArray()
 	data.resize(weights.size())
+	var proximity_data := PackedByteArray()
+	proximity_data.resize(weights.size())
 	for i in data.size():
 		if weights[i] > 0.0:
 			data[i] = roundi(255.0 * snow[i] / weights[i])
+		proximity_data[i] = roundi(255.0 * cold_desert_proximity[i])
 	_snow_texture = ImageTexture.create_from_image(Image.create_from_data(size.x, size.y, false, Image.FORMAT_R8, data))
+	_cold_desert_proximity_texture = ImageTexture.create_from_image(
+			Image.create_from_data(size.x, size.y, false, Image.FORMAT_R8, proximity_data))
 	_snow_bounds = Vector4(origin.x, origin.y, size.x * spacing, size.y * spacing)
 
 

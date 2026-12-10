@@ -1,0 +1,12 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="Script" path="res://demo_terrain/climate_surface_profile.gd" id="1_profile"]
+[ext_resource type="Texture2D" path="res://demo_terrain/resources/climate_surfaces/rock_ground_02.jpg" id="2_ground"]
+
+[resource]
+script = ExtResource("1_profile")
+ground_texture = ExtResource("2_ground")
+texture_scale = Vector2(0.65, 0.65)
+tint = Color(0.91, 0.95, 1.0, 1)
+texture_mipmap_bias = 1.7
+palette_blend = 0.75

@@ -54,6 +54,14 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
   Array get_climate_overlay() const;
+  void set_latitude_temperature(bool enabled);
+  bool get_latitude_temperature() const;
+  void set_latitude_moisture(bool enabled);
+  bool get_latitude_moisture() const;
+  void set_restrict_tundra_neighbors(bool enabled);
+  bool get_restrict_tundra_neighbors() const;
+  void set_climate_relief(float dune_height, float tundra_height, float dune_direction_degrees,
+                          bool continuous_dunes = false);
   const HydrologyTerrain& hydrology_terrain() const { return _hydrology_terrain; }
   const WaterFeatures& water_features() const { return _water_features; }
   const RiverRouting& river_routing() const { return _river_routing; }
@@ -157,6 +165,17 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void assign_neighbours(const GroupOfRidgeMeshes& group);
   void align_shared_edges();
   void refresh_river_network();
+  bool restore_climate_relief();
+  void apply_climate_relief(const std::vector<std::pair<SotaMesh*, LandCover>>& candidates);
+
+  float _dune_height = 0.0f;
+  bool _latitude_temperature = false;
+  bool _latitude_moisture = false;
+  bool _restrict_tundra_neighbors = false;
+  float _tundra_height = 0.0f;
+  float _dune_direction_degrees = 0.0f;
+  bool _continuous_dunes = false;
+  std::map<int, Vector3Array> _climate_relief_base;
 
   bool _render_rivers = false;
   MeshInstance3D* _river_network = nullptr;
@@ -206,6 +225,8 @@ class HexagonalRidgeHexGrid : public RidgeHexGrid {
  public:
   void set_size(const int p_size);
   int get_size() const;
+  void set_excluded_tile_ids(const IntArray& ids);
+  IntArray get_excluded_tile_ids() const;
 
   void init_col_row_layout() override;
   int calculate_id(int row, int col) const override;
@@ -218,5 +239,6 @@ class HexagonalRidgeHexGrid : public RidgeHexGrid {
   static void _bind_methods();
 
  private:
+  IntArray _excluded_tile_ids;
 };
 }  // namespace sota
