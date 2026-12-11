@@ -264,8 +264,20 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
   ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
+  ClassDB::bind_method(D_METHOD("set_river_width_scale", "scale"), &RidgeHexGrid::set_river_width_scale);
+  ClassDB::bind_method(D_METHOD("get_river_width_scale"), &RidgeHexGrid::get_river_width_scale);
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_rivers"),
                "set_render_rivers", "get_render_rivers");
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_width_scale", godot::PROPERTY_HINT_RANGE, "0.5,4.0,0.1"),
+               "set_river_width_scale", "get_river_width_scale");
+  ClassDB::bind_method(D_METHOD("set_river_density", "density"), &RidgeHexGrid::set_river_density);
+  ClassDB::bind_method(D_METHOD("get_river_density"), &RidgeHexGrid::get_river_density);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_density", godot::PROPERTY_HINT_RANGE, "0.25,4.0,0.05"),
+               "set_river_density", "get_river_density");
+  ClassDB::bind_method(D_METHOD("set_river_length", "length"), &RidgeHexGrid::set_river_length);
+  ClassDB::bind_method(D_METHOD("get_river_length"), &RidgeHexGrid::get_river_length);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_length", godot::PROPERTY_HINT_RANGE, "0.25,4.0,0.05"),
+               "set_river_length", "get_river_length");
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
 
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &RidgeHexGrid::set_climate_settings);
@@ -546,6 +558,37 @@ void RidgeHexGrid::set_render_rivers(bool enabled) {
 
 bool RidgeHexGrid::get_render_rivers() const { return _render_rivers; }
 
+void RidgeHexGrid::set_river_width_scale(float scale) {
+  const float clamped = std::clamp(scale, 0.5f, 4.0f);
+  if (std::abs(_river_width_scale - clamped) > 0.0001f) {
+    _river_width_scale = clamped;
+    refresh_river_network();
+    emit_signal("biome_preview_changed");
+  }
+}
+
+float RidgeHexGrid::get_river_width_scale() const { return _river_width_scale; }
+void RidgeHexGrid::set_river_density(float density) {
+  const float value = std::clamp(density, 0.25f, 4.0f);
+  if (std::abs(_river_density - value) > 0.0001f) {
+    _river_density = value;
+    rebuild_hydrology_terrain();
+    refresh_river_network();
+    emit_signal("biome_preview_changed");
+  }
+}
+float RidgeHexGrid::get_river_density() const { return _river_density; }
+void RidgeHexGrid::set_river_length(float length) {
+  const float value = std::clamp(length, 0.25f, 4.0f);
+  if (std::abs(_river_length - value) > 0.0001f) {
+    _river_length = value;
+    rebuild_hydrology_terrain();
+    refresh_river_network();
+    emit_signal("biome_preview_changed");
+  }
+}
+float RidgeHexGrid::get_river_length() const { return _river_length; }
+
 void RidgeHexGrid::refresh_river_network() {
   if (!_render_rivers || _river_routing.empty()) {
     update_river_mesh(*this, _river_network, {});
@@ -568,7 +611,8 @@ void RidgeHexGrid::refresh_river_network() {
         }
       }
     }
-    const auto vertices = make_river_network(_river_routing, tiles, _diameter, submerged_tiles);
+    const auto vertices = make_river_network(_river_routing, tiles, _diameter, submerged_tiles,
+                                             _river_width_scale);
     const auto water_texture = _texture.find(Biome::WATER);
     update_river_mesh(*this, _river_network, vertices, make_basin_surfaces(_terminal_basins, tiles, false),
                       water_texture == _texture.end() ? Ref<Texture>{} : water_texture->second);
@@ -610,6 +654,8 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
   }
   _river_routing = route_rivers(_hydrology_terrain);
   _terminal_basins = build_terminal_basins(_hydrology_terrain, _river_routing);
+  select_river_channels(_river_routing, static_cast<std::size_t>(std::round(8.0f / _river_density)),
+                        static_cast<std::size_t>(std::round(8.0f * _river_length)));
   _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
   _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
 }

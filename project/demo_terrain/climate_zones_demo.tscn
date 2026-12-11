@@ -95,6 +95,8 @@ tundra_height = 0.06
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="ColdZones" unique_id=2116660293]
 _size = 6
+render_rivers = true
+river_density = 0.25
 latitude_moisture = true
 moisture_gradient_irregularity = 0.8
 climate_settings = SubResource("ClimateSettings_cold")
@@ -129,6 +131,8 @@ dune_height = 0.025
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="TemperateZones" unique_id=1589124782]
 _size = 6
+render_rivers = true
+river_width_scale = 0.8
 latitude_moisture = true
 moisture_gradient_irregularity = 0.8
 climate_settings = SubResource("ClimateSettings_temperate")
@@ -164,6 +168,10 @@ continuous_dunes = true
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="HotZones" unique_id=477366644]
 _size = 6
+render_rivers = true
+river_width_scale = 0.8
+river_density = 0.45
+river_length = 1.125
 latitude_moisture = true
 moisture_gradient_irregularity = 0.8
 climate_settings = SubResource("ClimateSettings_hot")

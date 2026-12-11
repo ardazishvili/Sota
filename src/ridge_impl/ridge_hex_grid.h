@@ -50,6 +50,12 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Dictionary get_water_feature_preview() const;
   void set_render_rivers(bool enabled);
   bool get_render_rivers() const;
+  void set_river_width_scale(float scale);
+  float get_river_width_scale() const;
+  void set_river_density(float density);
+  float get_river_density() const;
+  void set_river_length(float length);
+  float get_river_length() const;
 
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
@@ -184,6 +190,9 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   std::map<int, Vector3Array> _climate_relief_base;
 
   bool _render_rivers = false;
+  float _river_width_scale = 0.8f;
+  float _river_density = 1.0f;
+  float _river_length = 1.0f;
   MeshInstance3D* _river_network = nullptr;
 
   virtual BiomeGroups collect_biome_groups(Biome b) = 0;

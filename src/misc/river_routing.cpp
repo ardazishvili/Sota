@@ -100,6 +100,48 @@ void accumulate_river_runoff(RiverRouting& routing, std::size_t river_threshold)
   }
 }
 
+void select_river_channels(RiverRouting& routing, std::size_t runoff_threshold, std::size_t target_length) {
+  std::map<int, std::vector<int>> tributaries;
+  std::queue<std::pair<int, std::size_t>> frontier;
+  for (auto& [id, flow] : routing) {
+    flow.river = false;
+    if (!flow.downstream) {
+      continue;
+    }
+    const auto outlet = routing.find(*flow.downstream);
+    if (outlet == routing.end() || !outlet->second.downstream) {
+      if (flow.runoff >= runoff_threshold) {
+        frontier.emplace(id, 1);
+      }
+    } else {
+      tributaries[*flow.downstream].push_back(id);
+    }
+  }
+
+  // Grow from outlets toward headwaters so changing length keeps the mouths connected.
+  while (!frontier.empty()) {
+    const auto [id, length] = frontier.front();
+    frontier.pop();
+    routing.at(id).river = true;
+    const auto incoming = tributaries.find(id);
+    if (length >= target_length || incoming == tributaries.end()) {
+      continue;
+    }
+
+    int main_channel = incoming->second.front();
+    for (const int upstream : incoming->second) {
+      if (routing.at(upstream).runoff > routing.at(main_channel).runoff) {
+        main_channel = upstream;
+      }
+    }
+    for (const int upstream : incoming->second) {
+      if (upstream == main_channel || routing.at(upstream).runoff >= runoff_threshold) {
+        frontier.emplace(upstream, length + 1);
+      }
+    }
+  }
+}
+
 std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing) {
   std::vector<int> sources;
   for (const auto& [id, flow] : routing) {

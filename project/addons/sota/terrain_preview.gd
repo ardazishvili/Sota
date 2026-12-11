@@ -28,6 +28,10 @@ var _viewport: SubViewport
 var _camera: Camera3D
 var _preview: MeshInstance3D
 var _water_labels: Node3D
+var _river_width_slider: HSlider
+var _river_width_value: Label
+var _river_density_slider: HSlider
+var _river_length_slider: HSlider
 var _terrain: Node3D
 var _refresh_pending := false
 var _center := Vector3.ZERO
@@ -71,6 +75,23 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	if _water:
 		_water_labels = Node3D.new()
 		_viewport.add_child(_water_labels)
+		var width_row := HBoxContainer.new()
+		var width_label := Label.new()
+		width_label.text = "River width"
+		width_row.add_child(width_label)
+		_river_width_slider = HSlider.new()
+		_river_width_slider.min_value = 0.5
+		_river_width_slider.max_value = 4.0
+		_river_width_slider.step = 0.1
+		_river_width_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_river_width_slider.value_changed.connect(_set_river_width)
+		width_row.add_child(_river_width_slider)
+		_river_width_value = Label.new()
+		_river_width_value.custom_minimum_size.x = 40
+		width_row.add_child(_river_width_value)
+		add_child(width_row)
+		_river_density_slider = _add_water_slider("River density", 0.25, 4.0, 0.05, _set_river_density)
+		_river_length_slider = _add_water_slider("River length (tiles)", 2, 32, 1, _set_river_length)
 
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -93,8 +114,52 @@ func set_terrain(terrain: Node3D) -> void:
 		_terrain = null
 	if is_instance_valid(_terrain):
 		_terrain.connect(signal_name, _queue_refresh)
+		if _water and _terrain.has_method("get_river_width_scale"):
+			_river_width_slider.set_value_no_signal(_terrain.call("get_river_width_scale"))
+			_update_river_width_label(_river_width_slider.value)
+		if _water and _terrain.has_method("get_river_density"):
+			_river_density_slider.set_value_no_signal(_terrain.call("get_river_density"))
+		if _water and _terrain.has_method("get_river_length"):
+			_river_length_slider.set_value_no_signal(8.0 * float(_terrain.call("get_river_length")))
 	_orbit = Vector2(0.65, 0.45)
 	_queue_refresh()
+
+
+func _set_river_width(value: float) -> void:
+	_update_river_width_label(value)
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_width_scale"):
+		_terrain.call("set_river_width_scale", value)
+
+
+func _update_river_width_label(value: float) -> void:
+	_river_width_value.text = "%.1fx" % value
+
+
+func _add_water_slider(title: String, minimum: float, maximum: float, step: float,
+		callback: Callable) -> HSlider:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = title
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = minimum
+	slider.max_value = maximum
+	slider.step = step
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.value_changed.connect(callback)
+	row.add_child(slider)
+	add_child(row)
+	return slider
+
+
+func _set_river_density(value: float) -> void:
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_density"):
+		_terrain.call("set_river_density", value)
+
+
+func _set_river_length(value: float) -> void:
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_length"):
+		_terrain.call("set_river_length", value / 8.0)
 
 
 func _queue_refresh() -> void:
