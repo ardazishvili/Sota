@@ -619,11 +619,10 @@ void RidgeHexGrid::refresh_climate_overlay() {
   std::vector<std::pair<SotaMesh*, LandCover>> relief_candidates;
   std::uint64_t tile_count = 0;
   std::uint64_t water_count = 0;
-  std::uint64_t snow_count = 0;
   std::uint64_t unclassified_count = 0;
   std::array<std::uint64_t, 10> land_cover_counts{};
   TerrainPhaseLogger log(_terrain_log_level);
-  log.run("climate overlay", [this, &tile_count, &water_count, &snow_count, &unclassified_count,
+  log.run("climate overlay", [this, &tile_count, &water_count, &unclassified_count,
                               &land_cover_counts, &relief_candidates] {
     _climate_overlay.clear();
     const auto settings = _climate_overlay.settings();
@@ -638,6 +637,20 @@ void RidgeHexGrid::refresh_climate_overlay() {
       };
       std::vector<ClimateTile> climate_tiles;
       std::unordered_map<int, LandCover> covers_by_id;
+      const float shore_boost = settings->get_shore_moisture_boost();
+      std::map<int, float> shore_proximity;
+      if (shore_boost > 0.0f) {
+        // Use the final water tiles, including lakes promoted during geometry generation.
+        std::vector<int> water_tiles;
+        for (const auto& row : _tiles_layout) {
+          for (const auto* tile : row) {
+            if (static_cast<const BiomeTile*>(tile)->biome() == Biome::WATER) {
+              water_tiles.push_back(tile->mesh()->get_id());
+            }
+          }
+        }
+        shore_proximity = tile_proximity(_hydrology_terrain, water_tiles);
+      }
       for (const auto& row : _tiles_layout) {
         for (const auto* tile : row) {
           const auto* biome_tile = static_cast<const BiomeTile*>(tile);
@@ -663,6 +676,9 @@ void RidgeHexGrid::refresh_climate_overlay() {
                 moisture += 0.8f * _moisture_gradient_irregularity * variation;
               }
               sample->moisture = std::clamp(moisture, 0.0f, 1.0f);
+            }
+            if (const auto shore = shore_proximity.find(mesh.get_id()); shore != shore_proximity.end()) {
+              sample->moisture = std::min(1.0f, sample->moisture + shore_boost * shore->second);
             }
           }
           const auto river = _river_proximity.find(mesh.get_id());
@@ -701,7 +717,6 @@ void RidgeHexGrid::refresh_climate_overlay() {
             ++land_cover_counts[cover];
           }
           unclassified_count += climate.land_cover == LandCover::NONE;
-          snow_count += climate.snow_covered;
         }
       }
     }
@@ -715,8 +730,8 @@ void RidgeHexGrid::refresh_climate_overlay() {
     });
   }
   if (_terrain_log_level == LOG_VERBOSE) {
-    print("[Sota terrain] Climate summary: ", tile_count, " tiles, ", water_count, " water, ", snow_count,
-          " snow, ", unclassified_count, " unclassified");
+    print("[Sota terrain] Climate summary: ", tile_count, " tiles, ", water_count, " water, ",
+          unclassified_count, " unclassified");
     constexpr std::array<const char*, 10> land_cover_names{
         "none",          "cold desert", "tundra",         "boreal forest", "desert",
         "grassland",     "temperate forest", "hot desert", "savanna",       "tropical forest",

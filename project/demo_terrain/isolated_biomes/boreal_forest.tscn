@@ -19,7 +19,6 @@ moisture_frequency = 0.01
 temperature_frequency = 0.01
 moisture_cutoffs = Vector2(0.1, 0.2)
 temperature_cutoffs = Vector2(0.85, 0.95)
-snow_temperature = 0.0
 
 [sub_resource type="BiomeSettings" id="BiomeSettings_plain"]
 thresholds = Vector3(0, 1, 1)

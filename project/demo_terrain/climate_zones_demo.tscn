@@ -5,6 +5,7 @@
 [ext_resource type="FastNoiseLite" uid="uid://d4lduvo2g6nuv" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
 [ext_resource type="FastNoiseLite" uid="uid://c4332g4a8o75g" path="res://demo_terrain/resources/hex_terrain_mountain_noise.tres" id="4_ridge_noise"]
 [ext_resource type="Texture2D" uid="uid://cdx7ceoux78g0" path="res://demo_terrain/textures/yellow_grass.png" id="5_plain"]
+[ext_resource type="Texture2D" uid="uid://do00yjl6ipe16" path="res://demo_terrain/textures/water.png" id="6_water"]
 [ext_resource type="Script" uid="uid://bnpjdhpwkmewv" path="res://demo_terrain/climate_surface_profile.gd" id="8_profile"]
 [ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/dune_sand.tres" id="9_sand"]
 [ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres" id="10_tundra"]
@@ -22,30 +23,43 @@ ambient_light_color = Color(0.88, 0.92, 0.99, 1)
 ambient_light_energy = 0.3
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_cold"]
-seed = 139
+seed = 882908115
 moisture_frequency = 0.19
 moisture_cutoffs = Vector2(0.28, 0.53)
 temperature_cutoffs = Vector2(0.85, 0.95)
+shore_moisture_boost = 0.24
 
 [sub_resource type="BiomeSettings" id="BiomeSettings_terrain"]
-thresholds = Vector3(0, 0.72, 1)
+thresholds = Vector3(0.38, 0.54, 0.64)
 elevation_range = Vector2(-1, 1)
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_elevation"]
 noise_type = 3
-seed = 384
+seed = 18
 frequency = 0.12
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_temperate"]
 seed = 1812947604
 moisture_cutoffs = Vector2(0.28, 0.53)
 temperature_cutoffs = Vector2(0.1, 0.9)
+shore_moisture_boost = 0.24
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_temperate_elevation"]
+noise_type = 3
+seed = 729
+frequency = 0.12
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_hot"]
 seed = 729
 moisture_frequency = 0.19
 moisture_cutoffs = Vector2(0.28, 0.53)
 temperature_cutoffs = Vector2(0.1, 0.3)
+shore_moisture_boost = 0.24
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_hot_elevation"]
+noise_type = 3
+seed = 244
+frequency = 0.12
 
 [node name="ClimateZonesDemo" type="Node3D" unique_id=1438943530]
 
@@ -73,7 +87,7 @@ surface_profiles = Dictionary[int, ExtResource("8_profile")]({
 2: ExtResource("10_tundra"),
 3: ExtResource("11_temperate")
 })
-show_snow_cover = false
+mountain_snowcaps = true
 snow_patch_texture = ExtResource("13_snow_patches")
 boreal_tundra_patches = true
 dune_height = 0.0
@@ -90,6 +104,7 @@ noise_biomes = SubResource("FastNoiseLite_elevation")
 noise_plain_hill = ExtResource("3_plain_noise")
 noise_mountain_water = ExtResource("4_ridge_noise")
 texture_plain = ExtResource("5_plain")
+texture_water = ExtResource("6_water")
 _divisions = 10
 _shader = ExtResource("2_climate")
 
@@ -108,7 +123,7 @@ surface_profiles = Dictionary[int, ExtResource("8_profile")]({
 4: ExtResource("15_rocky_desert"),
 6: ExtResource("11_temperate")
 })
-show_snow_cover = false
+mountain_snowcaps = true
 temperate_transition_patches = true
 dune_height = 0.025
 
@@ -119,10 +134,11 @@ moisture_gradient_irregularity = 0.8
 climate_settings = SubResource("ClimateSettings_temperate")
 biome_settings = SubResource("BiomeSettings_terrain")
 _smooth_normals = true
-noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_biomes = SubResource("FastNoiseLite_temperate_elevation")
 noise_plain_hill = ExtResource("3_plain_noise")
 noise_mountain_water = ExtResource("4_ridge_noise")
 texture_plain = ExtResource("5_plain")
+texture_water = ExtResource("6_water")
 _divisions = 10
 _shader = ExtResource("2_climate")
 
@@ -141,7 +157,7 @@ surface_profiles = Dictionary[int, ExtResource("8_profile")]({
 7: ExtResource("9_sand"),
 9: ExtResource("12_tropical")
 })
-show_snow_cover = false
+mountain_snowcaps = true
 hot_transition_patches = true
 dune_height = 0.15
 continuous_dunes = true
@@ -153,10 +169,11 @@ moisture_gradient_irregularity = 0.8
 climate_settings = SubResource("ClimateSettings_hot")
 biome_settings = SubResource("BiomeSettings_terrain")
 _smooth_normals = true
-noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_biomes = SubResource("FastNoiseLite_hot_elevation")
 noise_plain_hill = ExtResource("3_plain_noise")
 noise_mountain_water = ExtResource("4_ridge_noise")
 texture_plain = ExtResource("5_plain")
+texture_water = ExtResource("6_water")
 _divisions = 10
 _shader = ExtResource("2_climate")
 

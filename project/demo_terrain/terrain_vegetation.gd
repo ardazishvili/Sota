@@ -10,6 +10,9 @@ const SHRUB = preload("res://assets/vegetation/alpine_shrub.glb")
 const BROADLEAF = preload("res://assets/vegetation/temperate_broadleaf.tscn")
 const ACACIA = preload("res://assets/vegetation/savanna_acacia.tscn")
 const CACTUS = preload("res://assets/vegetation/desert_cactus.tscn")
+const PINE = preload("res://assets/vegetation/forest_pine.tscn")
+const SEDGE = preload("res://assets/vegetation/forest_sedge.tscn")
+const BIRCH = preload("res://assets/vegetation/temperate_birch.tscn")
 
 
 static func reset_layer(grid: Node3D) -> Node3D:
@@ -25,12 +28,14 @@ static func reset_layer(grid: Node3D) -> Node3D:
 
 
 static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: PackedVector3Array,
-		biome: int, asset: PackedScene, rng: RandomNumberGenerator, peak_clearance: float = 0.0) -> void:
+		biome: int, asset: PackedScene, rng: RandomNumberGenerator, peak_clearance: float = 0.0,
+		placement_spread: float = 0.2) -> void:
 	var center := Vector3.ZERO
 	for corner in corners:
 		center += corner
 	center /= corners.size()
-	var jitter := Vector3(rng.randf_range(-0.2, 0.2), 0, rng.randf_range(-0.2, 0.2))
+	var jitter := Vector3(rng.randf_range(-placement_spread, placement_spread), 0,
+			rng.randf_range(-placement_spread, placement_spread))
 	var ground: Variant = _find_ground(mesh, center + jitter * diameter)
 	if ground == null or ground.y < 0:
 		return
@@ -61,10 +66,30 @@ static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: Packe
 		is_tree = true
 	elif asset == CACTUS:
 		base_scale = 0.23
+	elif asset == PINE:
+		base_scale = 0.115
+		is_tree = true
+	elif asset == SEDGE:
+		base_scale = 0.22
+	elif asset == BIRCH:
+		base_scale = 0.14
+		is_tree = true
+	elif asset == GRASS:
+		base_scale = 0.35
 	plant.position = ground
 	plant.rotation.y = rng.randf_range(0, TAU)
-	var size_variation := 1.0 if is_tree else rng.randf_range(0.82, 1.18)
-	plant.scale = Vector3.ONE * diameter * base_scale * size_variation
+	var horizontal_variation: float
+	var vertical_variation: float
+	if is_tree:
+		horizontal_variation = rng.randf_range(0.88, 1.12)
+		vertical_variation = rng.randf_range(0.84, 1.18)
+	else:
+		horizontal_variation = rng.randf_range(0.78, 1.22)
+		vertical_variation = rng.randf_range(0.78, 1.24)
+	plant.scale = (
+		Vector3(horizontal_variation, vertical_variation, horizontal_variation)
+		* diameter * base_scale
+	)
 	layer.add_child(plant)
 
 

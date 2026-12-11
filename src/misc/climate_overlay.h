@@ -20,7 +20,7 @@ class ClimateOverlay {
                        float river_proximity) const;
   void append(TileClimate climate);
 
-  // Each record contains land_cover and snow_covered, in biome preview tile order.
+  // Each record contains land_cover, in biome preview tile order.
   Array tiles() const { return _tiles.duplicate(true); }
 
  private:

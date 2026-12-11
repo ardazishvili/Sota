@@ -10,9 +10,8 @@ uniform float ground_texture_mipmap_bias = 0.0;
 uniform float ground_palette_blend = 0.0;
 uniform bool use_ground_texture = false;
 uniform vec4 land_cover_color : source_color = vec4(0.55, 0.65, 0.43, 1.0);
-uniform vec4 snow_color : source_color = vec4(0.9, 0.96, 1.0, 1.0);
-uniform bool snow_covered = false;
-uniform bool show_snow_cover = true;
+uniform vec4 snow_patch_color : source_color = vec4(0.9, 0.96, 1.0, 1.0);
+uniform vec2 mountain_snowline = vec2(0.0);
 uniform sampler2D snow_patch_texture : repeat_enable, filter_linear_mipmap;
 uniform bool use_snow_patches = false;
 uniform bool use_boreal_tundra_patches = false;
@@ -31,10 +30,9 @@ uniform vec2 land_blend_center;
 uniform float land_blend_inner_radius = 0.0;
 uniform float land_blend_outer_radius = 0.0;
 uniform int land_blend_cover = 0;
-uniform sampler2D land_snow_texture : repeat_disable, filter_linear;
 uniform sampler2D land_biome_proximity : repeat_disable, filter_linear;
 uniform sampler2D land_hot_proximity : repeat_disable, filter_linear;
-uniform vec4 land_snow_bounds;
+uniform vec4 land_proximity_bounds;
 uniform vec2 ground_warp = vec2(0.0, 1.0); // Displacement amplitude and inverse tile diameter.
 
 varying vec2 terrain_xz;
@@ -230,11 +228,6 @@ vec3 hot_patches(vec3 ground, vec3 coverage, vec2 proximity, float detail,
 	return ground;
 }
 
-float snow_opacity(float detail) {
-	float elevation = smoothstep(0.0, 0.4, terrain_elevation);
-	return mix(mix(0.17, 0.35, detail), 1.0, elevation);
-}
-
 void fragment() {
 	vec2 ground_position = warp_ground(terrain_xz);
 	vec4 gradients = vec4(dFdx(ground_position), dFdy(ground_position));
@@ -251,9 +244,9 @@ void fragment() {
 		vec4 ground = blend_land_covers(detail, ground_position, gradients, patch_coverage, hot_coverage,
 				cold_desert_coverage);
 		tundra_coverage = ground.a;
-		vec2 snow_uv = (ground_position - land_snow_bounds.xy) / land_snow_bounds.zw;
+		vec2 proximity_uv = (ground_position - land_proximity_bounds.xy) / land_proximity_bounds.zw;
 		if (use_snow_patches && cold_desert_coverage > 0.0) {
-			float tundra_proximity = texture(land_biome_proximity, snow_uv).g;
+			float tundra_proximity = texture(land_biome_proximity, proximity_uv).g;
 			float fringe = smoothstep(0.20, 0.82, tundra_proximity);
 			float mask = texture(snow_patch_texture, ground_position * 0.45).r;
 			float exposed_ground = 1.0 - smoothstep(0.45, 0.68, mask);
@@ -261,7 +254,7 @@ void fragment() {
 			ground.rgb = mix(ground.rgb, tundra_ground, fringe * exposed_ground * cold_desert_coverage);
 		}
 		if (use_boreal_tundra_patches && patch_coverage.x > 0.0) {
-			float proximity = texture(land_biome_proximity, snow_uv).g;
+			float proximity = texture(land_biome_proximity, proximity_uv).g;
 			float noise = texture(snow_patch_texture, ground_position * 0.45 + vec2(0.31, 0.57)).r;
 			float threshold = mix(0.85, 0.36, proximity);
 			float patch = smoothstep(threshold, threshold + 0.09, noise) * smoothstep(0.05, 0.75, proximity);
@@ -269,27 +262,25 @@ void fragment() {
 			ground.rgb = mix(ground.rgb, tundra_ground, patch * patch_coverage.x);
 		}
 		if (use_temperate_transition_patches) {
-			vec2 proximity = texture(land_biome_proximity, snow_uv).ba;
+			vec2 proximity = texture(land_biome_proximity, proximity_uv).ba;
 			ground.rgb = temperate_patches(ground.rgb, patch_coverage, proximity, detail, ground_position, terrain_xz, gradients);
 		}
 		if (use_hot_transition_patches) {
-			vec2 proximity = texture(land_hot_proximity, snow_uv).rg;
+			vec2 proximity = texture(land_hot_proximity, proximity_uv).rg;
 			ground.rgb = hot_patches(ground.rgb, hot_coverage, proximity, detail, ground_position, terrain_xz, gradients);
 		}
-		float snow = show_snow_cover ? texture(land_snow_texture, snow_uv).r : 0.0;
-		ALBEDO = mix(ground.rgb, snow_color.rgb, smoothstep(0.43, 0.57, snow) * snow_opacity(detail));
+		ALBEDO = ground.rgb;
 	} else if (use_ground_texture) {
 		vec3 ground = texture(ground_texture, ground_position * ground_texture_scale, ground_texture_mipmap_bias).rgb;
 		ground = apply_palette(ground, vec4(ground_texture_tint.rgb, ground_palette_blend));
-		float detail = texture(plain_texture, UV).g;
-		ALBEDO = snow_covered ? mix(ground, snow_color.rgb, snow_opacity(detail)) : ground;
+		ALBEDO = ground;
 	} else {
 		float detail = texture(plain_texture, UV).g;
 		vec3 ground = land_cover_color.rgb * mix(0.82, 1.12, detail);
-		ALBEDO = snow_covered ? mix(ground, snow_color.rgb, snow_opacity(detail)) : ground;
+		ALBEDO = ground;
 	}
 	if (!water && use_snow_patches && tundra_coverage > 0.0) {
-		vec2 proximity_uv = (ground_position - land_snow_bounds.xy) / land_snow_bounds.zw;
+		vec2 proximity_uv = (ground_position - land_proximity_bounds.xy) / land_proximity_bounds.zw;
 		float cold_proximity = land_blend_outer_radius > 0.0
 				? texture(land_biome_proximity, proximity_uv).r : 0.0;
 		// Keep the mask coordinates uniform across tile borders to avoid stretched patches.
@@ -297,7 +288,7 @@ void fragment() {
 		float patch_threshold = mix(0.72, 0.40, cold_proximity);
 		float patch_edge = mix(0.82, 0.50, cold_proximity);
 		float patch_strength = mix(0.82, 1.0, cold_proximity);
-		vec3 patch_snow = snow_color.rgb;
+		vec3 patch_snow = snow_patch_color.rgb;
 		if (land_blend_outer_radius > 0.0 && land_blend_settings[COLD_DESERT_LAND_COVER].w >= 0.0) {
 			float detail = texture(plain_texture, ground_position).g;
 			patch_snow = sample_land_cover(COLD_DESERT_LAND_COVER, detail, ground_position, gradients);
@@ -305,4 +296,12 @@ void fragment() {
 		ALBEDO = mix(ALBEDO, patch_snow,
 				smoothstep(patch_threshold, patch_edge, patch) * patch_strength * tundra_coverage);
 	}
+	if (!water && mountain_snowline.y > mountain_snowline.x) {
+		float transition_height = mountain_snowline.y - mountain_snowline.x;
+		float texture_offset = (patch_noise(ground_position * ground_warp.y * 13.0) - 0.5) * 0.20;
+		float snow = smoothstep(mountain_snowline.x, mountain_snowline.y,
+				terrain_elevation + texture_offset * transition_height);
+		ALBEDO = mix(ALBEDO, vec3(1.0), snow);
+	}
+
 }

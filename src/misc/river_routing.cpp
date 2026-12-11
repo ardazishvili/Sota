@@ -101,17 +101,25 @@ void accumulate_river_runoff(RiverRouting& routing, std::size_t river_threshold)
 }
 
 std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing) {
+  std::vector<int> sources;
+  for (const auto& [id, flow] : routing) {
+    if (flow.river) {
+      sources.push_back(id);
+      if (routing.contains(*flow.downstream)) {
+        sources.push_back(*flow.downstream);
+      }
+    }
+  }
+  return tile_proximity(terrain, sources);
+}
+
+std::map<int, float> tile_proximity(const HydrologyTerrain& terrain, const std::vector<int>& sources) {
   constexpr int reach = 3;
   std::map<int, float> proximity;
   std::queue<std::pair<int, int>> frontier;
-  for (const auto& [id, flow] : routing) {
-    if (!flow.river) {
-      continue;
-    }
-    for (const int endpoint : {id, *flow.downstream}) {
-      if (routing.contains(endpoint) && proximity.try_emplace(endpoint, 1.0f).second) {
-        frontier.emplace(endpoint, 0);
-      }
+  for (const int id : sources) {
+    if (proximity.try_emplace(id, 1.0f).second) {
+      frontier.emplace(id, 0);
     }
   }
 

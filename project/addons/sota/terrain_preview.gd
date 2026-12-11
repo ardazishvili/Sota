@@ -19,7 +19,6 @@ const RIVER_COLOR := Color("#88deff")
 
 var _climate: bool
 var _water: bool
-var _snow_view: OptionButton
 var _climate_controls: ClimateControls
 var _counts: Container
 var _count_labels: Array[Label] = []
@@ -40,14 +39,6 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	_climate = mode == Mode.CLIMATE
 	_water = mode == Mode.WATER
 	custom_minimum_size = Vector2(0, 245)
-
-	if _climate:
-		_snow_view = OptionButton.new()
-		_snow_view.add_item("Land cover")
-		_snow_view.add_item("Snow cover")
-		_snow_view.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_snow_view.item_selected.connect(_change_climate_view)
-		add_child(_snow_view)
 
 	if _climate or _water:
 		_counts = HFlowContainer.new()
@@ -106,10 +97,6 @@ func set_terrain(terrain: Node3D) -> void:
 	_queue_refresh()
 
 
-func _change_climate_view(_index: int) -> void:
-	_queue_refresh()
-
-
 func _queue_refresh() -> void:
 	if not _refresh_pending and is_visible_in_tree():
 		_refresh_pending = true
@@ -129,13 +116,11 @@ func _refresh() -> void:
 	var terrain_selected := is_instance_valid(_terrain)
 	var tiles: Array = _terrain.call("get_biome_preview_tiles") if terrain_selected else []
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
-	var show_snow := _climate and _snow_view.selected == 1
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
 	_counts.visible = ready
 	_view.visible = ready
 	_message.visible = not ready
 	if _climate:
-		_snow_view.visible = ready
 		# Editor script reloads preserve the existing panel without running _init again.
 		if not is_instance_valid(_climate_controls) or not _climate_controls.is_initialized():
 			if is_instance_valid(_climate_controls):
@@ -143,7 +128,7 @@ func _refresh() -> void:
 				_climate_controls.queue_free()
 			_climate_controls = ClimateControls.new(EditorInterface.get_editor_undo_redo())
 			add_child(_climate_controls)
-			move_child(_climate_controls, _snow_view.get_index() + 1)
+			move_child(_climate_controls, 0)
 		_climate_controls.sync(_terrain)
 	if not ready:
 		if not terrain_selected:
@@ -157,8 +142,8 @@ func _refresh() -> void:
 	var names: Array = BIOME_NAMES
 	var palette: Array = BIOME_COLORS
 	if _climate:
-		names = CLIMATE.SNOW_NAMES if show_snow else CLIMATE.NAMES
-		palette = CLIMATE.SNOW_COLORS if show_snow else CLIMATE.COLORS
+		names = CLIMATE.NAMES
+		palette = CLIMATE.COLORS
 
 	var water_features: Dictionary
 	var water_categories := PackedInt32Array()
@@ -189,8 +174,6 @@ func _refresh() -> void:
 		if _climate:
 			var climate: Dictionary = overlay[tile_index]
 			category = climate.land_cover
-			if show_snow and category != 0:
-				category = 2 if climate.snow_covered else 1
 		elif _water:
 			category = water_categories[tile_index]
 		counts[category] += 1

@@ -78,7 +78,7 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
   Ref<ClimateSettings> shared;
   shared.instantiate();
   shared->set_seed(137);
-  shared->set_snow_temperature(0.0f);
+  shared->set_moisture_cutoffs(Vector2(0.30f, 0.60f));
   grid->set_climate_settings(shared);
   globe->set_climate_settings(shared);
 
@@ -91,7 +91,7 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
   const auto grid_tile_id = grid->get_child(0)->get_instance_id();
   const auto globe_tile_id = globe->get_child(0)->get_instance_id();
 
-  shared->set_snow_temperature(1.0f);
+  shared->set_moisture_cutoffs(Vector2(0.01f, 0.02f));
   for (const auto& terrain : {static_cast<Node3D*>(grid), static_cast<Node3D*>(globe)}) {
     const Array tiles = terrain->call("get_biome_preview_tiles");
     const Array overlay = terrain->call("get_climate_overlay");
@@ -100,16 +100,17 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
       const Array tile = tiles[i];
       const Dictionary climate = overlay[i];
       const bool water = static_cast<int>(tile[0]) == static_cast<int>(Biome::WATER);
-      CHECK(static_cast<bool>(climate["snow_covered"]) == !water);
       CHECK((static_cast<int>(climate["land_cover"]) == static_cast<int>(LandCover::NONE)) == water);
       has_land |= !water;
     }
     CHECK(has_land);
   }
+  CHECK(grid->get_climate_overlay() != original_grid);
+  CHECK(globe->get_climate_overlay() != original_globe);
   CHECK(grid->get_child(0)->get_instance_id() == grid_tile_id);
   CHECK(globe->get_child(0)->get_instance_id() == globe_tile_id);
 
-  shared->set_snow_temperature(0.0f);
+  shared->set_moisture_cutoffs(Vector2(0.30f, 0.60f));
   CHECK(grid->get_climate_overlay() == original_grid);
   CHECK(globe->get_climate_overlay() == original_globe);
   grid->call("init");
@@ -121,7 +122,7 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
   replacement.instantiate();
   grid->set_climate_settings(replacement);
   const auto replacement_overlay = grid->get_climate_overlay();
-  shared->set_snow_temperature(1.0f);
+  shared->set_moisture_cutoffs(Vector2(0.01f, 0.02f));
   CHECK(grid->get_climate_overlay() == replacement_overlay);
   CHECK_FALSE(shared->is_connected("changed", Callable(grid, "_refresh_climate_overlay")));
   grid->set_climate_settings({});

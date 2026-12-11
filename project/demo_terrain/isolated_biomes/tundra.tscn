@@ -22,7 +22,6 @@ moisture_frequency = 0.01
 temperature_frequency = 0.01
 moisture_cutoffs = Vector2(0.1, 0.9)
 temperature_cutoffs = Vector2(0.85, 0.95)
-snow_temperature = 0.0
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_transition"]
 seed = 729
@@ -30,7 +29,6 @@ moisture_frequency = 0.27
 temperature_frequency = 0.01
 moisture_cutoffs = Vector2(0.5, 0.95)
 temperature_cutoffs = Vector2(0.85, 0.95)
-snow_temperature = 0.0
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_north_south_split"]
 seed = 138
@@ -38,7 +36,6 @@ moisture_frequency = 0.01
 temperature_frequency = 0.01
 moisture_cutoffs = Vector2(0.35, 0.9)
 temperature_cutoffs = Vector2(0.85, 0.95)
-snow_temperature = 0.0
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_boreal_transition"]
 seed = 729
@@ -46,7 +43,6 @@ moisture_frequency = 0.27
 temperature_frequency = 0.01
 moisture_cutoffs = Vector2(0.1, 0.5)
 temperature_cutoffs = Vector2(0.85, 0.95)
-snow_temperature = 0.0
 
 [sub_resource type="ClimateSettings" id="ClimateSettings_boreal_split"]
 seed = 138
@@ -54,7 +50,6 @@ moisture_frequency = 0.01
 temperature_frequency = 0.01
 moisture_cutoffs = Vector2(0, 0.45)
 temperature_cutoffs = Vector2(0.85, 0.95)
-snow_temperature = 0.0
 
 [sub_resource type="BiomeSettings" id="BiomeSettings_plain"]
 thresholds = Vector3(0, 1, 1)

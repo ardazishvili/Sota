@@ -5,7 +5,7 @@ const PALETTE = preload("res://addons/sota/climate_palette.gd")
 const WATER_BIOME := 3
 const HEX_EDGES := 6
 const TEXTURE_SIZE := 1024
-const SNOW_SAMPLES_PER_TILE := 16
+const PROXIMITY_SAMPLES_PER_TILE := 16
 
 var _textures: Texture2DArray
 var _settings := PackedVector4Array()
@@ -15,10 +15,9 @@ var _centers := PackedVector2Array()
 var _neighbors: Array[PackedVector4Array] = []
 var _inner_radius: float
 var _outer_radius: float
-var _snow_texture: ImageTexture
 var _biome_proximity_texture: ImageTexture
 var _hot_proximity_texture: ImageTexture
-var _snow_bounds: Vector4
+var _proximity_bounds: Vector4
 
 
 func _init(profiles: Dictionary, tiles: Array, overlay: Array, width: float, diameter: float,
@@ -30,7 +29,7 @@ func _init(profiles: Dictionary, tiles: Array, overlay: Array, width: float, dia
 	_build_textures(profiles)
 	_build_neighbors(tiles, overlay, diameter)
 	if _textures != null and not tiles.is_empty():
-		_build_snow_field(tiles, overlay, diameter, hot_transition_patches)
+		_build_proximity_fields(tiles, diameter, hot_transition_patches)
 
 
 func apply(material: ShaderMaterial, tile: int) -> void:
@@ -44,10 +43,9 @@ func apply(material: ShaderMaterial, tile: int) -> void:
 	material.set_shader_parameter("land_blend_cover", _covers[tile])
 	material.set_shader_parameter("land_blend_center", _centers[tile])
 	material.set_shader_parameter("land_blend_neighbors", _neighbors[tile])
-	material.set_shader_parameter("land_snow_texture", _snow_texture)
 	material.set_shader_parameter("land_biome_proximity", _biome_proximity_texture)
 	material.set_shader_parameter("land_hot_proximity", _hot_proximity_texture)
-	material.set_shader_parameter("land_snow_bounds", _snow_bounds)
+	material.set_shader_parameter("land_proximity_bounds", _proximity_bounds)
 
 
 func _build_textures(profiles: Dictionary) -> void:
@@ -117,8 +115,8 @@ func _build_neighbors(tiles: Array, overlay: Array, diameter: float) -> void:
 		_neighbors[i] = neighbors
 
 
-func _build_snow_field(tiles: Array, overlay: Array, diameter: float, hot_transition_patches: bool) -> void:
-	var spacing := diameter / SNOW_SAMPLES_PER_TILE
+func _build_proximity_fields(tiles: Array, diameter: float, hot_transition_patches: bool) -> void:
+	var spacing := diameter / PROXIMITY_SAMPLES_PER_TILE
 	var minimum := _centers[0]
 	var maximum := minimum
 	for center in _centers:
@@ -127,37 +125,15 @@ func _build_snow_field(tiles: Array, overlay: Array, diameter: float, hot_transi
 	var origin := minimum - Vector2.ONE * diameter
 	var span := maximum - minimum + Vector2.ONE * (2.0 * diameter)
 	var size := Vector2i((span / spacing).ceil())
-	var weights := PackedFloat32Array()
-	var snow := PackedFloat32Array()
+	var pixel_count := size.x * size.y
 	var proximity := PackedVector4Array()
 	var hot_proximity := PackedVector2Array()
-	weights.resize(size.x * size.y)
-	snow.resize(weights.size())
-	proximity.resize(weights.size())
+	proximity.resize(pixel_count)
 	if hot_transition_patches:
-		hot_proximity.resize(weights.size())
-
-	# Average snow over a wider neighborhood than the ground-material blend.
-	var radius := SNOW_SAMPLES_PER_TILE * 1.5
-	for i in _centers.size():
-		if tiles[i][0] == WATER_BIOME:
-			continue
-		var center := (_centers[i] - origin) / spacing - Vector2.ONE * 0.5
-		var start := Vector2i((center - Vector2.ONE * radius).ceil()).max(Vector2i.ZERO)
-		var end := Vector2i((center + Vector2.ONE * radius).floor()).min(size - Vector2i.ONE)
-		var snowy: bool = overlay[i].snow_covered
-		for y in range(start.y, end.y + 1):
-			for x in range(start.x, end.x + 1):
-				var distance_squared := Vector2(x, y).distance_squared_to(center) / (radius * radius)
-				var weight := maxf(1.0 - distance_squared, 0.0)
-				weight = weight * weight * weight
-				var index := y * size.x + x
-				weights[index] += weight
-				if snowy:
-					snow[index] += weight
+		hot_proximity.resize(pixel_count)
 
 	# Keep hot-zone proximity separate so temperate transitions can render on the same grid.
-	var influence_radius := SNOW_SAMPLES_PER_TILE * 2.5
+	var influence_radius := PROXIMITY_SAMPLES_PER_TILE * 2.5
 	for i in _centers.size():
 		if tiles[i][0] == WATER_BIOME:
 			continue
@@ -196,27 +172,22 @@ func _build_snow_field(tiles: Array, overlay: Array, diameter: float, hot_transi
 					influence[channel - 4] = maxf(influence[channel - 4], 1.0 - eased_distance)
 					hot_proximity[index] = influence
 
-	var data := PackedByteArray()
-	data.resize(weights.size())
 	var proximity_data := PackedByteArray()
-	proximity_data.resize(weights.size() * 4)
-	for i in data.size():
-		if weights[i] > 0.0:
-			data[i] = roundi(255.0 * snow[i] / weights[i])
+	proximity_data.resize(pixel_count * 4)
+	for i in pixel_count:
 		for channel in 4:
 			proximity_data[4 * i + channel] = roundi(255.0 * proximity[i][channel])
-	_snow_texture = ImageTexture.create_from_image(Image.create_from_data(size.x, size.y, false, Image.FORMAT_R8, data))
 	_biome_proximity_texture = ImageTexture.create_from_image(
 			Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, proximity_data))
 	if hot_transition_patches:
 		var hot_data := PackedByteArray()
-		hot_data.resize(weights.size() * 2)
+		hot_data.resize(pixel_count * 2)
 		for i in hot_proximity.size():
 			hot_data[2 * i] = roundi(255.0 * hot_proximity[i].x)
 			hot_data[2 * i + 1] = roundi(255.0 * hot_proximity[i].y)
 		_hot_proximity_texture = ImageTexture.create_from_image(
 				Image.create_from_data(size.x, size.y, false, Image.FORMAT_RG8, hot_data))
-	_snow_bounds = Vector4(origin.x, origin.y, size.x * spacing, size.y * spacing)
+	_proximity_bounds = Vector4(origin.x, origin.y, size.x * spacing, size.y * spacing)
 
 
 func _take_matching_edge(unpaired: Dictionary, key: Vector2i) -> Vector2i:

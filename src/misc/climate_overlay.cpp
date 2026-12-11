@@ -66,7 +66,6 @@ void ClimateOverlay::append(TileClimate climate) {
   Dictionary tile;
 #endif
   tile["land_cover"] = static_cast<int>(climate.land_cover);
-  tile["snow_covered"] = climate.snow_covered;
   _tiles.push_back(tile);
 }
 

@@ -31,6 +31,7 @@ func _init(undo_redo: EditorUndoRedoManager) -> void:
 	_moisture_irregularity.value_changed.connect(_change_moisture_irregularity)
 	_moisture_irregularity_row = _row("Moisture irregularity")
 	_moisture_irregularity_row.add_child(_moisture_irregularity)
+	_add_number("Shore moisture boost", &"shore_moisture_boost", 0.0, 1.0, 0.01)
 	_add_number("Temperature frequency", &"temperature_frequency", 0.0001, 10.0, 0.0001, true)
 	_add_cutoffs("Temperature cutoffs", &"temperature_cutoffs", "Cold → temperate", "Temperate → hot")
 	_temperature_bias = _number(0.0, 1.0, 0.01)
@@ -41,7 +42,7 @@ func _init(undo_redo: EditorUndoRedoManager) -> void:
 
 
 func is_initialized() -> bool:
-	return is_instance_valid(_temperature_bias) and is_instance_valid(_moisture_irregularity)
+	return is_instance_valid(_temperature_bias) and is_instance_valid(_moisture_irregularity) and _numbers.has(&"shore_moisture_boost")
 
 
 func sync(terrain: Node3D) -> void:
@@ -51,7 +52,12 @@ func sync(terrain: Node3D) -> void:
 	if _settings == null:
 		return
 	for property in _numbers:
-		_numbers[property].set_value_no_signal(_settings.get(property))
+		var input := _numbers[property]
+		var value: Variant = _settings.get(property)
+		input.get_parent().visible = value != null and (property != &"shore_moisture_boost"
+				or _terrain.has_method("get_latitude_moisture"))
+		if value != null:
+			input.set_value_no_signal(value)
 	for property in _cutoffs:
 		var pair: Vector2 = _settings.get(property)
 		var inputs: Array = _cutoffs[property]

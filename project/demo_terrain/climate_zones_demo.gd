@@ -13,10 +13,10 @@ const MAX_PATCH_PLANTS := 16
 		if is_node_ready():
 			_queue_refresh()
 
-## Show climate-driven snow cover. Local tundra patches use their own mask.
-@export var show_snow_cover := true:
+## Blend climate ground into white snow toward mountain summits.
+@export var mountain_snowcaps := false:
 	set(value):
-		show_snow_cover = value
+		mountain_snowcaps = value
 		if is_node_ready():
 			_queue_refresh()
 
@@ -103,6 +103,20 @@ func _ready() -> void:
 	_queue_refresh()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_EDITOR_PRE_SAVE and is_instance_valid(_terrain):
+		# Save the grid settings. The terrain is generated anew when the scene loads.
+		for child in _terrain.get_children():
+			if child is BiomeTile:
+				_clear_generated_owners(child)
+
+
+func _clear_generated_owners(node: Node) -> void:
+	for child in node.get_children():
+		_clear_generated_owners(child)
+	node.owner = null
+
+
 func _update_relief() -> void:
 	if is_node_ready():
 		_terrain.set_climate_relief(dune_height, tundra_height, dune_direction_degrees, continuous_dunes)
@@ -124,6 +138,7 @@ func _refresh() -> void:
 	var overlay := _terrain.get_climate_overlay()
 	var meshes := _terrain.get_hex_meshes()
 	var ground_detail := _terrain.get_plain_texture()
+	var snowline := _mountain_snowline(meshes, tiles) if mountain_snowcaps else Vector2.ZERO
 	var diameter := _terrain.get_diameter()
 	var rng := RandomNumberGenerator.new()
 	var patch_plants := PackedVector4Array()
@@ -138,7 +153,9 @@ func _refresh() -> void:
 		if material != null:
 			# Snow and fallback surfaces need the same detail across elevation biomes.
 			material.set_shader_parameter("plain_texture", ground_detail)
-			material.set_shader_parameter("show_snow_cover", show_snow_cover)
+			material.set_shader_parameter("water_override", 1 if tiles[i][0] == SurfaceBlend.WATER_BIOME else 0)
+			var is_mountain: bool = tiles[i][0] == VEGETATION.Biome.MOUNTAIN
+			material.set_shader_parameter("mountain_snowline", snowline if is_mountain else Vector2.ZERO)
 			material.set_shader_parameter("use_snow_patches",
 					snow_patch_texture != null and (blend != null or cover == ClimateSettings.LAND_COVER_TUNDRA))
 			material.set_shader_parameter("snow_patch_texture", snow_patch_texture)
@@ -154,36 +171,53 @@ func _refresh() -> void:
 		if overlay.is_empty():
 			if material != null:
 				material.set_shader_parameter("land_cover_color", PALETTE.COLORS[ClimateSettings.LAND_COVER_GRASSLAND])
-				material.set_shader_parameter("snow_covered", false)
 				_apply_surface(material, null)
 			continue
 
-		var snowy: bool = show_snow_cover and overlay[i].snow_covered
 		if material != null:
 			var surface_cover := ClimateSettings.LAND_COVER_DESERT if cover == ClimateSettings.LAND_COVER_NONE else cover
 			material.set_shader_parameter("land_cover_color", PALETTE.COLORS[surface_cover])
-			material.set_shader_parameter("snow_color", PALETTE.SNOW_COLORS[2])
-			material.set_shader_parameter("snow_covered", snowy)
 			_apply_surface(material, surface_profiles.get(cover))
 		var center := mesh.get_aabb().get_center()
 		# Use a position-based seed so resizing the grid keeps existing plants in place.
 		rng.seed = hash(Vector2(center.x, center.z).snapped(Vector2.ONE * 0.001))
-		var plant := _choose_plant(cover, snowy, rng.randf())
-		if plant != null:
-			var clearance := tundra_peak_clearance if cover == ClimateSettings.LAND_COVER_TUNDRA else 0.0
+		var forest_attempts := _forest_plant_attempts(cover)
+		var plant_attempts := forest_attempts if forest_attempts > 0 else 1
+		var clearance := tundra_peak_clearance if cover == ClimateSettings.LAND_COVER_TUNDRA else 0.0
+		for attempt in plant_attempts:
+			var plant := _choose_plant(cover, rng.randf())
+			if plant == null:
+				continue
 			var plant_count := layer.get_child_count()
-			VEGETATION.place(layer, mesh, diameter, tiles[i][1], tiles[i][0], plant, rng, clearance)
-			if use_patch_plants and layer.get_child_count() > plant_count:
-				var placed := layer.get_child(plant_count) as Node3D
-				var canopy := 0.0
-				if plant == VEGETATION.PALM:
-					canopy = 2.0
-				elif plant == VEGETATION.BROADLEAF or plant == VEGETATION.SPRUCE:
-					canopy = 1.0
-				patch_plants.append(Vector4(placed.position.x, placed.position.z, canopy, placed.rotation.y))
+			VEGETATION.place(layer, mesh, diameter, tiles[i][1], tiles[i][0], plant, rng,
+					clearance, 0.42 if forest_attempts > 0 else 0.2)
+			if use_patch_plants:
+				for child_index in range(plant_count, layer.get_child_count()):
+					var placed := layer.get_child(child_index) as Node3D
+					var canopy := 0.0
+					if plant == VEGETATION.PALM:
+						canopy = 2.0
+					elif (plant == VEGETATION.BROADLEAF or plant == VEGETATION.SPRUCE
+							or plant == VEGETATION.PINE or plant == VEGETATION.BIRCH):
+						canopy = 1.0
+					patch_plants.append(Vector4(placed.position.x, placed.position.z, canopy, placed.rotation.y))
 
 	if use_patch_plants and blend != null:
 		_apply_patch_plants(meshes, patch_plants, diameter)
+
+
+func _mountain_snowline(meshes: Array, tiles: Array) -> Vector2:
+	var base_height := INF
+	var peak_height := -INF
+	for i in meshes.size():
+		if tiles[i][0] == VEGETATION.Biome.MOUNTAIN:
+			var bounds: AABB = meshes[i].get_aabb()
+			base_height = minf(base_height, bounds.position.y)
+			peak_height = maxf(peak_height, bounds.end.y)
+	if peak_height <= base_height:
+		return Vector2.ZERO
+	# All mountains on a grid share the same elevation thresholds.
+	return Vector2(lerpf(base_height, peak_height, 0.43), lerpf(base_height, peak_height, 0.76))
 
 
 func _apply_patch_plants(meshes: Array, plants: PackedVector4Array, diameter: float) -> void:
@@ -213,29 +247,36 @@ func _apply_surface(material: ShaderMaterial, profile: SurfaceProfile) -> void:
 		material.set_shader_parameter("ground_palette_blend", profile.palette_blend)
 
 
-func _choose_plant(cover: int, snowy: bool, roll: float) -> PackedScene:
-	if snowy:
-		if cover == ClimateSettings.LAND_COVER_BOREAL_FOREST and roll < 0.45:
-			return VEGETATION.SPRUCE
-		return null
-
+func _choose_plant(cover: int, roll: float) -> PackedScene:
 	match cover:
 		ClimateSettings.LAND_COVER_BOREAL_FOREST:
-			if roll < 0.43:
+			if roll < 0.31:
 				return VEGETATION.SPRUCE
-			if roll < 0.68:
-				return VEGETATION.SHRUB
-		ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
-			if roll < 0.32:
-				return VEGETATION.BROADLEAF
-			if roll < 0.48:
-				return VEGETATION.SPRUCE
-			if roll < 0.58:
-				return VEGETATION.SHRUB
-		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
 			if roll < 0.55:
+				return VEGETATION.PINE
+			if roll < 0.73:
+				return VEGETATION.SHRUB
+			if roll < 0.92:
+				return VEGETATION.SEDGE
+		ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
+			if roll < 0.23:
+				return VEGETATION.BROADLEAF
+			if roll < 0.40:
+				return VEGETATION.BIRCH
+			if roll < 0.50:
+				return VEGETATION.SPRUCE
+			if roll < 0.63:
+				return VEGETATION.SHRUB
+			if roll < 0.86:
+				return VEGETATION.SEDGE
+		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
+			if roll < 0.38:
 				return VEGETATION.PALM
-			if roll < 0.75:
+			if roll < 0.54:
+				return VEGETATION.BROADLEAF
+			if roll < 0.78:
+				return VEGETATION.SEDGE
+			if roll < 0.92:
 				return VEGETATION.GRASS
 		ClimateSettings.LAND_COVER_SAVANNA:
 			if roll < 0.18:
@@ -254,3 +295,12 @@ func _choose_plant(cover: int, snowy: bool, roll: float) -> PackedScene:
 			if roll < 0.08:
 				return VEGETATION.CACTUS
 	return null
+
+
+func _forest_plant_attempts(cover: int) -> int:
+	match cover:
+		ClimateSettings.LAND_COVER_BOREAL_FOREST, ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
+			return 5
+		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
+			return 6
+	return 0
