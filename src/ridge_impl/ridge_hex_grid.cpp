@@ -16,6 +16,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "algo/constants.h"
 #include "algo/dsu.h"                  // for DSU
 #include "core/general_utility.h"      // for GeneralUtility
 #include "core/godot_utils.h"          // for clean_children
@@ -79,6 +80,24 @@ class TerrainPhaseLogger {
   int level_;
 };
 
+float cold_desert_relief_scale(int tile_id) {
+  std::uint32_t hash = static_cast<std::uint32_t>(tile_id);
+  hash ^= hash >> 16;
+  hash *= 0x7feb352dU;
+  hash ^= hash >> 15;
+  hash *= 0x846ca68bU;
+  hash ^= hash >> 16;
+  switch (hash & 0x3U) {
+    case 0:
+      return 1.0f;
+    case 1:
+    case 2:
+      return 0.55f;
+    default:
+      return 0.02f;
+  }
+}
+
 }  // namespace
 
 RidgeHexGrid::RidgeHexGrid() {
@@ -101,6 +120,10 @@ void RidgeHexGrid::init() {
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("grid layout", [this] { init_col_row_layout(); });
   if (_col_row_layout.empty()) {
+    _climate_relief_base.clear();
+    _tiles_layout.clear();
+    _cube_coord_to_tile_mesh.clear();
+    clean_children(*this);
     _hydrology_terrain.clear();
     _water_features = {};
     _river_routing.clear();
@@ -121,6 +144,7 @@ void RidgeHexGrid::init() {
 }
 
 void RidgeHexGrid::calculate_geometry() {
+  _climate_relief_base.clear();
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("tile coordinate mapping", [this] { assign_cube_coordinates_map(); });
   log.run("biome grouping", [this] { init_biomes(); });
@@ -240,13 +264,51 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
   ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
+  ClassDB::bind_method(D_METHOD("set_river_width_scale", "scale"), &RidgeHexGrid::set_river_width_scale);
+  ClassDB::bind_method(D_METHOD("get_river_width_scale"), &RidgeHexGrid::get_river_width_scale);
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "render_rivers"),
                "set_render_rivers", "get_render_rivers");
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_width_scale", godot::PROPERTY_HINT_RANGE, "0.5,4.0,0.1"),
+               "set_river_width_scale", "get_river_width_scale");
+  ClassDB::bind_method(D_METHOD("set_river_density", "density"), &RidgeHexGrid::set_river_density);
+  ClassDB::bind_method(D_METHOD("get_river_density"), &RidgeHexGrid::get_river_density);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_density", godot::PROPERTY_HINT_RANGE, "0.25,4.0,0.05"),
+               "set_river_density", "get_river_density");
+  ClassDB::bind_method(D_METHOD("set_river_length", "length"), &RidgeHexGrid::set_river_length);
+  ClassDB::bind_method(D_METHOD("get_river_length"), &RidgeHexGrid::get_river_length);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_length", godot::PROPERTY_HINT_RANGE, "0.25,4.0,0.05"),
+               "set_river_length", "get_river_length");
   ADD_SIGNAL(MethodInfo("biome_preview_changed"));
 
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &RidgeHexGrid::set_climate_settings);
   ClassDB::bind_method(D_METHOD("get_climate_settings"), &RidgeHexGrid::get_climate_settings);
   ClassDB::bind_method(D_METHOD("get_climate_overlay"), &RidgeHexGrid::get_climate_overlay);
+  ClassDB::bind_method(D_METHOD("set_latitude_temperature", "enabled"), &RidgeHexGrid::set_latitude_temperature);
+  ClassDB::bind_method(D_METHOD("get_latitude_temperature"), &RidgeHexGrid::get_latitude_temperature);
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "latitude_temperature"),
+               "set_latitude_temperature", "get_latitude_temperature");
+  ClassDB::bind_method(D_METHOD("set_north_south_temperature_bias", "bias"),
+                       &RidgeHexGrid::set_north_south_temperature_bias);
+  ClassDB::bind_method(D_METHOD("get_north_south_temperature_bias"), &RidgeHexGrid::get_north_south_temperature_bias);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "north_south_temperature_bias"),
+               "set_north_south_temperature_bias", "get_north_south_temperature_bias");
+  ClassDB::bind_method(D_METHOD("set_latitude_moisture", "enabled"), &RidgeHexGrid::set_latitude_moisture);
+  ClassDB::bind_method(D_METHOD("get_latitude_moisture"), &RidgeHexGrid::get_latitude_moisture);
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "latitude_moisture"),
+               "set_latitude_moisture", "get_latitude_moisture");
+  ClassDB::bind_method(D_METHOD("set_moisture_gradient_irregularity", "irregularity"),
+                       &RidgeHexGrid::set_moisture_gradient_irregularity);
+  ClassDB::bind_method(D_METHOD("get_moisture_gradient_irregularity"),
+                       &RidgeHexGrid::get_moisture_gradient_irregularity);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "moisture_gradient_irregularity"),
+               "set_moisture_gradient_irregularity", "get_moisture_gradient_irregularity");
+  ClassDB::bind_method(D_METHOD("set_restrict_tundra_neighbors", "enabled"), &RidgeHexGrid::set_restrict_tundra_neighbors);
+  ClassDB::bind_method(D_METHOD("get_restrict_tundra_neighbors"), &RidgeHexGrid::get_restrict_tundra_neighbors);
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "restrict_tundra_neighbors"),
+               "set_restrict_tundra_neighbors", "get_restrict_tundra_neighbors");
+  ClassDB::bind_method(D_METHOD("set_climate_relief", "dune_height", "tundra_height", "dune_direction_degrees",
+                               "continuous_dunes"),
+                       &RidgeHexGrid::set_climate_relief, DEFVAL(false));
   ClassDB::bind_method(D_METHOD("_refresh_climate_overlay"), &RidgeHexGrid::refresh_climate_overlay);
   ADD_PROPERTY(PropertyInfo(Variant::OBJECT, "climate_settings", PROPERTY_HINT_RESOURCE_TYPE, "ClimateSettings"),
                "set_climate_settings", "get_climate_settings");
@@ -424,6 +486,69 @@ Array RidgeHexGrid::get_climate_overlay() const {
   return _climate_overlay.tiles();
 }
 
+void RidgeHexGrid::set_latitude_temperature(bool enabled) {
+  if (_latitude_temperature != enabled) {
+    _latitude_temperature = enabled;
+    refresh_climate_overlay();
+  }
+}
+
+bool RidgeHexGrid::get_latitude_temperature() const { return _latitude_temperature; }
+
+void RidgeHexGrid::set_north_south_temperature_bias(float bias) {
+  bias = std::clamp(std::isfinite(bias) ? bias : 0.0f, 0.0f, 1.0f);
+  if (_north_south_temperature_bias != bias) {
+    _north_south_temperature_bias = bias;
+    refresh_climate_overlay();
+  }
+}
+
+float RidgeHexGrid::get_north_south_temperature_bias() const { return _north_south_temperature_bias; }
+
+void RidgeHexGrid::set_latitude_moisture(bool enabled) {
+  if (_latitude_moisture != enabled) {
+    _latitude_moisture = enabled;
+    refresh_climate_overlay();
+  }
+}
+
+bool RidgeHexGrid::get_latitude_moisture() const { return _latitude_moisture; }
+
+void RidgeHexGrid::set_moisture_gradient_irregularity(float irregularity) {
+  irregularity = std::clamp(std::isfinite(irregularity) ? irregularity : 0.0f, 0.0f, 1.0f);
+  if (_moisture_gradient_irregularity != irregularity) {
+    _moisture_gradient_irregularity = irregularity;
+    refresh_climate_overlay();
+  }
+}
+
+float RidgeHexGrid::get_moisture_gradient_irregularity() const { return _moisture_gradient_irregularity; }
+
+void RidgeHexGrid::set_restrict_tundra_neighbors(bool enabled) {
+  if (_restrict_tundra_neighbors != enabled) {
+    _restrict_tundra_neighbors = enabled;
+    refresh_climate_overlay();
+  }
+}
+
+bool RidgeHexGrid::get_restrict_tundra_neighbors() const { return _restrict_tundra_neighbors; }
+
+void RidgeHexGrid::set_climate_relief(float dune_height, float tundra_height, float dune_direction_degrees,
+                                     bool continuous_dunes) {
+  dune_height = std::clamp(std::isfinite(dune_height) ? dune_height : 0.0f, 0.0f, 0.3f);
+  tundra_height = std::clamp(std::isfinite(tundra_height) ? tundra_height : 0.0f, 0.0f, 0.3f);
+  dune_direction_degrees = std::isfinite(dune_direction_degrees) ? dune_direction_degrees : 0.0f;
+  if (_dune_height == dune_height && _tundra_height == tundra_height &&
+      _dune_direction_degrees == dune_direction_degrees && _continuous_dunes == continuous_dunes) {
+    return;
+  }
+  _dune_height = dune_height;
+  _tundra_height = tundra_height;
+  _dune_direction_degrees = dune_direction_degrees;
+  _continuous_dunes = continuous_dunes;
+  refresh_climate_overlay();
+}
+
 void RidgeHexGrid::set_render_rivers(bool enabled) {
   if (_render_rivers != enabled) {
     _render_rivers = enabled;
@@ -432,6 +557,37 @@ void RidgeHexGrid::set_render_rivers(bool enabled) {
 }
 
 bool RidgeHexGrid::get_render_rivers() const { return _render_rivers; }
+
+void RidgeHexGrid::set_river_width_scale(float scale) {
+  const float clamped = std::clamp(scale, 0.5f, 4.0f);
+  if (std::abs(_river_width_scale - clamped) > 0.0001f) {
+    _river_width_scale = clamped;
+    refresh_river_network();
+    emit_signal("biome_preview_changed");
+  }
+}
+
+float RidgeHexGrid::get_river_width_scale() const { return _river_width_scale; }
+void RidgeHexGrid::set_river_density(float density) {
+  const float value = std::clamp(density, 0.25f, 4.0f);
+  if (std::abs(_river_density - value) > 0.0001f) {
+    _river_density = value;
+    rebuild_hydrology_terrain();
+    refresh_river_network();
+    emit_signal("biome_preview_changed");
+  }
+}
+float RidgeHexGrid::get_river_density() const { return _river_density; }
+void RidgeHexGrid::set_river_length(float length) {
+  const float value = std::clamp(length, 0.25f, 4.0f);
+  if (std::abs(_river_length - value) > 0.0001f) {
+    _river_length = value;
+    rebuild_hydrology_terrain();
+    refresh_river_network();
+    emit_signal("biome_preview_changed");
+  }
+}
+float RidgeHexGrid::get_river_length() const { return _river_length; }
 
 void RidgeHexGrid::refresh_river_network() {
   if (!_render_rivers || _river_routing.empty()) {
@@ -455,7 +611,8 @@ void RidgeHexGrid::refresh_river_network() {
         }
       }
     }
-    const auto vertices = make_river_network(_river_routing, tiles, _diameter, submerged_tiles);
+    const auto vertices = make_river_network(_river_routing, tiles, _diameter, submerged_tiles,
+                                             _river_width_scale);
     const auto water_texture = _texture.find(Biome::WATER);
     update_river_mesh(*this, _river_network, vertices, make_basin_surfaces(_terminal_basins, tiles, false),
                       water_texture == _texture.end() ? Ref<Texture>{} : water_texture->second);
@@ -497,53 +654,130 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
   }
   _river_routing = route_rivers(_hydrology_terrain);
   _terminal_basins = build_terminal_basins(_hydrology_terrain, _river_routing);
+  select_river_channels(_river_routing, static_cast<std::size_t>(std::round(8.0f / _river_density)),
+                        static_cast<std::size_t>(std::round(8.0f * _river_length)));
   _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
   _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
 }
 
 void RidgeHexGrid::refresh_climate_overlay() {
+  const bool restored_relief = restore_climate_relief();
+  std::vector<std::pair<SotaMesh*, LandCover>> relief_candidates;
   std::uint64_t tile_count = 0;
   std::uint64_t water_count = 0;
-  std::uint64_t snow_count = 0;
   std::uint64_t unclassified_count = 0;
   std::array<std::uint64_t, 10> land_cover_counts{};
   TerrainPhaseLogger log(_terrain_log_level);
-  log.run("climate overlay", [this, &tile_count, &water_count, &snow_count, &unclassified_count,
-                              &land_cover_counts] {
+  log.run("climate overlay", [this, &tile_count, &water_count, &unclassified_count,
+                              &land_cover_counts, &relief_candidates] {
     _climate_overlay.clear();
     const auto settings = _climate_overlay.settings();
     if (settings.is_valid() && !_col_row_layout.empty()) {
       const ClimateSampler sampler(settings->sampling());
-      for (const auto& row : _tiles_layout) {
-        for (const auto* tile : row) {
-          const auto biome = static_cast<const BiomeTile*>(tile)->biome();
-          const auto& mesh = *tile->mesh()->inner_mesh();
-          const auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
-          const auto river = _river_proximity.find(mesh.get_id());
-          const float proximity = river != _river_proximity.end() ? river->second : 0.0f;
-          const TileClimate climate = _climate_overlay.append(biome, sample, mesh, proximity);
-          ++tile_count;
-          if (biome == Biome::WATER) {
-            ++water_count;
-          } else {
-            const auto cover = static_cast<std::size_t>(climate.land_cover);
-            if (cover < land_cover_counts.size()) {
-              ++land_cover_counts[cover];
-            }
-            if (climate.land_cover == LandCover::NONE) {
-              ++unclassified_count;
-            }
-            if (climate.snow_covered) {
-              ++snow_count;
+      const auto north_row = _col_row_layout.front().empty() ? 0 : _col_row_layout.front().front().x;
+      const auto south_row = _col_row_layout.back().empty() ? north_row : _col_row_layout.back().front().x;
+      struct ClimateTile {
+        SotaMesh* mesh;
+        Biome biome;
+        TileClimate climate;
+      };
+      std::vector<ClimateTile> climate_tiles;
+      std::unordered_map<int, LandCover> covers_by_id;
+      const float shore_boost = settings->get_shore_moisture_boost();
+      std::map<int, float> shore_proximity;
+      if (shore_boost > 0.0f) {
+        // Use the final water tiles, including lakes promoted during geometry generation.
+        std::vector<int> water_tiles;
+        for (const auto& row : _tiles_layout) {
+          for (const auto* tile : row) {
+            if (static_cast<const BiomeTile*>(tile)->biome() == Biome::WATER) {
+              water_tiles.push_back(tile->mesh()->get_id());
             }
           }
+        }
+        shore_proximity = tile_proximity(_hydrology_terrain, water_tiles);
+      }
+      for (const auto& row : _tiles_layout) {
+        for (const auto* tile : row) {
+          const auto* biome_tile = static_cast<const BiomeTile*>(tile);
+          const auto biome = biome_tile->biome();
+          auto& mesh = *tile->mesh()->inner_mesh();
+          auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
+          if (sample) {
+            // Offset rows increase toward positive Z, the south edge of the grid.
+            const float southward = south_row > north_row
+                                        ? float(biome_tile->get_offset_coords().row - north_row) / (south_row - north_row)
+                                        : 0.5f;
+            const float temperature_bias = _latitude_temperature ? 1.0f : _north_south_temperature_bias;
+            sample->temperature = std::lerp(sample->temperature, southward, temperature_bias);
+            if (_latitude_moisture) {
+              float moisture = 0.8f * southward;
+              if (_moisture_gradient_irregularity > 0.0f) {
+                // Sample two curves across the grid, then interpolate north to south.
+                // This bends both boundaries while keeping moisture increasing down the grid.
+                const float x = mesh.base().center().x;
+                const auto north = sampler.sample_grid(Vector3(x, 0.0f, 0.0f)).value_or(*sample);
+                const auto south = sampler.sample_grid(Vector3(x, 0.0f, 6.0f * _diameter)).value_or(*sample);
+                const float variation = std::lerp(north.moisture, south.moisture, southward) - 0.5f;
+                moisture += 0.8f * _moisture_gradient_irregularity * variation;
+              }
+              sample->moisture = std::clamp(moisture, 0.0f, 1.0f);
+            }
+            if (const auto shore = shore_proximity.find(mesh.get_id()); shore != shore_proximity.end()) {
+              sample->moisture = std::min(1.0f, sample->moisture + shore_boost * shore->second);
+            }
+          }
+          const auto river = _river_proximity.find(mesh.get_id());
+          const float proximity = river != _river_proximity.end() ? river->second : 0.0f;
+          const auto climate = _climate_overlay.classify(biome, sample, mesh, proximity);
+          climate_tiles.push_back({&mesh, biome, climate});
+          if (_restrict_tundra_neighbors) {
+            covers_by_id.emplace(mesh.get_id(), climate.land_cover);
+          }
+        }
+      }
+
+      for (auto [mesh, biome, climate] : climate_tiles) {
+        if (_restrict_tundra_neighbors && climate.land_cover == LandCover::TUNDRA) {
+          const auto& neighbors = _hydrology_terrain.at(mesh->get_id()).neighbours;
+          const bool needs_buffer = std::any_of(neighbors.begin(), neighbors.end(), [this, &covers_by_id](int id) {
+            const auto cover = covers_by_id.at(id);
+            return !_hydrology_terrain.at(id).water && cover != LandCover::TUNDRA &&
+                   cover != LandCover::BOREAL_FOREST && cover != LandCover::COLD_DESERT;
+          });
+          if (needs_buffer) {
+            climate.land_cover = LandCover::BOREAL_FOREST;
+          }
+        }
+        _climate_overlay.append(climate);
+        if ((_dune_height > 0.0f || _tundra_height > 0.0f) &&
+            (biome == Biome::PLAIN || biome == Biome::HILL)) {
+          relief_candidates.emplace_back(mesh, climate.land_cover);
+        }
+        ++tile_count;
+        if (biome == Biome::WATER) {
+          ++water_count;
+        } else {
+          const auto cover = static_cast<std::size_t>(climate.land_cover);
+          if (cover < land_cover_counts.size()) {
+            ++land_cover_counts[cover];
+          }
+          unclassified_count += climate.land_cover == LandCover::NONE;
         }
       }
     }
   });
+  if (restored_relief || !relief_candidates.empty()) {
+    log.run("climate relief", [this, &relief_candidates, restored_relief] {
+      apply_climate_relief(relief_candidates);
+      if (restored_relief || !_climate_relief_base.empty()) {
+        calculate_normals();
+      }
+    });
+  }
   if (_terrain_log_level == LOG_VERBOSE) {
-    print("[Sota terrain] Climate summary: ", tile_count, " tiles, ", water_count, " water, ", snow_count,
-          " snow, ", unclassified_count, " unclassified");
+    print("[Sota terrain] Climate summary: ", tile_count, " tiles, ", water_count, " water, ",
+          unclassified_count, " unclassified");
     constexpr std::array<const char*, 10> land_cover_names{
         "none",          "cold desert", "tundra",         "boreal forest", "desert",
         "grassland",     "temperate forest", "hot desert", "savanna",       "tropical forest",
@@ -562,6 +796,163 @@ void RidgeHexGrid::refresh_climate_overlay() {
     }
   }
   emit_signal("climate_overlay_changed");
+}
+
+bool RidgeHexGrid::restore_climate_relief() {
+  if (_climate_relief_base.empty()) {
+    return false;
+  }
+  for (const auto& row : _tiles_layout) {
+    for (const auto* tile : row) {
+      auto* mesh = tile->mesh()->inner_mesh();
+      const auto base = _climate_relief_base.find(mesh->get_id());
+      if (base != _climate_relief_base.end()) {
+        mesh->set_vertices(base->second);
+      }
+    }
+  }
+  _climate_relief_base.clear();
+  return true;
+}
+
+void RidgeHexGrid::apply_climate_relief(const std::vector<std::pair<SotaMesh*, LandCover>>& candidates) {
+  if (candidates.empty() || _diameter <= 0.0f) {
+    return;
+  }
+  std::unordered_set<int> protected_tiles;
+  for (const auto& edge : _water_features.shorelines) {
+    protected_tiles.insert(edge.land_tile);
+  }
+  for (const auto& [id, flow] : _river_routing) {
+    if (flow.river && flow.downstream) {
+      protected_tiles.insert(id);
+      protected_tiles.insert(*flow.downstream);
+    }
+  }
+
+  Ref<FastNoiseLite> stone_noise;
+  stone_noise.instantiate();
+  stone_noise->set_frequency(2.2f);
+  const float angle = _dune_direction_degrees * PI / 180.0;
+  const Vector2 wind(std::cos(angle), std::sin(angle));
+  const auto across = Vector2(-wind.y, wind.x);
+  const float apothem = small_radius(_diameter);
+  const auto is_dune_cover = [](LandCover cover) {
+    return cover == LandCover::DESERT || cover == LandCover::HOT_DESERT;
+  };
+  using BoundaryEdge = std::pair<Vector2, Vector2>;
+  std::map<int, std::vector<BoundaryEdge>> dune_boundaries;
+  if (_continuous_dunes && _dune_height > 0.0f) {
+    // Matching edges on two eligible dune tiles are interior to the sand field.
+    std::map<DiscreteVertex, std::pair<int, BoundaryEdge>> exposed_edges;
+    for (const auto& [mesh, cover] : candidates) {
+      const auto id = mesh->get_id();
+      if (!is_dune_cover(cover) || protected_tiles.contains(id)) {
+        continue;
+      }
+      const auto corners = mesh->base().points();
+      for (std::size_t i = 0; i < corners.size(); ++i) {
+        const auto first = corners[i];
+        const auto second = corners[(i + 1) % corners.size()];
+        const auto midpoint = (first + second) * 0.5f;
+        const DiscreteVertex key(std::lround(midpoint.x / (apothem * 0.5f)), 0,
+                                 std::lround(midpoint.z / (_diameter * 0.125f)));
+        const BoundaryEdge edge{Vector2(first.x, first.z), Vector2(second.x, second.z)};
+        const auto [it, inserted] = exposed_edges.try_emplace(key, id, edge);
+        if (!inserted) {
+          exposed_edges.erase(it);
+        }
+      }
+    }
+    for (const auto& [key, boundary] : exposed_edges) {
+      dune_boundaries[boundary.first].push_back(boundary.second);
+    }
+  }
+
+  for (const auto& [mesh, cover] : candidates) {
+    const bool dunes = is_dune_cover(cover);
+    float height = 0.0f;
+    if (dunes) {
+      height = _dune_height;
+    } else if (cover == LandCover::TUNDRA) {
+      height = _tundra_height;
+    } else if (cover == LandCover::COLD_DESERT) {
+      height = _tundra_height * cold_desert_relief_scale(mesh->get_id());
+    }
+    if (height <= 0.0f || protected_tiles.contains(mesh->get_id())) {
+      continue;
+    }
+
+    const auto base = mesh->get_vertices();
+    auto vertices = base;
+    const auto center = mesh->base().center();
+    const bool continuous = dunes && _continuous_dunes;
+    const auto fade_width = _diameter * (continuous ? 0.28f : 0.22f);
+    std::vector<BoundaryEdge> nearby_boundaries;
+    if (continuous) {
+      const auto append_boundaries = [&dune_boundaries, &nearby_boundaries](int id) {
+        if (const auto it = dune_boundaries.find(id); it != dune_boundaries.end()) {
+          nearby_boundaries.insert(nearby_boundaries.end(), it->second.begin(), it->second.end());
+        }
+      };
+      append_boundaries(mesh->get_id());
+      for (const auto neighbor : _hydrology_terrain.at(mesh->get_id()).neighbours) {
+        append_boundaries(neighbor);
+      }
+    }
+    for (int i = 0; i < vertices.size(); ++i) {
+      auto vertex = Vector3(base[i]);
+      const auto offset = vertex - center;
+      const auto x = std::abs(offset.x);
+      const auto z = std::abs(offset.z);
+      auto edge_distance = apothem - std::max(x, x * 0.5f + z * (2.0f * apothem / _diameter));
+      if (continuous) {
+        edge_distance = fade_width;
+        const Vector2 point(vertex.x, vertex.z);
+        for (const auto& [start, end] : nearby_boundaries) {
+          const auto edge = end - start;
+          const auto t = std::clamp((point - start).dot(edge) / edge.length_squared(), real_t(0), real_t(1));
+          edge_distance = std::min(edge_distance, point.distance_to(start + edge * t));
+        }
+      }
+      if (edge_distance <= _diameter * 0.00005f || vertex.y < 0.0f) {
+        continue;
+      }
+      const auto fade = std::clamp(edge_distance / fade_width, real_t(0.0), real_t(1.0));
+      const Vector2 position(vertex.x / _diameter, vertex.z / _diameter);
+      real_t shape;
+      if (dunes) {
+        const auto along = position.dot(wind);
+        const auto lateral = position.dot(across);
+        const auto wave = continuous
+                              ? along * 1.85 + std::sin(lateral * 3.2 + along * 0.7) * 0.25
+                                    + std::sin(lateral * 6.1 - along * 1.6) * 0.08
+                              : along * 1.05 + std::sin(lateral * 3.2) * 0.11;
+        const auto phase = wave - std::floor(wave);
+        // The crest has a long windward rise and a shorter lee slope.
+        const auto slope = std::min(phase / 0.72, (1.0 - phase) / 0.28);
+        shape = slope * slope * (3.0 - 2.0 * slope);
+        if (continuous) {
+          // Keep the trough smooth and leave a slight slope discontinuity at the crest.
+          shape = slope * slope * (2.35 - 1.35 * slope) *
+                  (0.74 + 0.26 * std::sin(lateral * 2.3 + along * 1.9));
+        }
+      } else {
+        const auto stone = std::clamp(real_t(0.45f + stone_noise->get_noise_2d(position.x, position.y)),
+                                      real_t(0.0), real_t(1.0));
+        shape = stone * stone;
+      }
+      vertex.y += height * _diameter * shape * fade * fade * (3.0f - 2.0f * fade);
+      vertices.set(i, vertex);
+    }
+    if (vertices != base) {
+      _climate_relief_base.emplace(mesh->get_id(), base);
+      mesh->set_vertices(vertices);
+    }
+  }
+  if (_terrain_log_level == LOG_VERBOSE) {
+    print("[Sota terrain] Climate relief tiles: ", static_cast<std::uint64_t>(_climate_relief_base.size()));
+  }
 }
 
 void RidgeHexGrid::set_biome_settings(const Ref<BiomeSettings>& settings) {
@@ -1057,6 +1448,10 @@ void HexagonalRidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_size"), &HexagonalRidgeHexGrid::get_size);
   ClassDB::bind_method(D_METHOD("set_size", "p_size"), &HexagonalRidgeHexGrid::set_size);
   ADD_PROPERTY(PropertyInfo(Variant::INT, "_size"), "set_size", "get_size");
+  ClassDB::bind_method(D_METHOD("set_excluded_tile_ids", "ids"), &HexagonalRidgeHexGrid::set_excluded_tile_ids);
+  ClassDB::bind_method(D_METHOD("get_excluded_tile_ids"), &HexagonalRidgeHexGrid::get_excluded_tile_ids);
+  ADD_PROPERTY(PropertyInfo(Variant::PACKED_INT32_ARRAY, "excluded_tile_ids"),
+               "set_excluded_tile_ids", "get_excluded_tile_ids");
 
   ClassDB::bind_method(D_METHOD("set_biomes"), &HexagonalRidgeHexGrid::set_biomes);
 }
@@ -1068,8 +1463,28 @@ void HexagonalRidgeHexGrid::set_size(const int p_size) {
 
 int HexagonalRidgeHexGrid::get_size() const { return _size; }
 
+void HexagonalRidgeHexGrid::set_excluded_tile_ids(const IntArray& ids) {
+  if (_excluded_tile_ids == ids) {
+    return;
+  }
+  _excluded_tile_ids = ids;
+  init();
+}
+
+IntArray HexagonalRidgeHexGrid::get_excluded_tile_ids() const { return _excluded_tile_ids; }
+
 void HexagonalRidgeHexGrid::init_col_row_layout() {
   _col_row_layout = HexagonalUtility::get_offset_coords_layout(_size);
+  if (_excluded_tile_ids.is_empty()) {
+    return;
+  }
+  const std::unordered_set<int> excluded(_excluded_tile_ids.begin(), _excluded_tile_ids.end());
+  for (auto& row : _col_row_layout) {
+    std::erase_if(row, [this, &excluded](const Vector3i& coordinates) {
+      return excluded.contains(calculate_id(coordinates.x, coordinates.z));
+    });
+  }
+  std::erase_if(_col_row_layout, [](const auto& row) { return row.empty(); });
 }
 
 int HexagonalRidgeHexGrid::calculate_id(int row, int col) const {

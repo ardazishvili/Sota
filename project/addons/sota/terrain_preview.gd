@@ -1,6 +1,7 @@
 @tool
 extends VBoxContainer
 
+const ClimateControls = preload("res://addons/sota/climate_controls.gd")
 const CLIMATE = preload("res://addons/sota/climate_palette.gd")
 
 # Matches the native Biome enum order.
@@ -18,7 +19,7 @@ const RIVER_COLOR := Color("#88deff")
 
 var _climate: bool
 var _water: bool
-var _snow_view: OptionButton
+var _climate_controls: ClimateControls
 var _counts: Container
 var _count_labels: Array[Label] = []
 var _message: Label
@@ -27,6 +28,10 @@ var _viewport: SubViewport
 var _camera: Camera3D
 var _preview: MeshInstance3D
 var _water_labels: Node3D
+var _river_width_slider: HSlider
+var _river_width_value: Label
+var _river_density_slider: HSlider
+var _river_length_slider: HSlider
 var _terrain: Node3D
 var _refresh_pending := false
 var _center := Vector3.ZERO
@@ -38,14 +43,6 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	_climate = mode == Mode.CLIMATE
 	_water = mode == Mode.WATER
 	custom_minimum_size = Vector2(0, 245)
-
-	if _climate:
-		_snow_view = OptionButton.new()
-		_snow_view.add_item("Land cover")
-		_snow_view.add_item("Snow cover")
-		_snow_view.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_snow_view.item_selected.connect(_change_climate_view)
-		add_child(_snow_view)
 
 	if _climate or _water:
 		_counts = HFlowContainer.new()
@@ -78,6 +75,23 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	if _water:
 		_water_labels = Node3D.new()
 		_viewport.add_child(_water_labels)
+		var width_row := HBoxContainer.new()
+		var width_label := Label.new()
+		width_label.text = "River width"
+		width_row.add_child(width_label)
+		_river_width_slider = HSlider.new()
+		_river_width_slider.min_value = 0.5
+		_river_width_slider.max_value = 4.0
+		_river_width_slider.step = 0.1
+		_river_width_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_river_width_slider.value_changed.connect(_set_river_width)
+		width_row.add_child(_river_width_slider)
+		_river_width_value = Label.new()
+		_river_width_value.custom_minimum_size.x = 40
+		width_row.add_child(_river_width_value)
+		add_child(width_row)
+		_river_density_slider = _add_water_slider("River density", 0.25, 4.0, 0.05, _set_river_density)
+		_river_length_slider = _add_water_slider("River length (tiles)", 2, 32, 1, _set_river_length)
 
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -100,12 +114,52 @@ func set_terrain(terrain: Node3D) -> void:
 		_terrain = null
 	if is_instance_valid(_terrain):
 		_terrain.connect(signal_name, _queue_refresh)
+		if _water and _terrain.has_method("get_river_width_scale"):
+			_river_width_slider.set_value_no_signal(_terrain.call("get_river_width_scale"))
+			_update_river_width_label(_river_width_slider.value)
+		if _water and _terrain.has_method("get_river_density"):
+			_river_density_slider.set_value_no_signal(_terrain.call("get_river_density"))
+		if _water and _terrain.has_method("get_river_length"):
+			_river_length_slider.set_value_no_signal(8.0 * float(_terrain.call("get_river_length")))
 	_orbit = Vector2(0.65, 0.45)
 	_queue_refresh()
 
 
-func _change_climate_view(_index: int) -> void:
-	_queue_refresh()
+func _set_river_width(value: float) -> void:
+	_update_river_width_label(value)
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_width_scale"):
+		_terrain.call("set_river_width_scale", value)
+
+
+func _update_river_width_label(value: float) -> void:
+	_river_width_value.text = "%.1fx" % value
+
+
+func _add_water_slider(title: String, minimum: float, maximum: float, step: float,
+		callback: Callable) -> HSlider:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = title
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = minimum
+	slider.max_value = maximum
+	slider.step = step
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.value_changed.connect(callback)
+	row.add_child(slider)
+	add_child(row)
+	return slider
+
+
+func _set_river_density(value: float) -> void:
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_density"):
+		_terrain.call("set_river_density", value)
+
+
+func _set_river_length(value: float) -> void:
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_length"):
+		_terrain.call("set_river_length", value / 8.0)
 
 
 func _queue_refresh() -> void:
@@ -127,13 +181,20 @@ func _refresh() -> void:
 	var terrain_selected := is_instance_valid(_terrain)
 	var tiles: Array = _terrain.call("get_biome_preview_tiles") if terrain_selected else []
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
-	var show_snow := _climate and _snow_view.selected == 1
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
 	_counts.visible = ready
 	_view.visible = ready
 	_message.visible = not ready
 	if _climate:
-		_snow_view.visible = ready
+		# Editor script reloads preserve the existing panel without running _init again.
+		if not is_instance_valid(_climate_controls) or not _climate_controls.is_initialized():
+			if is_instance_valid(_climate_controls):
+				remove_child(_climate_controls)
+				_climate_controls.queue_free()
+			_climate_controls = ClimateControls.new(EditorInterface.get_editor_undo_redo())
+			add_child(_climate_controls)
+			move_child(_climate_controls, 0)
+		_climate_controls.sync(_terrain)
 	if not ready:
 		if not terrain_selected:
 			_message.text = "Select one ridge hex grid or polyhedron."
@@ -146,8 +207,8 @@ func _refresh() -> void:
 	var names: Array = BIOME_NAMES
 	var palette: Array = BIOME_COLORS
 	if _climate:
-		names = CLIMATE.SNOW_NAMES if show_snow else CLIMATE.NAMES
-		palette = CLIMATE.SNOW_COLORS if show_snow else CLIMATE.COLORS
+		names = CLIMATE.NAMES
+		palette = CLIMATE.COLORS
 
 	var water_features: Dictionary
 	var water_categories := PackedInt32Array()
@@ -178,8 +239,6 @@ func _refresh() -> void:
 		if _climate:
 			var climate: Dictionary = overlay[tile_index]
 			category = climate.land_cover
-			if show_snow and category != 0:
-				category = 2 if climate.snow_covered else 1
 		elif _water:
 			category = water_categories[tile_index]
 		counts[category] += 1

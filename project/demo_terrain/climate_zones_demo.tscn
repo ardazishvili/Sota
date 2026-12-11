@@ -1,68 +1,194 @@
-[gd_scene format=3]
+[gd_scene format=3 uid="uid://dyks6wf216hgn"]
 
-[ext_resource type="Script" path="res://demo_terrain/climate_zones_demo.gd" id="1_demo"]
-[ext_resource type="Shader" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_climate"]
-[ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
-[ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_mountain_noise.tres" id="4_ridge_noise"]
-[ext_resource type="Texture2D" path="res://demo_terrain/textures/yellow_grass.png" id="5_plain"]
-[ext_resource type="Texture2D" path="res://demo_terrain/textures/water.png" id="6_water"]
-[ext_resource type="Texture2D" path="res://demo_terrain/textures/snow.png" id="7_snow"]
-
-[sub_resource type="FastNoiseLite" id="FastNoiseLite_elevation"]
-seed = 384
-noise_type = 3
-frequency = 0.12
-
-[sub_resource type="BiomeSettings" id="BiomeSettings_terrain"]
-thresholds = Vector3(0.15, 0.65, 0.86)
-
-[sub_resource type="ClimateSettings" id="ClimateSettings_zones"]
-seed = 138
-moisture_frequency = 0.13
-temperature_frequency = 0.10
-moisture_cutoffs = Vector2(0.42, 0.55)
-temperature_cutoffs = Vector2(0.42, 0.56)
-snow_temperature = 0.40
-elevation_cooling = 0.48
+[ext_resource type="Script" uid="uid://dacnnlj4qcy71" path="res://demo_terrain/climate_zones_demo.gd" id="1_demo"]
+[ext_resource type="Shader" uid="uid://bry6q80lhmp3r" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_climate"]
+[ext_resource type="FastNoiseLite" uid="uid://d4lduvo2g6nuv" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
+[ext_resource type="FastNoiseLite" uid="uid://c4332g4a8o75g" path="res://demo_terrain/resources/hex_terrain_mountain_noise.tres" id="4_ridge_noise"]
+[ext_resource type="Texture2D" uid="uid://cdx7ceoux78g0" path="res://demo_terrain/textures/yellow_grass.png" id="5_plain"]
+[ext_resource type="Texture2D" uid="uid://do00yjl6ipe16" path="res://demo_terrain/textures/water.png" id="6_water"]
+[ext_resource type="Script" uid="uid://bnpjdhpwkmewv" path="res://demo_terrain/climate_surface_profile.gd" id="8_profile"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/dune_sand.tres" id="9_sand"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres" id="10_tundra"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres" id="11_temperate"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres" id="12_tropical"]
+[ext_resource type="Texture2D" uid="uid://deqimsy614ni6" path="res://demo_terrain/resources/climate_surfaces/tundra_snow_patches.tres" id="13_snow_patches"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/cold_desert.tres" id="14_cold_desert"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_desert.tres" id="15_rocky_desert"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
 background_color = Color(0.085, 0.105, 0.13, 1)
-ambient_light_source = 3
-ambient_light_color = Color(0.81, 0.87, 0.98, 1)
-ambient_light_energy = 0.45
+ambient_light_source = 2
+ambient_light_color = Color(0.88, 0.92, 0.99, 1)
+ambient_light_energy = 0.3
 
-[node name="ClimateZonesDemo" type="Node3D"]
-script = ExtResource("1_demo")
+[sub_resource type="ClimateSettings" id="ClimateSettings_cold"]
+seed = 882908115
+moisture_frequency = 0.19
+moisture_cutoffs = Vector2(0.28, 0.53)
+temperature_cutoffs = Vector2(0.85, 0.95)
+shore_moisture_boost = 0.24
 
-[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+[sub_resource type="BiomeSettings" id="BiomeSettings_terrain"]
+thresholds = Vector3(0.38, 0.54, 0.64)
+elevation_range = Vector2(-1, 1)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_elevation"]
+noise_type = 3
+seed = 18
+frequency = 0.12
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_temperate"]
+seed = 1812947604
+moisture_cutoffs = Vector2(0.28, 0.53)
+temperature_cutoffs = Vector2(0.1, 0.9)
+shore_moisture_boost = 0.24
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_temperate_elevation"]
+noise_type = 3
+seed = 729
+frequency = 0.12
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_hot"]
+seed = 729
+moisture_frequency = 0.19
+moisture_cutoffs = Vector2(0.28, 0.53)
+temperature_cutoffs = Vector2(0.1, 0.3)
+shore_moisture_boost = 0.24
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_hot_elevation"]
+noise_type = 3
+seed = 244
+frequency = 0.12
+
+[node name="ClimateZonesDemo" type="Node3D" unique_id=1438943530]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=351276432]
 environment = SubResource("Environment_demo")
 
-[node name="Sun" type="DirectionalLight3D" parent="."]
-rotation_degrees = Vector3(-55, -35, 0)
-light_color = Color(1, 0.94, 0.84, 1)
-light_energy = 0.72
+[node name="Sun" type="DirectionalLight3D" parent="." unique_id=1496868886]
+transform = Transform3D(-0.601627, 0.5936072, -0.53448623, 0, 0.66913056, 0.74314487, 0.7987773, 0.44709608, -0.40256703, 0, 0, 0)
+light_color = Color(1, 0.98, 0.94, 1)
+light_energy = 0.77
 shadow_enabled = true
 
-[node name="Camera3D" type="Camera3D" parent="."]
-position = Vector3(8.66, 24, 20)
-rotation_degrees = Vector3(-63, 0, 0)
+[node name="Camera3D" type="Camera3D" parent="." unique_id=321924532]
+transform = Transform3D(1, 0, 0, 0, 0.45399052, 0.8910065, 0, -0.8910065, 0.45399052, 12.2, 22, 20.25)
+keep_aspect = 0
 projection = 1
-size = 17.5
 current = true
+size = 38.0
 
-[node name="Terrain" type="HexagonalRidgeHexGrid" parent="."]
-biome_settings = SubResource("BiomeSettings_terrain")
-climate_settings = SubResource("ClimateSettings_zones")
+[node name="ColdZones" type="Node3D" parent="." unique_id=2051067409]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, 0)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_profile")]({
+1: ExtResource("14_cold_desert"),
+2: ExtResource("10_tundra"),
+3: ExtResource("11_temperate")
+})
+mountain_snowcaps = true
+snow_patch_texture = ExtResource("13_snow_patches")
+boreal_tundra_patches = true
+dune_height = 0.0
+tundra_height = 0.06
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="ColdZones" unique_id=2116660293]
+_size = 6
 render_rivers = true
+river_density = 0.25
+latitude_moisture = true
+moisture_gradient_irregularity = 0.8
+climate_settings = SubResource("ClimateSettings_cold")
+biome_settings = SubResource("BiomeSettings_terrain")
 _smooth_normals = true
-biomes_plain_hill_gain = 0.15
 noise_biomes = SubResource("FastNoiseLite_elevation")
 noise_plain_hill = ExtResource("3_plain_noise")
 noise_mountain_water = ExtResource("4_ridge_noise")
 texture_plain = ExtResource("5_plain")
 texture_water = ExtResource("6_water")
-texture_mountain = ExtResource("7_snow")
-_divisions = 3
+_divisions = 10
 _shader = ExtResource("2_climate")
-_size = 10
+
+[node name="Heading" type="Label3D" parent="ColdZones" unique_id=1749726486]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.2, 0.35, -1.15)
+pixel_size = 0.012
+billboard = 1
+text = "Cold"
+font_size = 56
+outline_size = 5
+
+[node name="TemperateZones" type="Node3D" parent="." unique_id=825422251]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10.8)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_profile")]({
+4: ExtResource("15_rocky_desert"),
+6: ExtResource("11_temperate")
+})
+mountain_snowcaps = true
+temperate_transition_patches = true
+dune_height = 0.025
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="TemperateZones" unique_id=1589124782]
+_size = 6
+render_rivers = true
+river_width_scale = 0.8
+latitude_moisture = true
+moisture_gradient_irregularity = 0.8
+climate_settings = SubResource("ClimateSettings_temperate")
+biome_settings = SubResource("BiomeSettings_terrain")
+_smooth_normals = true
+noise_biomes = SubResource("FastNoiseLite_temperate_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+noise_mountain_water = ExtResource("4_ridge_noise")
+texture_plain = ExtResource("5_plain")
+texture_water = ExtResource("6_water")
+_divisions = 10
+_shader = ExtResource("2_climate")
+
+[node name="Heading" type="Label3D" parent="TemperateZones" unique_id=377297357]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.2, 0.35, -1.15)
+pixel_size = 0.012
+billboard = 1
+text = "Temperate"
+font_size = 56
+outline_size = 5
+
+[node name="HotZones" type="Node3D" parent="." unique_id=2133530301]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 10.8)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_profile")]({
+7: ExtResource("9_sand"),
+9: ExtResource("12_tropical")
+})
+mountain_snowcaps = true
+hot_transition_patches = true
+dune_height = 0.15
+continuous_dunes = true
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="HotZones" unique_id=477366644]
+_size = 6
+render_rivers = true
+river_width_scale = 0.8
+river_density = 0.45
+river_length = 1.125
+latitude_moisture = true
+moisture_gradient_irregularity = 0.8
+climate_settings = SubResource("ClimateSettings_hot")
+biome_settings = SubResource("BiomeSettings_terrain")
+_smooth_normals = true
+noise_biomes = SubResource("FastNoiseLite_hot_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+noise_mountain_water = ExtResource("4_ridge_noise")
+texture_plain = ExtResource("5_plain")
+texture_water = ExtResource("6_water")
+_divisions = 10
+_shader = ExtResource("2_climate")
+
+[node name="Heading" type="Label3D" parent="HotZones" unique_id=318608981]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.2, 0.35, -1.15)
+pixel_size = 0.012
+billboard = 1
+text = "Hot"
+font_size = 56
+outline_size = 5

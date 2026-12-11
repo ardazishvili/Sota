@@ -54,7 +54,7 @@ void FlatMeshProcessor::calculate_initial_heights(Vector3Array& vertices, Ref<Fa
 }
 void FlatMeshProcessor::calculate_hill_heights(Vector3Array& vertices, float r, float R, Vector3 center) {
   for (auto& v : vertices) {
-    v = mesh_height::apply_flat_hill(v, r);
+    v = mesh_height::apply_flat_hill(Vector3(v) - center, r) + center;
   }
 }
 

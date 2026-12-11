@@ -30,35 +30,31 @@ TEST_CASE("Temperature and moisture jointly determine land cover") {
   }
 }
 
-TEST_CASE("Climate boundaries enter the higher band and snow is independent") {
+TEST_CASE("Climate boundaries enter the higher band") {
   auto climate = classify_climate(Biome::HILL, {0.30f, 0.25f});
   REQUIRE(climate);
   CHECK(climate->land_cover == LandCover::GRASSLAND);
-  CHECK(climate->snow_covered);
 
   climate = classify_climate(Biome::MOUNTAIN, {0.60f, 0.75f});
   REQUIRE(climate);
   CHECK(climate->land_cover == LandCover::TROPICAL_FOREST);
-  CHECK_FALSE(climate->snow_covered);
 
   climate = classify_climate(Biome::PLAIN, {0.70f, 0.10f});
   REQUIRE(climate);
   CHECK(climate->land_cover == LandCover::BOREAL_FOREST);
-  CHECK(climate->snow_covered);
 }
 
 TEST_CASE("Water bypasses land classification and invalid land data is rejected") {
   auto climate = classify_climate(Biome::WATER, {0.70f, 0.10f});
   REQUIRE(climate);
   CHECK(climate->land_cover == LandCover::NONE);
-  CHECK_FALSE(climate->snow_covered);
 
   CHECK_FALSE(classify_climate(Biome::PLAIN, {-0.01f, 0.50f}));
   CHECK_FALSE(classify_climate(Biome::HILL, {0.50f, std::numeric_limits<float>::quiet_NaN()}));
   CHECK_FALSE(classify_climate(Biome::MOUNTAIN, {0.50f, 0.50f}, {.wet_moisture = 0.10f}));
 }
 
-TEST_CASE("Elevation cooling changes temperature and snow while preserving moisture") {
+TEST_CASE("Elevation cooling changes temperature while preserving moisture") {
   const ClimateSample desert{0.20f, 0.60f};
   const auto lowland = cool_at_elevation(desert, 0.0f, 0.5f);
   const auto summit = cool_at_elevation(desert, 1.0f, 0.5f);
@@ -73,7 +69,5 @@ TEST_CASE("Elevation cooling changes temperature and snow while preserving moist
   REQUIRE(lowland_climate);
   REQUIRE(summit_climate);
   CHECK(lowland_climate->land_cover == LandCover::DESERT);
-  CHECK_FALSE(lowland_climate->snow_covered);
   CHECK(summit_climate->land_cover == LandCover::COLD_DESERT);
-  CHECK(summit_climate->snow_covered);
 }

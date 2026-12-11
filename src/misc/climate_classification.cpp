@@ -35,8 +35,7 @@ ClimateSample cool_at_elevation(ClimateSample sample, float elevation, float coo
 
 bool ClimateThresholds::is_valid() const {
   return is_normalized(dry_moisture) && is_normalized(wet_moisture) && dry_moisture < wet_moisture &&
-         is_normalized(cold_temperature) && is_normalized(hot_temperature) && cold_temperature < hot_temperature &&
-         is_normalized(snow_temperature);
+         is_normalized(cold_temperature) && is_normalized(hot_temperature) && cold_temperature < hot_temperature;
 }
 
 std::optional<TileClimate> classify_climate(Biome biome, ClimateSample sample, const ClimateThresholds& thresholds) {
@@ -49,8 +48,7 @@ std::optional<TileClimate> classify_climate(Biome biome, ClimateSample sample, c
 
   const auto temperature_band = climate_band(sample.temperature, thresholds.cold_temperature, thresholds.hot_temperature);
   const auto moisture_band = climate_band(sample.moisture, thresholds.dry_moisture, thresholds.wet_moisture);
-  return TileClimate{land_cover_table[temperature_band][moisture_band],
-                     sample.temperature <= thresholds.snow_temperature};
+  return TileClimate{land_cover_table[temperature_band][moisture_band]};
 }
 
 }  // namespace sota

@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <vector>
 
 #include "misc/hydrology_terrain.h"
 
@@ -20,8 +21,12 @@ using RiverRouting = std::map<int, RiverFlow>;
 void accumulate_river_runoff(RiverRouting& routing, std::size_t river_threshold = 8);
 
 RiverRouting route_rivers(const HydrologyTerrain& terrain, std::size_t river_threshold = 8);
+void select_river_channels(RiverRouting& routing, std::size_t runoff_threshold, std::size_t target_length);
 
 // Influence is 1 on a river tile and falls to 0 three land steps away.
 std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing);
+
+// Spread influence from sources to adjacent land, fading to zero three edges away.
+std::map<int, float> tile_proximity(const HydrologyTerrain& terrain, const std::vector<int>& sources);
 
 }  // namespace sota
