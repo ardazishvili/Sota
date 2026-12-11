@@ -275,10 +275,21 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_latitude_temperature"), &RidgeHexGrid::get_latitude_temperature);
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "latitude_temperature"),
                "set_latitude_temperature", "get_latitude_temperature");
+  ClassDB::bind_method(D_METHOD("set_north_south_temperature_bias", "bias"),
+                       &RidgeHexGrid::set_north_south_temperature_bias);
+  ClassDB::bind_method(D_METHOD("get_north_south_temperature_bias"), &RidgeHexGrid::get_north_south_temperature_bias);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "north_south_temperature_bias"),
+               "set_north_south_temperature_bias", "get_north_south_temperature_bias");
   ClassDB::bind_method(D_METHOD("set_latitude_moisture", "enabled"), &RidgeHexGrid::set_latitude_moisture);
   ClassDB::bind_method(D_METHOD("get_latitude_moisture"), &RidgeHexGrid::get_latitude_moisture);
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "latitude_moisture"),
                "set_latitude_moisture", "get_latitude_moisture");
+  ClassDB::bind_method(D_METHOD("set_moisture_gradient_irregularity", "irregularity"),
+                       &RidgeHexGrid::set_moisture_gradient_irregularity);
+  ClassDB::bind_method(D_METHOD("get_moisture_gradient_irregularity"),
+                       &RidgeHexGrid::get_moisture_gradient_irregularity);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "moisture_gradient_irregularity"),
+               "set_moisture_gradient_irregularity", "get_moisture_gradient_irregularity");
   ClassDB::bind_method(D_METHOD("set_restrict_tundra_neighbors", "enabled"), &RidgeHexGrid::set_restrict_tundra_neighbors);
   ClassDB::bind_method(D_METHOD("get_restrict_tundra_neighbors"), &RidgeHexGrid::get_restrict_tundra_neighbors);
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "restrict_tundra_neighbors"),
@@ -472,6 +483,16 @@ void RidgeHexGrid::set_latitude_temperature(bool enabled) {
 
 bool RidgeHexGrid::get_latitude_temperature() const { return _latitude_temperature; }
 
+void RidgeHexGrid::set_north_south_temperature_bias(float bias) {
+  bias = std::clamp(std::isfinite(bias) ? bias : 0.0f, 0.0f, 1.0f);
+  if (_north_south_temperature_bias != bias) {
+    _north_south_temperature_bias = bias;
+    refresh_climate_overlay();
+  }
+}
+
+float RidgeHexGrid::get_north_south_temperature_bias() const { return _north_south_temperature_bias; }
+
 void RidgeHexGrid::set_latitude_moisture(bool enabled) {
   if (_latitude_moisture != enabled) {
     _latitude_moisture = enabled;
@@ -480,6 +501,16 @@ void RidgeHexGrid::set_latitude_moisture(bool enabled) {
 }
 
 bool RidgeHexGrid::get_latitude_moisture() const { return _latitude_moisture; }
+
+void RidgeHexGrid::set_moisture_gradient_irregularity(float irregularity) {
+  irregularity = std::clamp(std::isfinite(irregularity) ? irregularity : 0.0f, 0.0f, 1.0f);
+  if (_moisture_gradient_irregularity != irregularity) {
+    _moisture_gradient_irregularity = irregularity;
+    refresh_climate_overlay();
+  }
+}
+
+float RidgeHexGrid::get_moisture_gradient_irregularity() const { return _moisture_gradient_irregularity; }
 
 void RidgeHexGrid::set_restrict_tundra_neighbors(bool enabled) {
   if (_restrict_tundra_neighbors != enabled) {
@@ -613,18 +644,26 @@ void RidgeHexGrid::refresh_climate_overlay() {
           const auto biome = biome_tile->biome();
           auto& mesh = *tile->mesh()->inner_mesh();
           auto sample = biome == Biome::WATER ? std::nullopt : sampler.sample_grid(mesh.base().center());
-          if (sample && _latitude_temperature) {
+          if (sample) {
             // Offset rows increase toward positive Z, the south edge of the grid.
-            sample->temperature = south_row > north_row
-                                      ? float(biome_tile->get_offset_coords().row - north_row) / (south_row - north_row)
-                                      : 0.5f;
-          }
-          if (sample && _latitude_moisture) {
-            // Increase moisture from dry northern rows to wetter southern rows.
-            sample->moisture = south_row > north_row
-                                   ? 0.8f * float(biome_tile->get_offset_coords().row - north_row) /
-                                         (south_row - north_row)
-                                   : 0.4f;
+            const float southward = south_row > north_row
+                                        ? float(biome_tile->get_offset_coords().row - north_row) / (south_row - north_row)
+                                        : 0.5f;
+            const float temperature_bias = _latitude_temperature ? 1.0f : _north_south_temperature_bias;
+            sample->temperature = std::lerp(sample->temperature, southward, temperature_bias);
+            if (_latitude_moisture) {
+              float moisture = 0.8f * southward;
+              if (_moisture_gradient_irregularity > 0.0f) {
+                // Sample two curves across the grid, then interpolate north to south.
+                // This bends both boundaries while keeping moisture increasing down the grid.
+                const float x = mesh.base().center().x;
+                const auto north = sampler.sample_grid(Vector3(x, 0.0f, 0.0f)).value_or(*sample);
+                const auto south = sampler.sample_grid(Vector3(x, 0.0f, 6.0f * _diameter)).value_or(*sample);
+                const float variation = std::lerp(north.moisture, south.moisture, southward) - 0.5f;
+                moisture += 0.8f * _moisture_gradient_irregularity * variation;
+              }
+              sample->moisture = std::clamp(moisture, 0.0f, 1.0f);
+            }
           }
           const auto river = _river_proximity.find(mesh.get_id());
           const float proximity = river != _river_proximity.end() ? river->second : 0.0f;

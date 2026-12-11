@@ -5,6 +5,7 @@ const PALETTE = preload("res://addons/sota/climate_palette.gd")
 const SurfaceProfile = preload("res://demo_terrain/climate_surface_profile.gd")
 const SurfaceBlend = preload("res://demo_terrain/climate_surface_blend.gd")
 const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
+const MAX_PATCH_PLANTS := 16
 
 @export var surface_profiles: Dictionary[int, SurfaceProfile] = {}:
 	set(value):
@@ -12,10 +13,38 @@ const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
 		if is_node_ready():
 			_queue_refresh()
 
+## Show climate-driven snow cover. Local tundra patches use their own mask.
+@export var show_snow_cover := true:
+	set(value):
+		show_snow_cover = value
+		if is_node_ready():
+			_queue_refresh()
+
 ## Optional continuous mask for patchy tundra snow.
 @export var snow_patch_texture: Texture2D:
 	set(value):
 		snow_patch_texture = value
+		if is_node_ready():
+			_queue_refresh()
+
+## Grow tundra-colored patches in nearby boreal forest using the snow patch mask.
+@export var boreal_tundra_patches := false:
+	set(value):
+		boreal_tundra_patches = value
+		if is_node_ready():
+			_queue_refresh()
+
+## Add ground-cover patches along desert and temperate forest transitions.
+@export var temperate_transition_patches := false:
+	set(value):
+		temperate_transition_patches = value
+		if is_node_ready():
+			_queue_refresh()
+
+## Add sand and canopy patches at savanna transitions.
+@export var hot_transition_patches := false:
+	set(value):
+		hot_transition_patches = value
 		if is_node_ready():
 			_queue_refresh()
 
@@ -97,9 +126,11 @@ func _refresh() -> void:
 	var ground_detail := _terrain.get_plain_texture()
 	var diameter := _terrain.get_diameter()
 	var rng := RandomNumberGenerator.new()
+	var patch_plants := PackedVector4Array()
+	var use_patch_plants := temperate_transition_patches or hot_transition_patches
 	var blend: SurfaceBlend
 	if surface_blend_width > 0.0 and not overlay.is_empty():
-		blend = SurfaceBlend.new(surface_profiles, tiles, overlay, surface_blend_width, diameter)
+		blend = SurfaceBlend.new(surface_profiles, tiles, overlay, surface_blend_width, diameter, hot_transition_patches)
 	for i in meshes.size():
 		var mesh: SotaMesh = meshes[i]
 		var material := mesh.material as ShaderMaterial
@@ -107,9 +138,14 @@ func _refresh() -> void:
 		if material != null:
 			# Snow and fallback surfaces need the same detail across elevation biomes.
 			material.set_shader_parameter("plain_texture", ground_detail)
+			material.set_shader_parameter("show_snow_cover", show_snow_cover)
 			material.set_shader_parameter("use_snow_patches",
 					snow_patch_texture != null and (blend != null or cover == ClimateSettings.LAND_COVER_TUNDRA))
 			material.set_shader_parameter("snow_patch_texture", snow_patch_texture)
+			material.set_shader_parameter("use_boreal_tundra_patches",
+					boreal_tundra_patches and snow_patch_texture != null)
+			material.set_shader_parameter("use_temperate_transition_patches", temperate_transition_patches)
+			material.set_shader_parameter("use_hot_transition_patches", hot_transition_patches)
 			material.set_shader_parameter("ground_warp", Vector2(surface_distortion * diameter, 1.0 / diameter))
 			if blend != null and tiles[i][0] != SurfaceBlend.WATER_BIOME:
 				blend.apply(material, i)
@@ -122,7 +158,7 @@ func _refresh() -> void:
 				_apply_surface(material, null)
 			continue
 
-		var snowy: bool = overlay[i].snow_covered
+		var snowy: bool = show_snow_cover and overlay[i].snow_covered
 		if material != null:
 			var surface_cover := ClimateSettings.LAND_COVER_DESERT if cover == ClimateSettings.LAND_COVER_NONE else cover
 			material.set_shader_parameter("land_cover_color", PALETTE.COLORS[surface_cover])
@@ -135,7 +171,35 @@ func _refresh() -> void:
 		var plant := _choose_plant(cover, snowy, rng.randf())
 		if plant != null:
 			var clearance := tundra_peak_clearance if cover == ClimateSettings.LAND_COVER_TUNDRA else 0.0
+			var plant_count := layer.get_child_count()
 			VEGETATION.place(layer, mesh, diameter, tiles[i][1], tiles[i][0], plant, rng, clearance)
+			if use_patch_plants and layer.get_child_count() > plant_count:
+				var placed := layer.get_child(plant_count) as Node3D
+				var canopy := 0.0
+				if plant == VEGETATION.PALM:
+					canopy = 2.0
+				elif plant == VEGETATION.BROADLEAF or plant == VEGETATION.SPRUCE:
+					canopy = 1.0
+				patch_plants.append(Vector4(placed.position.x, placed.position.z, canopy, placed.rotation.y))
+
+	if use_patch_plants and blend != null:
+		_apply_patch_plants(meshes, patch_plants, diameter)
+
+
+func _apply_patch_plants(meshes: Array, plants: PackedVector4Array, diameter: float) -> void:
+	for mesh: SotaMesh in meshes:
+		var material := mesh.material as ShaderMaterial
+		if material == null:
+			continue
+		var center := mesh.get_aabb().get_center()
+		var nearby := PackedVector4Array()
+		for plant in plants:
+			if Vector2(plant.x, plant.y).distance_squared_to(Vector2(center.x, center.z)) < diameter * diameter * 2.56:
+				nearby.append(plant)
+		var count := mini(nearby.size(), MAX_PATCH_PLANTS)
+		nearby.resize(MAX_PATCH_PLANTS)
+		material.set_shader_parameter("patch_plant_count", count)
+		material.set_shader_parameter("patch_plants", nearby)
 
 
 func _apply_surface(material: ShaderMaterial, profile: SurfaceProfile) -> void:

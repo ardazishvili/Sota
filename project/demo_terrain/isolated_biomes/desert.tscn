@@ -3,16 +3,8 @@
 [ext_resource type="Script" uid="uid://dacnnlj4qcy71" path="res://demo_terrain/climate_zones_demo.gd" id="1_demo"]
 [ext_resource type="Shader" uid="uid://bry6q80lhmp3r" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_terrain"]
 [ext_resource type="FastNoiseLite" uid="uid://d4lduvo2g6nuv" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
-[ext_resource type="Texture2D" uid="uid://crl6glvhol1rc" path="res://demo_terrain/resources/climate_surfaces/aerial_beach_01.jpg" id="4_sand"]
-[ext_resource type="Script" uid="uid://bnpjdhpwkmewv" path="res://demo_terrain/climate_surface_profile.gd" id="5_profile"]
-
-[sub_resource type="Resource" id="SurfaceProfile_sand"]
-script = ExtResource("5_profile")
-ground_texture = ExtResource("4_sand")
-texture_scale = Vector2(0.32, 0.32)
-tint = Color(0.98, 0.89, 0.57, 1)
-texture_mipmap_bias = 1.5
-palette_blend = 0.95
+[ext_resource type="Texture2D" path="res://demo_terrain/resources/climate_surfaces/rock_ground_02.jpg" id="4_rock"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_desert.tres" id="5_profile"]
 
 [sub_resource type="Environment" id="Environment_desert"]
 background_mode = 1
@@ -40,10 +32,9 @@ frequency = 0.12
 [node name="Desert" type="Node3D" unique_id=984933052]
 script = ExtResource("1_demo")
 surface_profiles = Dictionary[int, ExtResource("5_profile")]({
-4: SubResource("SurfaceProfile_sand")
+4: ExtResource("5_profile")
 })
-dune_height = 0.08
-continuous_dunes = true
+dune_height = 0.025
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="." unique_id=1894313126]
 environment = SubResource("Environment_desert")
@@ -54,6 +45,13 @@ light_color = Color(1, 0.98, 0.91, 1)
 light_energy = 0.88
 shadow_enabled = true
 
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(3.43, 6.5, 3.25)
+rotation_degrees = Vector3(-61, 0, 0)
+projection = 1
+size = 8.2
+current = true
+
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="." unique_id=1448671357]
 _size = 1
 climate_settings = SubResource("ClimateSettings_desert")
@@ -62,7 +60,7 @@ _smooth_normals = true
 biomes_plain_hill_gain = 0.025
 noise_biomes = SubResource("FastNoiseLite_elevation")
 noise_plain_hill = ExtResource("3_plain_noise")
-texture_plain = ExtResource("4_sand")
+texture_plain = ExtResource("4_rock")
 _divisions = 10
 _shader = ExtResource("2_terrain")
 
@@ -70,10 +68,9 @@ _shader = ExtResource("2_terrain")
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0, -0.75)
 script = ExtResource("1_demo")
 surface_profiles = Dictionary[int, ExtResource("5_profile")]({
-4: SubResource("SurfaceProfile_sand")
+4: ExtResource("5_profile")
 })
-dune_height = 0.08
-continuous_dunes = true
+dune_height = 0.025
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="IrregularPatch" unique_id=1975066915]
 _size = 2
@@ -84,6 +81,6 @@ _smooth_normals = true
 biomes_plain_hill_gain = 0.025
 noise_biomes = SubResource("FastNoiseLite_elevation")
 noise_plain_hill = ExtResource("3_plain_noise")
-texture_plain = ExtResource("4_sand")
+texture_plain = ExtResource("4_rock")
 _divisions = 10
 _shader = ExtResource("2_terrain")

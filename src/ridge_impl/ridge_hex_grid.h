@@ -56,8 +56,12 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Array get_climate_overlay() const;
   void set_latitude_temperature(bool enabled);
   bool get_latitude_temperature() const;
+  void set_north_south_temperature_bias(float bias);
+  float get_north_south_temperature_bias() const;
   void set_latitude_moisture(bool enabled);
   bool get_latitude_moisture() const;
+  void set_moisture_gradient_irregularity(float irregularity);
+  float get_moisture_gradient_irregularity() const;
   void set_restrict_tundra_neighbors(bool enabled);
   bool get_restrict_tundra_neighbors() const;
   void set_climate_relief(float dune_height, float tundra_height, float dune_direction_degrees,
@@ -170,7 +174,9 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   float _dune_height = 0.0f;
   bool _latitude_temperature = false;
+  float _north_south_temperature_bias = 0.0f;
   bool _latitude_moisture = false;
+  float _moisture_gradient_irregularity = 0.0f;
   bool _restrict_tundra_neighbors = false;
   float _tundra_height = 0.0f;
   float _dune_direction_degrees = 0.0f;

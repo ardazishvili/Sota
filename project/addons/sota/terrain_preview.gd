@@ -1,6 +1,7 @@
 @tool
 extends VBoxContainer
 
+const ClimateControls = preload("res://addons/sota/climate_controls.gd")
 const CLIMATE = preload("res://addons/sota/climate_palette.gd")
 
 # Matches the native Biome enum order.
@@ -19,6 +20,7 @@ const RIVER_COLOR := Color("#88deff")
 var _climate: bool
 var _water: bool
 var _snow_view: OptionButton
+var _climate_controls: ClimateControls
 var _counts: Container
 var _count_labels: Array[Label] = []
 var _message: Label
@@ -134,6 +136,15 @@ func _refresh() -> void:
 	_message.visible = not ready
 	if _climate:
 		_snow_view.visible = ready
+		# Editor script reloads preserve the existing panel without running _init again.
+		if not is_instance_valid(_climate_controls) or not _climate_controls.is_initialized():
+			if is_instance_valid(_climate_controls):
+				remove_child(_climate_controls)
+				_climate_controls.queue_free()
+			_climate_controls = ClimateControls.new(EditorInterface.get_editor_undo_redo())
+			add_child(_climate_controls)
+			move_child(_climate_controls, _snow_view.get_index() + 1)
+		_climate_controls.sync(_terrain)
 	if not ready:
 		if not terrain_selected:
 			_message.text = "Select one ridge hex grid or polyhedron."

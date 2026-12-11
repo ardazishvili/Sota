@@ -35,14 +35,14 @@ surface_profiles = Dictionary[int, ExtResource("5_surface")]({
 1: ExtResource("5_surface")
 })
 dune_height = 0.0
-tundra_height = 0.13
+tundra_height = 0.06
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = SubResource("Environment_cold_desert")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-37, -42, 0)
-light_color = Color(0.94, 0.97, 1, 1)
+light_color = Color(1, 0.98, 0.94, 1)
 light_energy = 0.82
 shadow_enabled = true
 
@@ -72,7 +72,7 @@ surface_profiles = Dictionary[int, ExtResource("5_surface")]({
 1: ExtResource("5_surface")
 })
 dune_height = 0.0
-tundra_height = 0.13
+tundra_height = 0.06
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="IrregularPatch"]
 _size = 2
