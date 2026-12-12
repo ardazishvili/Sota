@@ -21,6 +21,7 @@ See Getting Started section in left sidebar
    content/getting_started/build.md
    content/getting_started/modules.md
    content/getting_started/api_usage_example.md
+   content/getting_started/climate.md
 
 .. toctree::
    :maxdepth: 1
