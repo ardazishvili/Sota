@@ -35,6 +35,12 @@ uniform sampler2D land_hot_proximity : repeat_disable, filter_linear;
 uniform vec4 land_proximity_bounds;
 uniform vec2 ground_warp = vec2(0.0, 1.0); // Displacement amplitude and inverse tile diameter.
 
+uniform bool use_natural_shoreline = false;
+uniform bool shoreline_has_profiles = false;
+uniform sampler2D shoreline_field : repeat_disable, filter_linear;
+uniform vec4 shoreline_bounds;
+uniform vec4 shoreline_colors[10];
+
 varying vec2 terrain_xz;
 varying float terrain_elevation;
 
@@ -228,6 +234,48 @@ vec3 hot_patches(vec3 ground, vec3 coverage, vec2 proximity, float detail,
 	return ground;
 }
 
+vec3 blend_shoreline(vec3 base, bool water_tile, vec2 ground_position, vec4 gradients) {
+	vec2 field_uv = (terrain_xz - shoreline_bounds.xy) / shoreline_bounds.zw;
+	ivec2 field_size = textureSize(shoreline_field, 0);
+	// Average over a fixed fraction of a tile so corner rounding is independent of raster resolution.
+	vec2 smoothing = vec2(0.17 / ground_warp.y) / shoreline_bounds.zw;
+	float distance = texture(shoreline_field, field_uv).r * 0.28;
+	for (int direction = 0; direction < 8; direction++) {
+		float angle = float(direction) * PI / 4.0;
+		vec2 offset = vec2(cos(angle), sin(angle)) * smoothing;
+		distance += texture(shoreline_field, field_uv + offset).r * 0.09;
+	}
+	// Decode signed distance in tile diameters, positive in water.
+	distance = (distance - 0.5) * 0.60;
+	vec2 tile_position = terrain_xz * ground_warp.y;
+	float variation = 0.105 * (patch_noise(tile_position * 2.8) - 0.5);
+	variation += 0.025 * (patch_noise(tile_position * 8.0) - 0.5);
+	distance += variation;
+
+	float reach = 1.0 - smoothstep(0.14, 0.24, abs(distance));
+	if (reach <= 0.0) {
+		return base;
+	}
+
+	ivec2 cell = clamp(ivec2(field_uv * vec2(field_size)), ivec2(0), field_size - ivec2(1));
+	int cover = clamp(int(round(texelFetch(shoreline_field, cell, 0).g * 255.0)), 1, 9);
+	float detail = texture(plain_texture, ground_position).g;
+	vec3 ground = shoreline_has_profiles
+			? sample_land_cover(cover, detail, ground_position, gradients)
+			: shoreline_colors[cover].rgb * mix(0.82, 1.12, detail);
+	vec3 bank = mix(ground * 0.84, vec3(0.64, 0.49, 0.31), 0.34);
+	float grit = patch_noise(tile_position * 27.0);
+	bank *= mix(0.84, 1.13, grit);
+
+	vec3 water = texture(water_texture, fract(tile_position * 0.55)).rgb;
+	vec3 shallow = mix(water, mix(bank, vec3(0.13, 0.28, 0.29), 0.45), 0.68) * 1.15;
+	vec3 near_water = mix(shallow, water, smoothstep(0.01, 0.19, distance));
+	vec3 near_land = mix(water_tile ? bank : base, bank, smoothstep(-0.15, -0.02, distance));
+	float edge = max(fwidth(distance), 0.008);
+	vec3 shoreline = mix(near_land, near_water, smoothstep(-edge, edge, distance));
+	return mix(base, shoreline, reach);
+}
+
 void fragment() {
 	vec2 ground_position = warp_ground(terrain_xz);
 	vec4 gradients = vec4(dFdx(ground_position), dFdy(ground_position));
@@ -302,6 +350,10 @@ void fragment() {
 		float snow = smoothstep(mountain_snowline.x, mountain_snowline.y,
 				terrain_elevation + texture_offset * transition_height);
 		ALBEDO = mix(ALBEDO, vec3(1.0), snow);
+	}
+
+	if (use_natural_shoreline) {
+		ALBEDO = blend_shoreline(ALBEDO, water, ground_position, gradients);
 	}
 
 }

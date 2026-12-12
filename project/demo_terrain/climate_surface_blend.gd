@@ -32,6 +32,10 @@ func _init(profiles: Dictionary, tiles: Array, overlay: Array, width: float, dia
 		_build_proximity_fields(tiles, diameter, hot_transition_patches)
 
 
+func has_textures() -> bool:
+	return _textures != null
+
+
 func apply(material: ShaderMaterial, tile: int) -> void:
 	material.set_shader_parameter("land_blend_outer_radius", _outer_radius if _textures != null else 0.0)
 	if _textures == null:

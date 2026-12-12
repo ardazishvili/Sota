@@ -4,6 +4,7 @@ extends Node3D
 const PALETTE = preload("res://addons/sota/climate_palette.gd")
 const SurfaceProfile = preload("res://demo_terrain/climate_surface_profile.gd")
 const SurfaceBlend = preload("res://demo_terrain/climate_surface_blend.gd")
+const Shoreline = preload("res://demo_terrain/climate_shoreline.gd")
 const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
 const MAX_PATCH_PLANTS := 16
 
@@ -12,6 +13,14 @@ const MAX_PATCH_PLANTS := 16
 		surface_profiles = value
 		if is_node_ready():
 			_queue_refresh()
+
+## Round the visible waterline using a shoreline field shared by the grid.
+@export var natural_shorelines := false:
+	set(value):
+		natural_shorelines = value
+		if is_node_ready():
+			_queue_refresh()
+
 
 ## Blend climate ground into white snow toward mountain summits.
 @export var mountain_snowcaps := false:
@@ -146,6 +155,13 @@ func _refresh() -> void:
 	var blend: SurfaceBlend
 	if surface_blend_width > 0.0 and not overlay.is_empty():
 		blend = SurfaceBlend.new(surface_profiles, tiles, overlay, surface_blend_width, diameter, hot_transition_patches)
+	var shoreline: Shoreline
+	var shore_colors := PackedVector4Array()
+	if natural_shorelines:
+		shoreline = Shoreline.new(tiles, _terrain.get_water_feature_preview().shorelines, overlay, diameter)
+		for color: Color in PALETTE.COLORS:
+			var linear := color.srgb_to_linear()
+			shore_colors.append(Vector4(linear.r, linear.g, linear.b, 1.0))
 	for i in meshes.size():
 		var mesh: SotaMesh = meshes[i]
 		var material := mesh.material as ShaderMaterial
@@ -164,6 +180,16 @@ func _refresh() -> void:
 			material.set_shader_parameter("use_temperate_transition_patches", temperate_transition_patches)
 			material.set_shader_parameter("use_hot_transition_patches", hot_transition_patches)
 			material.set_shader_parameter("ground_warp", Vector2(surface_distortion * diameter, 1.0 / diameter))
+			var has_shore := shoreline != null and shoreline.texture != null
+			material.set_shader_parameter("use_natural_shoreline", has_shore)
+			material.set_shader_parameter("shoreline_has_profiles", blend != null and blend.has_textures())
+			if has_shore:
+				material.set_shader_parameter("shoreline_field", shoreline.texture)
+				material.set_shader_parameter("shoreline_bounds", shoreline.bounds)
+				material.set_shader_parameter("shoreline_colors", shore_colors)
+				material.set_shader_parameter("water_texture", _terrain.get_water_texture())
+				if blend != null and tiles[i][0] == SurfaceBlend.WATER_BIOME:
+					blend.apply(material, i)
 			if blend != null and tiles[i][0] != SurfaceBlend.WATER_BIOME:
 				blend.apply(material, i)
 			else:
