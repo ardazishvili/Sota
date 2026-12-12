@@ -79,14 +79,15 @@ static func _check_river_crossings(terrain: Node3D, radial: bool) -> String:
 			var point := midpoint.lerp(_center(tiles[tile_index][1]), 0.05)
 			if not _ribbon_covers(vertices, point, radial):
 				return "gap at route %d -> %d" % [source, destination]
-			if not radial:
-				var across := (edge[1] - edge[0]).normalized()
-				var diameter: float = terrain.call("get_diameter")
-				for side in [-1.0, 1.0]:
-					if not _ribbon_covers(vertices, point + across * diameter * 0.03 * side, false):
-						return "river is too narrow at route %d -> %d" % [source, destination]
-					if _ribbon_covers(vertices, point + across * diameter * 0.11 * side, false):
-						return "river is too wide at route %d -> %d" % [source, destination]
+		if not radial:
+			# Measure the shared crossing itself, where the ribbon sets its bank width.
+			var across := (edge[1] - edge[0]).normalized()
+			var diameter: float = terrain.call("get_diameter")
+			for side in [-1.0, 1.0]:
+				if not _ribbon_covers(vertices, midpoint + across * diameter * 0.03 * side, false):
+					return "river is too narrow at route %d -> %d" % [source, destination]
+				if _ribbon_covers(vertices, midpoint + across * diameter * 0.11 * side, false):
+					return "river is too wide at route %d -> %d" % [source, destination]
 	if mouth_count == 0:
 		return "fixture generated no river mouths"
 
