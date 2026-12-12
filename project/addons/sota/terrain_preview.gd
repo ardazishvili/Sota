@@ -1,6 +1,7 @@
 @tool
 extends VBoxContainer
 
+const ClimateControls = preload("res://addons/sota/climate_controls.gd")
 const CLIMATE = preload("res://addons/sota/climate_palette.gd")
 
 # Matches the native Biome enum order.
@@ -11,6 +12,10 @@ const BIOME_COLORS := [
 
 enum Mode { BIOME, CLIMATE, WATER }
 
+const TEMPERATURE_COLORS := [Color("#3869b5"), Color("#f3df9c"), Color("#b73326")]
+const MOISTURE_COLORS := [Color("#b5783c"), Color("#dce8de"), Color("#176b79")]
+const NO_CLIMATE_COLOR := Color("#657081")
+
 const WATER_NAMES := ["Land", "Lake tiles", "Ocean tiles", "Marsh tiles"]
 const WATER_COLORS := [Color("#637461"), Color("#58bbb4"), Color("#406c9f"), Color("#50866c")]
 const SHORE_COLOR := Color("#f0ca83")
@@ -18,7 +23,11 @@ const RIVER_COLOR := Color("#88deff")
 
 var _climate: bool
 var _water: bool
-var _snow_view: OptionButton
+var _climate_controls: ClimateControls
+var _map_row: HBoxContainer
+var _scalar_views: Array[SubViewportContainer] = []
+var _scalar_cameras: Array[Camera3D] = []
+var _scalar_maps: Array[MeshInstance3D] = []
 var _counts: Container
 var _count_labels: Array[Label] = []
 var _message: Label
@@ -27,6 +36,10 @@ var _viewport: SubViewport
 var _camera: Camera3D
 var _preview: MeshInstance3D
 var _water_labels: Node3D
+var _river_width_slider: HSlider
+var _river_width_value: Label
+var _river_density_slider: HSlider
+var _river_length_slider: HSlider
 var _terrain: Node3D
 var _refresh_pending := false
 var _center := Vector3.ZERO
@@ -38,14 +51,6 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	_climate = mode == Mode.CLIMATE
 	_water = mode == Mode.WATER
 	custom_minimum_size = Vector2(0, 245)
-
-	if _climate:
-		_snow_view = OptionButton.new()
-		_snow_view.add_item("Land cover")
-		_snow_view.add_item("Snow cover")
-		_snow_view.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-		_snow_view.item_selected.connect(_change_climate_view)
-		add_child(_snow_view)
 
 	if _climate or _water:
 		_counts = HFlowContainer.new()
@@ -78,6 +83,23 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	if _water:
 		_water_labels = Node3D.new()
 		_viewport.add_child(_water_labels)
+		var width_row := HBoxContainer.new()
+		var width_label := Label.new()
+		width_label.text = "River width"
+		width_row.add_child(width_label)
+		_river_width_slider = HSlider.new()
+		_river_width_slider.min_value = 0.5
+		_river_width_slider.max_value = 4.0
+		_river_width_slider.step = 0.1
+		_river_width_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_river_width_slider.value_changed.connect(_set_river_width)
+		width_row.add_child(_river_width_slider)
+		_river_width_value = Label.new()
+		_river_width_value.custom_minimum_size.x = 40
+		width_row.add_child(_river_width_value)
+		add_child(width_row)
+		_river_density_slider = _add_water_slider("River density", 0.25, 4.0, 0.05, _set_river_density)
+		_river_length_slider = _add_water_slider("River length (tiles)", 2, 32, 1, _set_river_length)
 
 	var material := StandardMaterial3D.new()
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
@@ -91,6 +113,55 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	visibility_changed.connect(_queue_refresh)
 
 
+func _create_climate_maps() -> void:
+	# An open editor panel may still have the selector from before a script reload.
+	for child in get_children():
+		if child is OptionButton:
+			remove_child(child)
+			child.queue_free()
+	_map_row = HBoxContainer.new()
+	_map_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	add_child(_map_row)
+	remove_child(_view)
+	_add_map_column("Land cover", _view)
+	_add_scalar_map("Temperature · Cold 0 → Hot 1", _preview.material_override)
+	_add_scalar_map("Moisture · Dry 0 → Wet 1", _preview.material_override)
+
+
+func _add_map_column(title: String, view: SubViewportContainer) -> void:
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_map_row.add_child(column)
+	var label := Label.new()
+	label.text = title
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(label)
+	column.add_child(view)
+
+
+func _add_scalar_map(title: String, material: Material) -> void:
+	var view := SubViewportContainer.new()
+	view.stretch = true
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_add_map_column(title, view)
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	viewport.transparent_bg = true
+	view.add_child(viewport)
+	var camera := Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	viewport.add_child(camera)
+	camera.make_current()
+	var mesh := MeshInstance3D.new()
+	mesh.material_override = material
+	viewport.add_child(mesh)
+	_scalar_views.append(view)
+	_scalar_cameras.append(camera)
+	_scalar_maps.append(mesh)
+	view.gui_input.connect(_orbit_preview)
+	viewport.size_changed.connect(_frame_camera)
+
+
 func set_terrain(terrain: Node3D) -> void:
 	var signal_name := "climate_overlay_changed" if _climate else "biome_preview_changed"
 	if is_instance_valid(_terrain) and _terrain.is_connected(signal_name, _queue_refresh):
@@ -100,12 +171,52 @@ func set_terrain(terrain: Node3D) -> void:
 		_terrain = null
 	if is_instance_valid(_terrain):
 		_terrain.connect(signal_name, _queue_refresh)
+		if _water and _terrain.has_method("get_river_width_scale"):
+			_river_width_slider.set_value_no_signal(_terrain.call("get_river_width_scale"))
+			_update_river_width_label(_river_width_slider.value)
+		if _water and _terrain.has_method("get_river_density"):
+			_river_density_slider.set_value_no_signal(_terrain.call("get_river_density"))
+		if _water and _terrain.has_method("get_river_length"):
+			_river_length_slider.set_value_no_signal(8.0 * float(_terrain.call("get_river_length")))
 	_orbit = Vector2(0.65, 0.45)
 	_queue_refresh()
 
 
-func _change_climate_view(_index: int) -> void:
-	_queue_refresh()
+func _set_river_width(value: float) -> void:
+	_update_river_width_label(value)
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_width_scale"):
+		_terrain.call("set_river_width_scale", value)
+
+
+func _update_river_width_label(value: float) -> void:
+	_river_width_value.text = "%.1fx" % value
+
+
+func _add_water_slider(title: String, minimum: float, maximum: float, step: float,
+		callback: Callable) -> HSlider:
+	var row := HBoxContainer.new()
+	var label := Label.new()
+	label.text = title
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = minimum
+	slider.max_value = maximum
+	slider.step = step
+	slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider.value_changed.connect(callback)
+	row.add_child(slider)
+	add_child(row)
+	return slider
+
+
+func _set_river_density(value: float) -> void:
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_density"):
+		_terrain.call("set_river_density", value)
+
+
+func _set_river_length(value: float) -> void:
+	if is_instance_valid(_terrain) and _terrain.has_method("set_river_length"):
+		_terrain.call("set_river_length", value / 8.0)
 
 
 func _queue_refresh() -> void:
@@ -120,6 +231,8 @@ func _refresh() -> void:
 		return
 
 	_preview.mesh = null
+	for scalar_map in _scalar_maps:
+		scalar_map.mesh = null
 	if _water:
 		for label in _water_labels.get_children():
 			_water_labels.remove_child(label)
@@ -127,13 +240,23 @@ func _refresh() -> void:
 	var terrain_selected := is_instance_valid(_terrain)
 	var tiles: Array = _terrain.call("get_biome_preview_tiles") if terrain_selected else []
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
-	var show_snow := _climate and _snow_view.selected == 1
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
 	_counts.visible = ready
 	_view.visible = ready
 	_message.visible = not ready
 	if _climate:
-		_snow_view.visible = ready
+		# Editor script reloads preserve the existing panel without running _init again.
+		if not is_instance_valid(_climate_controls) or not _climate_controls.is_initialized():
+			if is_instance_valid(_climate_controls):
+				remove_child(_climate_controls)
+				_climate_controls.queue_free()
+			_climate_controls = ClimateControls.new(EditorInterface.get_editor_undo_redo())
+			add_child(_climate_controls)
+			move_child(_climate_controls, 0)
+		_climate_controls.sync(_terrain)
+		if not is_instance_valid(_map_row):
+			_create_climate_maps()
+		_map_row.visible = ready
 	if not ready:
 		if not terrain_selected:
 			_message.text = "Select one ridge hex grid or polyhedron."
@@ -146,8 +269,8 @@ func _refresh() -> void:
 	var names: Array = BIOME_NAMES
 	var palette: Array = BIOME_COLORS
 	if _climate:
-		names = CLIMATE.SNOW_NAMES if show_snow else CLIMATE.NAMES
-		palette = CLIMATE.SNOW_COLORS if show_snow else CLIMATE.COLORS
+		names = CLIMATE.NAMES
+		palette = CLIMATE.COLORS
 
 	var water_features: Dictionary
 	var water_categories := PackedInt32Array()
@@ -169,17 +292,23 @@ func _refresh() -> void:
 	counts.resize(names.size())
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
+	var temperatures := PackedColorArray()
+	var moistures := PackedColorArray()
 	var bounds := AABB()
 	var has_bounds := false
 	for tile_index in tiles.size():
 		var tile: Array = tiles[tile_index]
 		var category: int = tile[0]
 		var points: PackedVector3Array = tile[1]
+		var temperature_color := NO_CLIMATE_COLOR
+		var moisture_color := NO_CLIMATE_COLOR
 		if _climate:
 			var climate: Dictionary = overlay[tile_index]
 			category = climate.land_cover
-			if show_snow and category != 0:
-				category = 2 if climate.snow_covered else 1
+			if climate.has("temperature"):
+				temperature_color = _climate_color(climate.temperature, TEMPERATURE_COLORS)
+			if climate.has("moisture"):
+				moisture_color = _climate_color(climate.moisture, MOISTURE_COLORS)
 		elif _water:
 			category = water_categories[tile_index]
 		counts[category] += 1
@@ -200,6 +329,9 @@ func _refresh() -> void:
 			for point in [points[0], points[index], points[index + 1]]:
 				vertices.append(center.lerp(point, 0.94))
 				colors.append(palette[category])
+				if _climate:
+					temperatures.append(temperature_color)
+					moistures.append(moisture_color)
 
 	if _water:
 		counts[WATER_NAMES.size()] = water_features.shorelines.size() >> 1
@@ -218,6 +350,9 @@ func _refresh() -> void:
 		if _water:
 			_draw_water_features(mesh, tiles, tile_centers, water_features)
 		_preview.mesh = mesh
+		if _climate:
+			_set_scalar_mesh(_scalar_maps[0], arrays, temperatures)
+			_set_scalar_mesh(_scalar_maps[1], arrays, moistures)
 		_frame_camera()
 
 
@@ -287,6 +422,20 @@ func _lift(point: Vector3, amount: float, globe: bool) -> Vector3:
 	return point + (point.normalized() if globe else Vector3.UP) * amount
 
 
+func _set_scalar_mesh(target: MeshInstance3D, arrays: Array, colors: PackedColorArray) -> void:
+	arrays[Mesh.ARRAY_COLOR] = colors
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	target.mesh = mesh
+
+
+func _climate_color(value: float, palette: Array) -> Color:
+	var position := clampf(value, 0.0, 1.0) * 2.0
+	var lower := mini(int(position), 1)
+	var start: Color = palette[lower]
+	return start.lerp(palette[lower + 1], position - lower)
+
+
 func _update_counts(names: Array, palette: Array, counts: PackedInt32Array) -> void:
 	while _count_labels.size() < names.size():
 		var label := Label.new()
@@ -319,6 +468,15 @@ func _frame_camera() -> void:
 	else:
 		_camera.position = _center + Vector3.UP * _radius * 3.0
 		_camera.look_at(_center, Vector3.FORWARD)
+
+	for index in _scalar_cameras.size():
+		var camera := _scalar_cameras[index]
+		var size := _scalar_views[index].size
+		var map_aspect := maxf(size.x, 1.0) / maxf(size.y, 1.0)
+		camera.size = 2.15 * _radius / minf(map_aspect, 1.0)
+		camera.near = _camera.near
+		camera.far = _camera.far
+		camera.transform = _camera.transform
 
 
 func _orbit_preview(event: InputEvent) -> void:
