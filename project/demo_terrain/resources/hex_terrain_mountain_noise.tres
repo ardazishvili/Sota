@@ -2,4 +2,6 @@
 
 [resource]
 noise_type = 3
-frequency = 0.7712
+frequency = 0.7
+fractal_octaves = 6
+fractal_gain = 0.6

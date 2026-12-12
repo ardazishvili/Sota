@@ -1,0 +1,280 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo_terrain/climate_zones_demo.gd" id="1_demo"]
+[ext_resource type="Shader" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_terrain"]
+[ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
+[ext_resource type="Texture2D" path="res://demo_terrain/resources/climate_surfaces/rock_ground_02.jpg" id="4_rock"]
+[ext_resource type="NoiseTexture2D" path="res://demo_terrain/resources/climate_surfaces/tundra_snow_patches.tres" id="6_snow_patches"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/cold_desert.tres" id="7_cold_desert"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres" id="8_tundra"]
+[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres" id="9_forest_floor"]
+
+[sub_resource type="Environment" id="Environment_tundra"]
+background_mode = 1
+background_color = Color(0.085, 0.105, 0.13, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.88, 0.92, 0.99, 1)
+ambient_light_energy = 0.30
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_tundra"]
+seed = 138
+moisture_frequency = 0.01
+temperature_frequency = 0.01
+moisture_cutoffs = Vector2(0.1, 0.9)
+temperature_cutoffs = Vector2(0.85, 0.95)
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_transition"]
+seed = 729
+moisture_frequency = 0.27
+temperature_frequency = 0.01
+moisture_cutoffs = Vector2(0.5, 0.95)
+temperature_cutoffs = Vector2(0.85, 0.95)
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_north_south_split"]
+seed = 138
+moisture_frequency = 0.01
+temperature_frequency = 0.01
+moisture_cutoffs = Vector2(0.35, 0.9)
+temperature_cutoffs = Vector2(0.85, 0.95)
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_boreal_transition"]
+seed = 729
+moisture_frequency = 0.27
+temperature_frequency = 0.01
+moisture_cutoffs = Vector2(0.1, 0.5)
+temperature_cutoffs = Vector2(0.85, 0.95)
+
+[sub_resource type="ClimateSettings" id="ClimateSettings_boreal_split"]
+seed = 138
+moisture_frequency = 0.01
+temperature_frequency = 0.01
+moisture_cutoffs = Vector2(0, 0.45)
+temperature_cutoffs = Vector2(0.85, 0.95)
+
+[sub_resource type="BiomeSettings" id="BiomeSettings_plain"]
+thresholds = Vector3(0, 1, 1)
+elevation_range = Vector2(-2, 2)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_elevation"]
+seed = 384
+frequency = 0.12
+
+[node name="Tundra" type="Node3D"]
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+dune_height = 0.0
+tundra_height = 0.03
+tundra_peak_clearance = 0.22
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_tundra")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-37, -42, 0)
+light_color = Color(1, 0.98, 0.94, 1)
+light_energy = 0.82
+shadow_enabled = true
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(1.0, 8.5, 4.65)
+rotation_degrees = Vector3(-61, 0, 0)
+projection = 1
+size = 14.0
+current = true
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="."]
+_size = 1
+climate_settings = SubResource("ClimateSettings_tundra")
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="NorthSouthSplit" type="Node3D" parent="."]
+position = Vector3(-4.2, 0, 1.5)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+dune_height = 0.0
+tundra_height = 0.06
+tundra_peak_clearance = 0.22
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="NorthSouthSplit"]
+_size = 2
+climate_settings = SubResource("ClimateSettings_north_south_split")
+latitude_moisture = true
+restrict_tundra_neighbors = true
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="ColdDesertTransition" type="Node3D" parent="."]
+position = Vector3(0, 0, 4.05)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+dune_height = 0.0
+tundra_height = 0.06
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="ColdDesertTransition"]
+_size = 1
+climate_settings = SubResource("ClimateSettings_transition")
+restrict_tundra_neighbors = true
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="IrregularColdDesertTransition" type="Node3D" parent="."]
+position = Vector3(3.5, 0, 3.3)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+dune_height = 0.0
+tundra_height = 0.06
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="IrregularColdDesertTransition"]
+_size = 2
+excluded_tile_ids = PackedInt32Array(1, 3, 5, 14, 16, 21, 22)
+climate_settings = SubResource("ClimateSettings_transition")
+restrict_tundra_neighbors = true
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="IrregularPatch" type="Node3D" parent="."]
+transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 3.5, 0, -0.75)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+dune_height = 0.0
+tundra_height = 0.03
+tundra_peak_clearance = 0.22
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="IrregularPatch"]
+_size = 2
+excluded_tile_ids = PackedInt32Array(1, 3, 5, 14, 16, 21, 22)
+climate_settings = SubResource("ClimateSettings_tundra")
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="BorealForestNorthSouthSplit" type="Node3D" parent="."]
+position = Vector3(-4.2, 0, -3.2)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra"),
+3: ExtResource("9_forest_floor")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+boreal_tundra_patches = true
+dune_height = 0.0
+tundra_height = 0.06
+tundra_peak_clearance = 0.22
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="BorealForestNorthSouthSplit"]
+_size = 2
+climate_settings = SubResource("ClimateSettings_boreal_split")
+latitude_moisture = true
+restrict_tundra_neighbors = true
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="BorealForestTransition" type="Node3D" parent="."]
+position = Vector3(0, 0, -4.3)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra"),
+3: ExtResource("9_forest_floor")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+boreal_tundra_patches = true
+dune_height = 0.0
+tundra_height = 0.06
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="BorealForestTransition"]
+_size = 1
+climate_settings = SubResource("ClimateSettings_boreal_transition")
+restrict_tundra_neighbors = true
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")
+
+[node name="IrregularBorealForestTransition" type="Node3D" parent="."]
+position = Vector3(3.5, 0, -4.9)
+script = ExtResource("1_demo")
+surface_profiles = Dictionary[int, ExtResource("8_tundra")]({
+1: ExtResource("7_cold_desert"),
+2: ExtResource("8_tundra"),
+3: ExtResource("9_forest_floor")
+})
+snow_patch_texture = ExtResource("6_snow_patches")
+boreal_tundra_patches = true
+dune_height = 0.0
+tundra_height = 0.06
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="IrregularBorealForestTransition"]
+_size = 2
+excluded_tile_ids = PackedInt32Array(1, 3, 5, 14, 16, 21, 22)
+climate_settings = SubResource("ClimateSettings_boreal_transition")
+restrict_tundra_neighbors = true
+biome_settings = SubResource("BiomeSettings_plain")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.025
+noise_biomes = SubResource("FastNoiseLite_elevation")
+noise_plain_hill = ExtResource("3_plain_noise")
+texture_plain = ExtResource("4_rock")
+_divisions = 10
+_shader = ExtResource("2_terrain")

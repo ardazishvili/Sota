@@ -367,7 +367,8 @@ void join_crossing(Vector3Array& surface, RiverCrossing& crossing) {
 }  // namespace
 
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
-                                float tile_diameter, const std::unordered_set<int>& submerged_tiles) {
+                                float tile_diameter, const std::unordered_set<int>& submerged_tiles,
+                                float width_scale) {
   Vector3Array surface;
   const bool radial = tile_diameter == 0.0f;
   std::vector<RiverCrossing> crossings;
@@ -389,7 +390,7 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
     const auto across = (edge->b - edge->a).normalized();
     const float diameter = radial ? edge->a.distance_to(edge->b) * 2.0 : tile_diameter;
     const float width_ratio = std::clamp(0.08f * std::sqrt(static_cast<float>(flow.runoff) / 8.0f), 0.08f, 0.20f);
-    const float half_width = width_ratio * diameter * 0.5f;
+    const float half_width = width_ratio * width_scale * diameter * 0.5f;
     const auto middle = (edge->a + edge->b) * 0.5;
     const auto crossing_index = crossings.size();
     if (radial) {

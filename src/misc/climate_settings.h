@@ -23,8 +23,6 @@ class ClimateSettings : public Resource {
   Vector2 get_moisture_cutoffs() const;
   void set_temperature_cutoffs(Vector2 cutoffs);
   Vector2 get_temperature_cutoffs() const;
-  void set_snow_temperature(float temperature);
-  float get_snow_temperature() const;
 
   // Temperature reduction per unit above sea level (grids) or the base sphere (polyhedra).
   void set_elevation_cooling(float cooling);
@@ -33,6 +31,10 @@ class ClimateSettings : public Resource {
   // Maximum normalized moisture added on river tiles. Zero disables the effect.
   void set_river_moisture_boost(float boost);
   float get_river_moisture_boost() const;
+
+  // Shoreline moisture strength for ridge grids. Zero disables the effect.
+  void set_shore_moisture_boost(float boost);
+  float get_shore_moisture_boost() const;
 
   const ClimateSamplingSettings& sampling() const { return _sampling; }
   const ClimateThresholds& thresholds() const { return _thresholds; }
@@ -48,6 +50,7 @@ class ClimateSettings : public Resource {
   ClimateThresholds _thresholds;
   float _elevation_cooling = 0.0f;
   float _river_moisture_boost = 0.0f;
+  float _shore_moisture_boost = 0.0f;
 };
 
 }  // namespace sota

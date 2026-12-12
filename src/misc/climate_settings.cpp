@@ -30,9 +30,6 @@ void ClimateSettings::_bind_methods() {
   ADD_PROPERTY(PropertyInfo(Variant::VECTOR2, "temperature_cutoffs"), "set_temperature_cutoffs",
                "get_temperature_cutoffs");
 
-  ClassDB::bind_method(D_METHOD("set_snow_temperature", "temperature"), &ClimateSettings::set_snow_temperature);
-  ClassDB::bind_method(D_METHOD("get_snow_temperature"), &ClimateSettings::get_snow_temperature);
-  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "snow_temperature"), "set_snow_temperature", "get_snow_temperature");
 
   ClassDB::bind_method(D_METHOD("set_elevation_cooling", "cooling"), &ClimateSettings::set_elevation_cooling);
   ClassDB::bind_method(D_METHOD("get_elevation_cooling"), &ClimateSettings::get_elevation_cooling);
@@ -42,6 +39,10 @@ void ClimateSettings::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_river_moisture_boost"), &ClimateSettings::get_river_moisture_boost);
   ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_moisture_boost"), "set_river_moisture_boost",
                "get_river_moisture_boost");
+  ClassDB::bind_method(D_METHOD("set_shore_moisture_boost", "boost"), &ClimateSettings::set_shore_moisture_boost);
+  ClassDB::bind_method(D_METHOD("get_shore_moisture_boost"), &ClimateSettings::get_shore_moisture_boost);
+  ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "shore_moisture_boost"), "set_shore_moisture_boost",
+               "get_shore_moisture_boost");
 
   const std::pair<const char*, LandCover> cover_constants[] = {
       {"LAND_COVER_NONE", LandCover::NONE},
@@ -106,14 +107,6 @@ Vector2 ClimateSettings::get_temperature_cutoffs() const {
   return Vector2(_thresholds.cold_temperature, _thresholds.hot_temperature);
 }
 
-void ClimateSettings::set_snow_temperature(float temperature) {
-  auto thresholds = _thresholds;
-  thresholds.snow_temperature = temperature;
-  set_thresholds(thresholds);
-}
-
-float ClimateSettings::get_snow_temperature() const { return _thresholds.snow_temperature; }
-
 void ClimateSettings::set_elevation_cooling(float cooling) {
   if (!std::isfinite(cooling) || cooling < 0.0f) {
     printerr("Invalid elevation cooling. Supply a finite nonnegative rate.");
@@ -140,6 +133,19 @@ void ClimateSettings::set_river_moisture_boost(float boost) {
 
 float ClimateSettings::get_river_moisture_boost() const { return _river_moisture_boost; }
 
+void ClimateSettings::set_shore_moisture_boost(float boost) {
+  if (!std::isfinite(boost) || boost < 0.0f || boost > 1.0f) {
+    printerr("Invalid shoreline moisture boost. Supply a value in [0, 1].");
+    return;
+  }
+  if (_shore_moisture_boost != boost) {
+    _shore_moisture_boost = boost;
+    emit_changed();
+  }
+}
+
+float ClimateSettings::get_shore_moisture_boost() const { return _shore_moisture_boost; }
+
 void ClimateSettings::set_sampling(ClimateSamplingSettings settings) {
   if (!settings.is_valid()) {
     printerr("Invalid climate noise frequency. Supply finite positive frequencies.");
@@ -153,7 +159,7 @@ void ClimateSettings::set_sampling(ClimateSamplingSettings settings) {
 
 void ClimateSettings::set_thresholds(ClimateThresholds thresholds) {
   if (!thresholds.is_valid()) {
-    printerr("Invalid climate cutoffs. Supply increasing moisture and temperature pairs and a snow cutoff in [0, 1].");
+    printerr("Invalid climate cutoffs. Supply increasing moisture and temperature pairs in [0, 1].");
     return;
   }
   if (_thresholds != thresholds) {

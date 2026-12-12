@@ -17,7 +17,8 @@ class SotaMesh;
 // A zero diameter uses the local geometry of polyhedron tiles.
 // River ribbons end at the shared edges of submerged tiles.
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
-                                float tile_diameter = 0.0f, const std::unordered_set<int>& submerged_tiles = {});
+                                float tile_diameter = 0.0f, const std::unordered_set<int>& submerged_tiles = {},
+                                float width_scale = 1.0f);
 
 struct BasinSurfaces {
   Vector3Array lakes;

@@ -19,6 +19,7 @@ using PropertyInfo = godot::PropertyInfo;
 using MethodInfo = godot::MethodInfo;
 using ModuleInitializationLevel = godot::ModuleInitializationLevel;
 using GDExtensionBinding = godot::GDExtensionBinding;
+constexpr godot::PropertyHint PROPERTY_HINT_RANGE = godot::PROPERTY_HINT_RANGE;
 constexpr godot::PropertyHint PROPERTY_HINT_ENUM = godot::PROPERTY_HINT_ENUM;
 constexpr godot::PropertyHint PROPERTY_HINT_RESOURCE_TYPE = godot::PropertyHint::PROPERTY_HINT_RESOURCE_TYPE;
 constexpr godot::ModuleInitializationLevel MODULE_INITIALIZATION_LEVEL_SCENE =

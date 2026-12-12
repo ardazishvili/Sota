@@ -16,8 +16,11 @@ class ClimateOverlay {
   void clear() { _tiles.clear(); }
   TileClimate append(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh,
                      float river_proximity);
+  TileClimate classify(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh,
+                       float river_proximity) const;
+  void append(TileClimate climate);
 
-  // Each record contains land_cover and snow_covered, in biome preview tile order.
+  // Each record contains land_cover, in biome preview tile order.
   Array tiles() const { return _tiles.duplicate(true); }
 
  private:
