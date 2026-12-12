@@ -82,6 +82,7 @@ size = 38.0
 [node name="ColdZones" type="Node3D" parent="." unique_id=2051067409]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, 0)
 script = ExtResource("1_demo")
+natural_shorelines = true
 surface_profiles = Dictionary[int, ExtResource("8_profile")]({
 1: ExtResource("14_cold_desert"),
 2: ExtResource("10_tundra"),
@@ -121,6 +122,7 @@ outline_size = 5
 [node name="TemperateZones" type="Node3D" parent="." unique_id=825422251]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10.8)
 script = ExtResource("1_demo")
+natural_shorelines = true
 surface_profiles = Dictionary[int, ExtResource("8_profile")]({
 4: ExtResource("15_rocky_desert"),
 6: ExtResource("11_temperate")
@@ -157,6 +159,7 @@ outline_size = 5
 [node name="HotZones" type="Node3D" parent="." unique_id=2133530301]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 10.8)
 script = ExtResource("1_demo")
+natural_shorelines = true
 surface_profiles = Dictionary[int, ExtResource("8_profile")]({
 7: ExtResource("9_sand"),
 9: ExtResource("12_tropical")
