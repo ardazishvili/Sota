@@ -270,6 +270,9 @@ void RidgeHexGrid::_bind_methods() {
                "set_render_rivers", "get_render_rivers");
   ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_width_scale", PROPERTY_HINT_RANGE, "0.5,4.0,0.1"),
                "set_river_width_scale", "get_river_width_scale");
+  ClassDB::bind_method(D_METHOD("set_hex_edge_rivers", "enabled"), &RidgeHexGrid::set_hex_edge_rivers);
+  ClassDB::bind_method(D_METHOD("get_hex_edge_rivers"), &RidgeHexGrid::get_hex_edge_rivers);
+  ADD_PROPERTY(PropertyInfo(Variant::BOOL, "hex_edge_rivers"), "set_hex_edge_rivers", "get_hex_edge_rivers");
   ClassDB::bind_method(D_METHOD("set_river_density", "density"), &RidgeHexGrid::set_river_density);
   ClassDB::bind_method(D_METHOD("get_river_density"), &RidgeHexGrid::get_river_density);
   ADD_PROPERTY(PropertyInfo(Variant::FLOAT, "river_density", PROPERTY_HINT_RANGE, "0.25,4.0,0.05"),
@@ -283,6 +286,9 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("set_climate_settings", "settings"), &RidgeHexGrid::set_climate_settings);
   ClassDB::bind_method(D_METHOD("get_climate_settings"), &RidgeHexGrid::get_climate_settings);
   ClassDB::bind_method(D_METHOD("get_climate_overlay"), &RidgeHexGrid::get_climate_overlay);
+  ClassDB::bind_method(D_METHOD("set_river_moisture_paths", "paths", "widths"),
+                       &RidgeHexGrid::set_river_moisture_paths, DEFVAL(Array()));
+  ClassDB::bind_method(D_METHOD("clear_river_moisture_paths"), &RidgeHexGrid::clear_river_moisture_paths);
   ClassDB::bind_method(D_METHOD("set_latitude_moisture", "enabled"), &RidgeHexGrid::set_latitude_moisture);
   ClassDB::bind_method(D_METHOD("get_latitude_moisture"), &RidgeHexGrid::get_latitude_moisture);
   ADD_PROPERTY(PropertyInfo(Variant::BOOL, "latitude_moisture"),
@@ -530,6 +536,15 @@ void RidgeHexGrid::set_render_rivers(bool enabled) {
 
 bool RidgeHexGrid::get_render_rivers() const { return _render_rivers; }
 
+void RidgeHexGrid::set_hex_edge_rivers(bool enabled) {
+  if (_hex_edge_rivers != enabled) {
+    _hex_edge_rivers = enabled;
+    refresh_river_network();
+  }
+}
+
+bool RidgeHexGrid::get_hex_edge_rivers() const { return _hex_edge_rivers; }
+
 void RidgeHexGrid::set_river_width_scale(float scale) {
   const float clamped = std::clamp(scale, 0.5f, 4.0f);
   if (std::abs(_river_width_scale - clamped) > 0.0001f) {
@@ -583,13 +598,14 @@ void RidgeHexGrid::refresh_river_network() {
         }
       }
     }
-    const auto vertices = make_river_network(_river_routing, tiles, _diameter, submerged_tiles,
-                                             _river_width_scale);
+    const auto make_network = _hex_edge_rivers ? make_hex_edge_river_network : make_river_network;
+    const auto vertices = make_network(_river_routing, tiles, _diameter, submerged_tiles, _river_width_scale);
     const auto water_texture = _texture.find(Biome::WATER);
     update_river_mesh(*this, _river_network, vertices, make_basin_surfaces(_terminal_basins, tiles, false),
                       water_texture == _texture.end() ? Ref<Texture>{} : water_texture->second);
     if (verbose) {
-      print("[Sota terrain] River mesh triangles: ", vertices.size() / 3);
+      print("[Sota terrain] ", _hex_edge_rivers ? "Hex-edge" : "Tile-crossing",
+            " river mesh triangles: ", vertices.size() / 3);
     }
   });
 }
@@ -630,6 +646,72 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
                         static_cast<std::size_t>(std::round(8.0f * _river_length)));
   _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
   _river_proximity = river_proximity(_hydrology_terrain, _river_routing);
+}
+
+void RidgeHexGrid::set_river_moisture_paths(const Array& paths, const Array& widths) {
+  ERR_FAIL_COND_MSG(!widths.is_empty() && widths.size() != paths.size(),
+                    "River moisture widths must match the supplied paths.");
+  std::vector<RiverMoistureSegment> segments;
+  for (int i = 0; i < paths.size(); ++i) {
+    ERR_FAIL_COND_MSG(paths[i].get_type() != Variant::PACKED_VECTOR3_ARRAY,
+                      "River moisture paths must be packed arrays of grid-local Vector3 points.");
+    const Vector3Array path = paths[i];
+    FloatArray path_widths;
+    if (!widths.is_empty()) {
+      ERR_FAIL_COND_MSG(widths[i].get_type() != Variant::PACKED_FLOAT32_ARRAY,
+                        "River moisture widths must be packed float arrays.");
+      path_widths = widths[i];
+      ERR_FAIL_COND_MSG(path_widths.size() != path.size(), "Specify one width per river moisture point.");
+    }
+    for (int point = 0; point < path.size(); ++point) {
+      ERR_FAIL_COND_MSG(!path[point].is_finite(), "River moisture points must be finite.");
+      ERR_FAIL_COND_MSG(!path_widths.is_empty() && (!std::isfinite(path_widths[point]) || path_widths[point] < 0.0f),
+                        "River moisture widths must be finite and nonnegative.");
+      if (point == 0) {
+        continue;
+      }
+      const Vector2 start(path[point - 1].x, path[point - 1].z);
+      const Vector2 end(path[point].x, path[point].z);
+      if (start != end) {
+        segments.push_back({start, end, path_widths.is_empty() ? -1.0f : path_widths[point - 1],
+                            path_widths.is_empty() ? -1.0f : path_widths[point]});
+      }
+    }
+  }
+  if (!_river_moisture_segments || *_river_moisture_segments != segments) {
+    _river_moisture_segments = std::move(segments);
+    refresh_climate_overlay();
+  }
+}
+
+void RidgeHexGrid::clear_river_moisture_paths() {
+  if (_river_moisture_segments) {
+    _river_moisture_segments.reset();
+    refresh_climate_overlay();
+  }
+}
+
+float RidgeHexGrid::climate_river_proximity(int id, const Vector3& center) const {
+  if (!_river_moisture_segments) {
+    const auto river = _river_proximity.find(id);
+    return river == _river_proximity.end() ? 0.0f : river->second;
+  }
+  if (_diameter <= 0.0f) {
+    return 0.0f;
+  }
+
+  const Vector2 point(center.x, center.z);
+  float proximity = 0.0f;
+  for (const auto& [start, end, start_width, end_width] : *_river_moisture_segments) {
+    const auto edge = end - start;
+    const auto along = std::clamp((point - start).dot(edge) / edge.length_squared(), real_t(0), real_t(1));
+    const float width = std::lerp(start_width, end_width, static_cast<float>(along));
+    const float reach = width < 0.0f ? _diameter * 2.5f
+                                    : std::clamp(_diameter * 0.6f + width * 14.0f, _diameter * 0.6f, _diameter * 2.5f);
+    const float influence = std::max(0.0f, 1.0f - static_cast<float>(point.distance_to(start + edge * along)) / reach);
+    proximity = std::max(proximity, influence * influence * (3.0f - 2.0f * influence));
+  }
+  return proximity;
 }
 
 void RidgeHexGrid::refresh_climate_overlay() {
@@ -697,8 +779,9 @@ void RidgeHexGrid::refresh_climate_overlay() {
               sample->moisture = std::min(1.0f, sample->moisture + shore_boost * shore->second);
             }
           }
-          const auto river = _river_proximity.find(mesh.get_id());
-          const float proximity = river != _river_proximity.end() ? river->second : 0.0f;
+          const float proximity = sample && settings->get_river_moisture_boost() > 0.0f
+                                      ? climate_river_proximity(mesh.get_id(), mesh.base().center())
+                                      : 0.0f;
           const auto climate = _climate_overlay.classify(biome, sample, mesh, proximity);
           climate_tiles.push_back({&mesh, biome, climate});
           if (_restrict_tundra_neighbors) {
@@ -797,6 +880,22 @@ void RidgeHexGrid::apply_climate_relief(const std::vector<std::pair<SotaMesh*, L
     if (flow.river && flow.downstream) {
       protected_tiles.insert(id);
       protected_tiles.insert(*flow.downstream);
+    }
+  }
+  if (_river_moisture_segments) {
+    // Authored rivers also need a flat corridor when climate relief is enabled.
+    for (const auto& [mesh, cover] : candidates) {
+      const auto center = mesh->base().center();
+      const Vector2 point(center.x, center.z);
+      for (const auto& [start, end, start_width, end_width] : *_river_moisture_segments) {
+        const auto edge = end - start;
+        const auto along = std::clamp((point - start).dot(edge) / edge.length_squared(), real_t(0), real_t(1));
+        const float radius = (_diameter + std::max({0.0f, start_width, end_width})) * 0.5f;
+        if (point.distance_squared_to(start + edge * along) <= radius * radius) {
+          protected_tiles.insert(mesh->get_id());
+          break;
+        }
+      }
     }
   }
 

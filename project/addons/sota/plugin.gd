@@ -16,10 +16,12 @@ func _enter_tree() -> void:
 	add_control_to_bottom_panel(_climate_preview, "Climate Preview")
 	add_control_to_bottom_panel(_water_preview, "Water Preview")
 	get_editor_interface().get_selection().selection_changed.connect(_selection_changed)
+	scene_changed.connect(_scene_changed)
 	_selection_changed()
 
 
 func _exit_tree() -> void:
+	scene_changed.disconnect(_scene_changed)
 	get_editor_interface().get_selection().selection_changed.disconnect(_selection_changed)
 	for preview in [_biome_preview, _climate_preview, _water_preview]:
 		preview.set_terrain(null)
@@ -27,13 +29,50 @@ func _exit_tree() -> void:
 		preview.queue_free()
 
 
-func _selection_changed() -> void:
-	var selected := get_editor_interface().get_selection().get_selected_nodes()
+func _scene_changed(_root: Node) -> void:
+	_selection_changed.call_deferred()
+
+
+func _is_terrain(candidate: Node) -> bool:
+	return candidate is Node3D and candidate.has_method("get_biome_preview_tiles") and candidate.has_signal("biome_preview_changed")
+
+
+func _unique_terrain(root: Node) -> Node3D:
+	if _is_terrain(root):
+		return root as Node3D
 	var terrain: Node3D
-	if selected.size() == 1 and selected[0] is Node3D:
-		var candidate := selected[0] as Node3D
-		if candidate.has_method("get_biome_preview_tiles") and candidate.has_signal("biome_preview_changed"):
-			terrain = candidate
+	for candidate in root.find_children("*", "Node3D", true, true):
+		if _is_terrain(candidate):
+			if terrain:
+				return null
+			terrain = candidate as Node3D
+	return terrain
+
+
+func _terrain_for_selection(selected: Node, root: Node) -> Node3D:
+	var candidate := selected
+	while candidate:
+		if _is_terrain(candidate):
+			return candidate as Node3D
+		if candidate.has_method("get_preview_terrain"):
+			var referenced: Node = candidate.call("get_preview_terrain")
+			if is_instance_valid(referenced) and _is_terrain(referenced):
+				return referenced as Node3D
+		if candidate == root:
+			break
+		candidate = candidate.get_parent()
+	return _unique_terrain(selected)
+
+
+func _selection_changed() -> void:
+	var editor := get_editor_interface()
+	var selected := editor.get_selection().get_selected_nodes()
+	var root := editor.get_edited_scene_root()
+	var terrain: Node3D
+	if selected.size() == 1:
+		terrain = _terrain_for_selection(selected[0], root)
+	if not terrain and root and selected.size() <= 1:
+		terrain = _unique_terrain(root)
 
 	_biome_preview.set_terrain(terrain)
 	_climate_preview.set_terrain(terrain)

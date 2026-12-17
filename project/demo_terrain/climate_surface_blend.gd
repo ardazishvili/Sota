@@ -7,6 +7,10 @@ const HEX_EDGES := 6
 const TEXTURE_SIZE := 1024
 const PROXIMITY_SAMPLES_PER_TILE := 16
 
+static var _shared_sources: Array[Texture2D] = []
+static var _shared_layers: Dictionary = {}
+static var _shared_textures: Texture2DArray
+
 var _textures: Texture2DArray
 var _settings := PackedVector4Array()
 var _colors := PackedVector4Array()
@@ -53,21 +57,36 @@ func apply(material: ShaderMaterial, tile: int) -> void:
 
 
 func _build_textures(profiles: Dictionary) -> void:
-	var images: Array[Image] = []
-	var layers := {}
+	var sources: Array[Texture2D] = []
 	for cover in PALETTE.COLORS.size():
 		var profile = profiles.get(cover)
 		var texture: Texture2D = profile.ground_texture if profile != null else null
-		var layer: int = layers.get(texture, -1)
-		if texture != null and layer < 0:
+		if texture != null and not sources.has(texture):
+			sources.append(texture)
+	if sources != _shared_sources or _shared_textures == null:
+		var images: Array[Image] = []
+		var layers := {}
+		for texture in sources:
 			var pixels := texture.get_image()
 			if pixels != null and not pixels.is_empty() and (not pixels.is_compressed() or pixels.decompress() == OK):
 				pixels.convert(Image.FORMAT_RGBA8)
 				pixels.resize(TEXTURE_SIZE, TEXTURE_SIZE, Image.INTERPOLATE_LANCZOS)
 				pixels.generate_mipmaps()
-				layer = images.size()
+				layers[texture] = images.size()
 				images.append(pixels)
-				layers[texture] = layer
+		_shared_sources = sources
+		_shared_layers = layers
+		_shared_textures = null
+		if not images.is_empty():
+			var texture_array := Texture2DArray.new()
+			if texture_array.create_from_images(images) == OK:
+				_shared_textures = texture_array
+	_textures = _shared_textures
+
+	for cover in PALETTE.COLORS.size():
+		var profile = profiles.get(cover)
+		var texture: Texture2D = profile.ground_texture if profile != null else null
+		var layer: int = _shared_layers.get(texture, -1)
 
 		var fallback_cover := ClimateSettings.LAND_COVER_DESERT if cover == ClimateSettings.LAND_COVER_NONE else cover
 		var color: Color = PALETTE.COLORS[fallback_cover] if layer < 0 else profile.tint
@@ -75,11 +94,6 @@ func _build_textures(profiles: Dictionary) -> void:
 		_colors.append(Vector4(color.r, color.g, color.b, profile.palette_blend if layer >= 0 else 0.0))
 		var scale: Vector2 = profile.texture_scale if layer >= 0 else Vector2.ONE
 		_settings.append(Vector4(scale.x, scale.y, profile.texture_mipmap_bias if layer >= 0 else 0.0, layer))
-
-	if not images.is_empty():
-		var texture_array := Texture2DArray.new()
-		if texture_array.create_from_images(images) == OK:
-			_textures = texture_array
 
 
 func _build_neighbors(tiles: Array, overlay: Array, diameter: float) -> void:

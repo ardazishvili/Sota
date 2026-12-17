@@ -22,6 +22,8 @@
 #include "ridge_impl/plain_mesh.h"
 #include "ridge_impl/ridge_hex_grid.h"
 #include "ridge_impl/ridge_mesh.h"
+#include "ridge_impl/river_mesh.h"
+#include "ridge_impl/river.h"
 #include "ridge_impl/terraformer.h"
 #include "ridge_impl/water_mesh.h"
 #include "src/tal/godot_core.h"
@@ -74,6 +76,8 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
 
   GDREGISTER_CLASS(sota::BiomeSettings);
   GDREGISTER_CLASS(sota::ClimateSettings);
+  GDREGISTER_CLASS(sota::RiverMesh);
+  GDREGISTER_CLASS(sota::River);
 
   // Grids made of ridge hexes - hexes based on global graph of ridges
   GDREGISTER_ABSTRACT_CLASS(sota::RidgeHexGrid);

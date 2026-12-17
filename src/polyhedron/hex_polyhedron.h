@@ -36,6 +36,8 @@
 #include "tal/wrapped.h"  // for GDCLASS
 
 namespace sota {
+
+class RiverMesh;
 class Hexagon;
 class Pentagon;
 
@@ -179,7 +181,7 @@ class Polyhedron : public Node3D {
   void refresh_river_network();
 
   bool _render_rivers = false;
-  MeshInstance3D* _river_network = nullptr;
+  RiverMesh* _river_network = nullptr;
 };
 
 }  // namespace sota

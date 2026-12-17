@@ -1,12 +1,9 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://demo_terrain/climate_zones_demo.gd" id="1_demo"]
+[ext_resource type="Script" path="res://demo_terrain/climate_terrain_visuals.gd" id="1_demo"]
 [ext_resource type="Shader" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_terrain"]
 [ext_resource type="FastNoiseLite" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
 [ext_resource type="Texture2D" path="res://demo_terrain/textures/yellow_grass.png" id="4_plain"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/dune_sand.tres" id="7_desert"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres" id="9_forest_floor"]
-[ext_resource type="Script" path="res://demo_terrain/climate_surface_profile.gd" id="10_profile"]
 
 [sub_resource type="Environment" id="Environment_savanna"]
 background_mode = 1
@@ -93,10 +90,6 @@ _shader = ExtResource("2_terrain")
 [node name="HotDesertNorthSouthSplit" type="Node3D" parent="."]
 position = Vector3(-4.2, 0, 1.5)
 script = ExtResource("1_demo")
-hot_transition_patches = true
-surface_profiles = Dictionary[int, ExtResource("10_profile")]({
-7: ExtResource("7_desert")
-})
 dune_height = 0.15
 continuous_dunes = true
 
@@ -116,10 +109,6 @@ _shader = ExtResource("2_terrain")
 [node name="HotDesertTransition" type="Node3D" parent="."]
 position = Vector3(0, 0, 4.05)
 script = ExtResource("1_demo")
-hot_transition_patches = true
-surface_profiles = Dictionary[int, ExtResource("10_profile")]({
-7: ExtResource("7_desert")
-})
 dune_height = 0.15
 continuous_dunes = true
 
@@ -138,10 +127,6 @@ _shader = ExtResource("2_terrain")
 [node name="IrregularHotDesertTransition" type="Node3D" parent="."]
 position = Vector3(3.5, 0, 3.3)
 script = ExtResource("1_demo")
-hot_transition_patches = true
-surface_profiles = Dictionary[int, ExtResource("10_profile")]({
-7: ExtResource("7_desert")
-})
 dune_height = 0.15
 continuous_dunes = true
 
@@ -179,10 +164,6 @@ _shader = ExtResource("2_terrain")
 [node name="TropicalForestNorthSouthSplit" type="Node3D" parent="."]
 position = Vector3(-4.2, 0, -3.2)
 script = ExtResource("1_demo")
-hot_transition_patches = true
-surface_profiles = Dictionary[int, ExtResource("10_profile")]({
-9: ExtResource("9_forest_floor")
-})
 dune_height = 0.0
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="TropicalForestNorthSouthSplit"]
@@ -201,10 +182,6 @@ _shader = ExtResource("2_terrain")
 [node name="TropicalForestTransition" type="Node3D" parent="."]
 position = Vector3(0, 0, -4.3)
 script = ExtResource("1_demo")
-hot_transition_patches = true
-surface_profiles = Dictionary[int, ExtResource("10_profile")]({
-9: ExtResource("9_forest_floor")
-})
 dune_height = 0.0
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="TropicalForestTransition"]
@@ -222,10 +199,6 @@ _shader = ExtResource("2_terrain")
 [node name="IrregularTropicalForestTransition" type="Node3D" parent="."]
 position = Vector3(3.5, 0, -4.9)
 script = ExtResource("1_demo")
-hot_transition_patches = true
-surface_profiles = Dictionary[int, ExtResource("10_profile")]({
-9: ExtResource("9_forest_floor")
-})
 dune_height = 0.0
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="IrregularTropicalForestTransition"]

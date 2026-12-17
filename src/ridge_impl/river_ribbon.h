@@ -2,6 +2,7 @@
 
 #include <map>
 #include <unordered_set>
+#include <vector>
 
 #include "misc/terminal_basins.h"
 #include "tal/arrays.h"
@@ -12,6 +13,8 @@
 
 namespace sota {
 
+class RiverMesh;
+
 class SotaMesh;
 
 // A zero diameter uses the local geometry of polyhedron tiles.
@@ -19,6 +22,15 @@ class SotaMesh;
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
                                 float tile_diameter = 0.0f, const std::unordered_set<int>& submerged_tiles = {},
                                 float width_scale = 1.0f);
+
+// Project the existing drainage network onto the perimeter of planar hex tiles.
+Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
+                                        const std::map<int, const SotaMesh*>& tiles, float tile_diameter,
+                                        const std::unordered_set<int>& submerged_tiles, float width_scale);
+
+// Project an authored triangle strip onto planar terrain triangles, preserving
+// its bank outline and any gaps between braided channels.
+Vector3Array project_river_ribbon(const Vector3Array& strip, const std::vector<Vector3Array>& terrain, float lift);
 
 struct BasinSurfaces {
   Vector3Array lakes;
@@ -29,7 +41,7 @@ struct BasinSurfaces {
 BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
                                   const std::map<int, const SotaMesh*>& tiles, bool include_lakes = true);
 
-void update_river_mesh(Node3D& parent, MeshInstance3D*& instance, const Vector3Array& vertices,
+void update_river_mesh(Node3D& parent, RiverMesh*& instance, const Vector3Array& vertices,
                        const BasinSurfaces& basins = {}, const Ref<Texture>& water_texture = {}, bool radial = false);
 
 }  // namespace sota

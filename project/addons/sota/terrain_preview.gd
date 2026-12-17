@@ -16,7 +16,6 @@ const TEMPERATURE_COLORS := [Color("#3869b5"), Color("#f3df9c"), Color("#b73326"
 const MOISTURE_COLORS := [Color("#b5783c"), Color("#dce8de"), Color("#176b79")]
 const NO_CLIMATE_COLOR := Color("#657081")
 
-const WATER_NAMES := ["Land", "Lake tiles", "Ocean tiles", "Marsh tiles"]
 const WATER_COLORS := [Color("#637461"), Color("#58bbb4"), Color("#406c9f"), Color("#50866c")]
 const SHORE_COLOR := Color("#f0ca83")
 const RIVER_COLOR := Color("#88deff")
@@ -52,12 +51,13 @@ func _init(mode: Mode = Mode.BIOME) -> void:
 	_water = mode == Mode.WATER
 	custom_minimum_size = Vector2(0, 245)
 
-	if _climate or _water:
-		_counts = HFlowContainer.new()
-		_counts.add_theme_constant_override("h_separation", 20)
-	else:
-		_counts = HBoxContainer.new()
-	add_child(_counts)
+	if not _climate:
+		if _water:
+			_counts = HFlowContainer.new()
+			_counts.add_theme_constant_override("h_separation", 20)
+		else:
+			_counts = HBoxContainer.new()
+		add_child(_counts)
 
 	_message = Label.new()
 	_message.text = "Select one ridge hex grid or polyhedron."
@@ -166,11 +166,16 @@ func set_terrain(terrain: Node3D) -> void:
 	var signal_name := "climate_overlay_changed" if _climate else "biome_preview_changed"
 	if is_instance_valid(_terrain) and _terrain.is_connected(signal_name, _queue_refresh):
 		_terrain.disconnect(signal_name, _queue_refresh)
+	if _water and is_instance_valid(_terrain) and _terrain.has_signal("authored_rivers_changed"):
+		if _terrain.is_connected("authored_rivers_changed", _queue_refresh):
+			_terrain.disconnect("authored_rivers_changed", _queue_refresh)
 	_terrain = terrain if is_instance_valid(terrain) and terrain.has_signal(signal_name) else null
 	if _water and is_instance_valid(_terrain) and not _terrain.has_method("get_water_feature_preview"):
 		_terrain = null
 	if is_instance_valid(_terrain):
 		_terrain.connect(signal_name, _queue_refresh)
+		if _water and _terrain.has_signal("authored_rivers_changed"):
+			_terrain.connect("authored_rivers_changed", _queue_refresh)
 		if _water and _terrain.has_method("get_river_width_scale"):
 			_river_width_slider.set_value_no_signal(_terrain.call("get_river_width_scale"))
 			_update_river_width_label(_river_width_slider.value)
@@ -241,7 +246,9 @@ func _refresh() -> void:
 	var tiles: Array = _terrain.call("get_biome_preview_tiles") if terrain_selected else []
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
-	_counts.visible = ready
+	# A live editor may still have the old climate count row after a reload.
+	if is_instance_valid(_counts):
+		_counts.visible = ready and not _climate
 	_view.visible = ready
 	_message.visible = not ready
 	if _climate:
@@ -269,16 +276,30 @@ func _refresh() -> void:
 	var names: Array = BIOME_NAMES
 	var palette: Array = BIOME_COLORS
 	if _climate:
-		names = CLIMATE.NAMES
 		palette = CLIMATE.COLORS
 
 	var water_features: Dictionary
+	var authored_ribbons: Array[PackedVector3Array] = []
+	var show_native_rivers := true
+	var has_authored_ribbons := false
 	var water_categories := PackedInt32Array()
 	var tile_centers := PackedVector3Array()
 	if _water:
-		names = WATER_NAMES + ["Shoreline edges", "River segments"]
-		palette = WATER_COLORS + [SHORE_COLOR, RIVER_COLOR]
+		names = ["Shoreline edges"]
+		palette = [SHORE_COLOR]
 		water_features = _terrain.call("get_water_feature_preview")
+		has_authored_ribbons = _terrain.has_method("get_authored_river_ribbons")
+		if has_authored_ribbons:
+			authored_ribbons = _terrain.call("get_authored_river_ribbons")
+			show_native_rivers = not _terrain.has_method("get_render_rivers") or _terrain.call("get_render_rivers")
+		if show_native_rivers:
+			names.append("River segments")
+			palette.append(RIVER_COLOR)
+		else:
+			water_features["rivers"] = PackedInt32Array()
+		if has_authored_ribbons:
+			names.append("Authored rivers")
+			palette.append(RIVER_COLOR)
 		water_categories.resize(tiles.size())
 		tile_centers.resize(tiles.size())
 		for body: Dictionary in water_features.bodies:
@@ -311,7 +332,8 @@ func _refresh() -> void:
 				moisture_color = _climate_color(climate.moisture, MOISTURE_COLORS)
 		elif _water:
 			category = water_categories[tile_index]
-		counts[category] += 1
+		if not _water and not _climate:
+			counts[category] += 1
 		if points.size() < 3:
 			continue
 
@@ -328,15 +350,19 @@ func _refresh() -> void:
 		for index in range(1, points.size() - 1):
 			for point in [points[0], points[index], points[index + 1]]:
 				vertices.append(center.lerp(point, 0.94))
-				colors.append(palette[category])
+				colors.append(WATER_COLORS[category] if _water else palette[category])
 				if _climate:
 					temperatures.append(temperature_color)
 					moistures.append(moisture_color)
 
 	if _water:
-		counts[WATER_NAMES.size()] = water_features.shorelines.size() >> 1
-		counts[WATER_NAMES.size() + 1] = water_features.rivers.size() >> 1
-	_update_counts(names, palette, counts)
+		counts[0] = water_features.shorelines.size() >> 1
+		if show_native_rivers:
+			counts[1] = water_features.rivers.size() >> 1
+		if has_authored_ribbons:
+			counts[names.size() - 1] = authored_ribbons.size()
+	if not _climate:
+		_update_counts(names, palette, counts)
 
 	if not vertices.is_empty():
 		var arrays := []
@@ -348,7 +374,7 @@ func _refresh() -> void:
 		_center = bounds.get_center()
 		_radius = maxf(bounds.size.length() * 0.5, 0.1)
 		if _water:
-			_draw_water_features(mesh, tiles, tile_centers, water_features)
+			_draw_water_features(mesh, tiles, tile_centers, water_features, authored_ribbons)
 		_preview.mesh = mesh
 		if _climate:
 			_set_scalar_mesh(_scalar_maps[0], arrays, temperatures)
@@ -356,7 +382,8 @@ func _refresh() -> void:
 		_frame_camera()
 
 
-func _draw_water_features(mesh: ArrayMesh, tiles: Array, centers: PackedVector3Array, features: Dictionary) -> void:
+func _draw_water_features(mesh: ArrayMesh, tiles: Array, centers: PackedVector3Array,
+		features: Dictionary, authored_ribbons: Array[PackedVector3Array]) -> void:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var globe := _terrain.is_class("Polyhedron")
@@ -386,6 +413,20 @@ func _draw_water_features(mesh: ArrayMesh, tiles: Array, centers: PackedVector3A
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_COLOR] = colors
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_LINES, arrays)
+
+	for ribbon in authored_ribbons:
+		var footprint := PackedVector3Array()
+		var ribbon_colors := PackedColorArray()
+		for point in ribbon:
+			point.y = 0.0
+			footprint.append(_lift(point, lift * 2.0, globe))
+			ribbon_colors.append(RIVER_COLOR)
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = footprint
+		arrays[Mesh.ARRAY_COLOR] = ribbon_colors
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+
 
 	for body: Dictionary in features.bodies:
 		var ids: PackedInt32Array = body.tiles
@@ -439,9 +480,8 @@ func _climate_color(value: float, palette: Array) -> Color:
 func _update_counts(names: Array, palette: Array, counts: PackedInt32Array) -> void:
 	while _count_labels.size() < names.size():
 		var label := Label.new()
-		if not _climate:
-			label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-			label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		_counts.add_child(label)
 		_count_labels.append(label)
 

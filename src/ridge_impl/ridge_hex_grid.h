@@ -2,6 +2,7 @@
 
 #include <map>  // for map
 #include <memory>
+#include <optional>
 #include <unordered_map>  // for unordered_map
 #include <utility>        // for pair
 #include <vector>         // for vector
@@ -30,6 +31,8 @@
 
 namespace sota {
 
+class RiverMesh;
+
 class BiomeTile;
 
 class RidgeHexGrid : public HexGrid, public RidgeBased {
@@ -51,6 +54,8 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Dictionary get_water_feature_preview() const;
   void set_render_rivers(bool enabled);
   bool get_render_rivers() const;
+  void set_hex_edge_rivers(bool enabled);
+  bool get_hex_edge_rivers() const;
   void set_river_width_scale(float scale);
   float get_river_width_scale() const;
   void set_river_density(float density);
@@ -61,6 +66,9 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
   Array get_climate_overlay() const;
+  // Supply authored centerlines and optional full widths in grid-local coordinates.
+  void set_river_moisture_paths(const Array& paths, const Array& widths = {});
+  void clear_river_moisture_paths();
   void set_latitude_moisture(bool enabled);
   bool get_latitude_moisture() const;
   void set_moisture_gradient_irregularity(float irregularity);
@@ -143,6 +151,18 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   RiverRouting _river_routing;
   std::vector<TerminalBasin> _terminal_basins;
   std::map<int, float> _river_proximity;
+  struct RiverMoistureSegment {
+    Vector2 start;
+    Vector2 end;
+    float start_width;
+    float end_width;
+
+    bool operator==(const RiverMoistureSegment& other) const {
+      return start == other.start && end == other.end && start_width == other.start_width && end_width == other.end_width;
+    }
+  };
+  std::optional<std::vector<RiverMoistureSegment>> _river_moisture_segments;
+  float climate_river_proximity(int id, const Vector3& center) const;
   void refresh_climate_overlay();
   void rebuild_hydrology_terrain();
   bool promote_terminal_lakes_to_water_tiles();
@@ -185,10 +205,11 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   std::map<int, Vector3Array> _climate_relief_base;
 
   bool _render_rivers = false;
+  bool _hex_edge_rivers = false;
   float _river_width_scale = 0.8f;
   float _river_density = 1.0f;
   float _river_length = 1.0f;
-  MeshInstance3D* _river_network = nullptr;
+  RiverMesh* _river_network = nullptr;
 
   virtual BiomeGroups collect_biome_groups(Biome b) = 0;
   virtual ClipOptions get_clip_options(int row, int col) const = 0;

@@ -29,12 +29,13 @@ func _init(undo_redo: EditorUndoRedoManager) -> void:
 	_moisture_irregularity_row = _row("Moisture irregularity")
 	_moisture_irregularity_row.add_child(_moisture_irregularity)
 	_add_number("Shore moisture boost", &"shore_moisture_boost", 0.0, 1.0, 0.01)
+	_add_number("River moisture boost", &"river_moisture_boost", 0.0, 1.0, 0.01)
 	_add_number("Temperature frequency", &"temperature_frequency", 0.0001, 10.0, 0.0001, true)
 	_add_cutoffs("Temperature cutoffs", &"temperature_cutoffs", "Cold → temperate", "Temperate → hot")
 
 
 func is_initialized() -> bool:
-	return is_instance_valid(_moisture_irregularity) and _numbers.has(&"shore_moisture_boost")
+	return is_instance_valid(_moisture_irregularity) and _numbers.has(&"river_moisture_boost")
 
 
 func sync(terrain: Node3D) -> void:

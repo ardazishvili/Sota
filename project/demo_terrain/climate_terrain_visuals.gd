@@ -6,9 +6,19 @@ const SurfaceProfile = preload("res://demo_terrain/climate_surface_profile.gd")
 const SurfaceBlend = preload("res://demo_terrain/climate_surface_blend.gd")
 const Shoreline = preload("res://demo_terrain/climate_shoreline.gd")
 const VEGETATION = preload("res://demo_terrain/terrain_vegetation.gd")
-const MAX_PATCH_PLANTS := 16
+const MAX_PATCH_PLANTS := 128
 
-@export var surface_profiles: Dictionary[int, SurfaceProfile] = {}:
+## Shared land-cover surfaces for every climate terrain. Grassland and savanna
+## use the palette and the terrain's common grass detail texture.
+@export var surface_profiles: Dictionary[int, SurfaceProfile] = {
+	ClimateSettings.LAND_COVER_COLD_DESERT: preload("res://demo_terrain/resources/climate_surfaces/cold_desert.tres"),
+	ClimateSettings.LAND_COVER_TUNDRA: preload("res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres"),
+	ClimateSettings.LAND_COVER_BOREAL_FOREST: preload("res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres"),
+	ClimateSettings.LAND_COVER_DESERT: preload("res://demo_terrain/resources/climate_surfaces/rocky_desert.tres"),
+	ClimateSettings.LAND_COVER_TEMPERATE_FOREST: preload("res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres"),
+	ClimateSettings.LAND_COVER_HOT_DESERT: preload("res://demo_terrain/resources/climate_surfaces/dune_sand.tres"),
+	ClimateSettings.LAND_COVER_TROPICAL_FOREST: preload("res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres"),
+}:
 	set(value):
 		surface_profiles = value
 		if is_node_ready():
@@ -23,35 +33,35 @@ const MAX_PATCH_PLANTS := 16
 
 
 ## Blend climate ground into white snow toward mountain summits.
-@export var mountain_snowcaps := false:
+@export var mountain_snowcaps := true:
 	set(value):
 		mountain_snowcaps = value
 		if is_node_ready():
 			_queue_refresh()
 
 ## Optional continuous mask for patchy tundra snow.
-@export var snow_patch_texture: Texture2D:
+@export var snow_patch_texture: Texture2D = preload("res://demo_terrain/resources/climate_surfaces/tundra_snow_patches.tres"):
 	set(value):
 		snow_patch_texture = value
 		if is_node_ready():
 			_queue_refresh()
 
 ## Grow tundra-colored patches in nearby boreal forest using the snow patch mask.
-@export var boreal_tundra_patches := false:
+@export var boreal_tundra_patches := true:
 	set(value):
 		boreal_tundra_patches = value
 		if is_node_ready():
 			_queue_refresh()
 
 ## Add ground-cover patches along desert and temperate forest transitions.
-@export var temperate_transition_patches := false:
+@export var temperate_transition_patches := true:
 	set(value):
 		temperate_transition_patches = value
 		if is_node_ready():
 			_queue_refresh()
 
 ## Add sand and canopy patches at savanna transitions.
-@export var hot_transition_patches := false:
+@export var hot_transition_patches := true:
 	set(value):
 		hot_transition_patches = value
 		if is_node_ready():
@@ -254,7 +264,10 @@ func _apply_patch_plants(meshes: Array, plants: PackedVector4Array, diameter: fl
 		var center := mesh.get_aabb().get_center()
 		var nearby := PackedVector4Array()
 		for plant in plants:
-			if Vector2(plant.x, plant.y).distance_squared_to(Vector2(center.x, center.z)) < diameter * diameter * 2.56:
+			# Include the full canopy influence across a tile's edge. Forests
+			# can have several plants per tile, so a small fixed list drops
+			# different canopies on either side of the same boundary.
+			if Vector2(plant.x, plant.y).distance_squared_to(Vector2(center.x, center.z)) < diameter * diameter * 1.96:
 				nearby.append(plant)
 		var count := mini(nearby.size(), MAX_PATCH_PLANTS)
 		nearby.resize(MAX_PATCH_PLANTS)

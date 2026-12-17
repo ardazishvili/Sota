@@ -1,31 +1,20 @@
 #include "ridge_impl/river_ribbon.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <set>
 #include <vector>
 
 #include "algo/constants.h"
 #include "core/mesh.h"
-#include "tal/color.h"
+#include "core/utils.h"
+#include "ridge_impl/hex_river_paths.h"
+#include "ridge_impl/river_mesh.h"
 #include "tal/godot_core.h"
-#include "tal/material.h"
-#include "tal/reference.h"
-
-#ifdef SOTA_GDEXTENSION
-#include "godot_cpp/classes/array_mesh.hpp"
-#include "godot_cpp/classes/standard_material3d.hpp"
-#include "godot_cpp/classes/texture2d.hpp"
-using godot::ArrayMesh;
-using godot::BaseMaterial3D;
-using godot::Mesh;
-using godot::StandardMaterial3D;
-using godot::Texture2D;
-#else
-#include "scene/resources/mesh.h"
-#endif
 
 namespace sota {
 namespace {
@@ -273,7 +262,10 @@ void append_land_tile(Vector3Array& surface, const Vector3Array& terrain, const 
       if (std::abs(angle) < PI - 0.0001) {
         // Keep each arm inside its sector so neighboring ribbons meet only at the hub.
         const real_t limit = (&port == main_inlet || port.upstream) ? 0.08 : 0.13;
-        direction = direction.rotated(up, std::clamp(angle * real_t(0.25), -limit, limit));
+        const auto axis = up.normalized();
+        const auto rotation = std::clamp(angle * real_t(0.25), -limit, limit);
+        direction = direction * std::cos(rotation) + axis.cross(direction) * std::sin(rotation) +
+                    axis * axis.dot(direction) * (1.0f - std::cos(rotation));
       }
     }
     const auto start = center + direction * hub_radius;
@@ -364,7 +356,255 @@ void join_crossing(Vector3Array& surface, RiverCrossing& crossing) {
   }
 }
 
+// A midpoint is shared by the two tile perimeters at each drainage crossing.
+struct HexRiverNode {
+  Vector3 position;
+  std::vector<int> land_tiles;
+  std::map<std::size_t, std::size_t> neighbours;
+  bool corner = false;
+  bool terminal = false;
+  bool mouth = false;
+};
+
+bool is_interior_river_node(const HexRiverNode& node) {
+  return node.land_tiles.size() >= (node.corner ? 3 : 2);
+}
+
+void smooth_river_paths(std::vector<HexRiverNode>& nodes, float diameter) {
+  std::vector<Vector3> anchors;
+  anchors.reserve(nodes.size());
+  for (const auto& node : nodes) {
+    anchors.push_back(node.position);
+  }
+  auto positions = anchors;
+  constexpr int passes = 5;
+  for (int pass = 0; pass < passes; ++pass) {
+    for (std::size_t id = 0; id < nodes.size(); ++id) {
+      const auto& node = nodes[id];
+      if (node.terminal || node.neighbours.size() != 2 || !is_interior_river_node(node)) {
+        continue;
+      }
+
+      // Relax the centerline across consecutive edges, with a bounded
+      // excursion from the hex perimeter. Junctions and outlets pin each reach.
+      const auto& previous = nodes[node.neighbours.begin()->first].position;
+      const auto& next = nodes[node.neighbours.rbegin()->first].position;
+      const auto desired = node.position.lerp((previous + next) * 0.5f, 0.58f);
+      const auto offset = desired - anchors[id];
+      const auto limit = diameter * (node.corner ? 0.26f : 0.19f);
+      positions[id] = anchors[id] + offset.limit_length(limit);
+    }
+    for (std::size_t id = 0; id < nodes.size(); ++id) {
+      nodes[id].position = positions[id];
+    }
+  }
+}
+
+bool is_river_reach_anchor(const HexRiverNode& node) {
+  return node.terminal || node.neighbours.size() != 2 || !is_interior_river_node(node);
+}
+
+Vector3 sample_river_guide(const std::vector<Vector3>& guide, const std::vector<real_t>& distances, real_t distance) {
+  distance = std::clamp(distance, real_t(0), distances.back());
+  const auto next = std::upper_bound(distances.begin(), distances.end(), distance);
+  if (next == distances.end()) {
+    return guide.back();
+  }
+  const auto i = next - distances.begin();
+  return guide[i - 1].lerp(guide[i], (distance - distances[i - 1]) / (distances[i] - distances[i - 1]));
+}
+
+template <typename LandContains>
+void bend_river_reach(std::vector<HexRiverNode>& nodes, const std::vector<std::size_t>& reach, float diameter,
+                      const LandContains& land_contains) {
+  std::vector<Vector3> guide{nodes[reach.front()].position};
+  std::vector<real_t> distances{0};
+  for (std::size_t i = 1; i < reach.size(); ++i) {
+    const auto point = nodes[reach[i]].position;
+    distances.push_back(distances.back() + guide.back().distance_to(point));
+    guide.push_back(point);
+  }
+  const auto length = distances.back();
+  if (length < diameter || reach.front() == reach.back()) {
+    return;
+  }
+
+  // Space the controls by reach length so the broad bends do not repeat
+  // at hex corners. Fade the meander into the junctions and outlets.
+  const int span_count = std::max(2, static_cast<int>(std::ceil(length / (diameter * 0.9f))));
+  const auto spacing = length / span_count;
+  const auto source = guide.front() / diameter;
+  const auto phase = source.x * 2.1 + source.z * 1.7;
+  std::vector<Vector3> controls{guide.front()};
+  for (int i = 1; i < span_count; ++i) {
+    const auto distance = spacing * i;
+    const auto point = sample_river_guide(guide, distances, distance);
+    const auto before = sample_river_guide(guide, distances, distance - spacing);
+    const auto after = sample_river_guide(guide, distances, distance + spacing);
+    const auto across = (after - before).normalized().cross(plane_up);
+    const auto envelope = std::min<real_t>(1, std::min(distance, length - distance) / diameter);
+    const auto wave = std::sin(distance / diameter * 2.3 + phase) +
+                      0.24 * std::sin(distance / diameter * 1.15 - phase);
+    const auto proposed = point + across * (wave * envelope * diameter * 0.33f);
+    controls.push_back(land_contains(proposed) ? proposed : point);
+  }
+  controls.push_back(guide.back());
+
+  for (std::size_t i = 1; i + 1 < reach.size(); ++i) {
+    const auto parameter = distances[i] / spacing;
+    const int span = std::min(static_cast<int>(parameter), span_count - 1);
+    const auto& start = controls[span];
+    const auto& end = controls[span + 1];
+    const auto& before = controls[std::max(0, span - 1)];
+    const auto& after = controls[std::min(span + 2, span_count)];
+    const RiverCurve curve{start, start + (end - before) / 6.0f, end - (after - start) / 6.0f, end};
+    const auto point = curve.point(parameter - span);
+    if (land_contains(point)) {
+      nodes[reach[i]].position = point;
+    }
+  }
+}
+
+template <typename LandContains>
+void meander_hex_rivers(std::vector<HexRiverNode>& nodes, float diameter, const LandContains& land_contains) {
+  std::set<std::pair<std::size_t, std::size_t>> visited;
+  for (std::size_t id = 0; id < nodes.size(); ++id) {
+    if (!is_river_reach_anchor(nodes[id])) {
+      continue;
+    }
+    for (const auto& [first, runoff] : nodes[id].neighbours) {
+      if (!visited.emplace(std::min(id, first), std::max(id, first)).second) {
+        continue;
+      }
+      std::vector<std::size_t> reach{id, first};
+      auto next = first;
+      while (!is_river_reach_anchor(nodes[next])) {
+        const auto previous = reach[reach.size() - 2];
+        const auto& neighbours = nodes[next].neighbours;
+        const auto following = neighbours.begin()->first == previous ? neighbours.rbegin()->first
+                                                                      : neighbours.begin()->first;
+        if (!visited.emplace(std::min(next, following), std::max(next, following)).second) {
+          break;
+        }
+        next = following;
+        reach.push_back(next);
+      }
+      bend_river_reach(nodes, reach, diameter, land_contains);
+    }
+  }
+}
+
+float hex_river_half_width(std::size_t runoff, float diameter, float scale) {
+  const auto width = 0.026f * std::sqrt(static_cast<float>(runoff) / 8.0f) * scale;
+  return std::clamp(width, 0.004f, 0.048f) * diameter;
+}
+
+struct HexRiverSection {
+  Vector3 direction;
+  Edge banks;
+};
+
+HexRiverSection hex_river_section(const HexRiverNode& node, const HexRiverNode& neighbour,
+                                  std::size_t runoff, float diameter, float scale) {
+  const auto reach = neighbour.position - node.position;
+  const auto direction = reach.normalized();
+  const bool end = node.neighbours.size() == 1;
+  const auto trim = std::min<real_t>(diameter * (node.corner ? 0.115f : 0.095f), reach.length() * 0.42f);
+  const auto center = node.position + direction * (end ? 0.0f : trim);
+  const auto width = hex_river_half_width(runoff, diameter, scale);
+  const auto offset = direction.cross(plane_up) * (end && !node.mouth ? width * 0.12f : width);
+  return {direction, {center - offset, center + offset}};
+}
+
+void append_hex_river_reach(Vector3Array& surface, const Vector3Array& terrain, const Edge& entry,
+                            const Edge& exit, float diameter, float lift) {
+  const auto start = midpoint(entry);
+  const auto end = midpoint(exit);
+  const auto center = start.lerp(end, 0.5f);
+  const auto reach = end - start;
+  const auto direction = reach.normalized();
+  const auto across = direction.cross(plane_up);
+  const auto x = center.x / diameter;
+  const auto z = center.z / diameter;
+  const Vector3 drift(std::sin(5.2 * x + 3.1 * z), 0, std::cos(3.7 * x - 4.3 * z));
+  const auto bend = across * drift.dot(across) * std::min<real_t>(reach.length() * 0.15f, diameter * 0.023f);
+  const auto width_variation = 0.97 + 0.15 * std::sin(4.4 * x + 5.3 * z);
+  const auto half_width = (entry.a.distance_to(entry.b) + exit.a.distance_to(exit.b)) * 0.25f * width_variation;
+  const auto middle = center + bend;
+  const auto offset = across * half_width;
+  const Edge banks{middle - offset, middle + offset};
+  const auto handle = reach / 6.0f;
+
+  append_curve(surface, terrain, {start, start + handle, middle - handle, middle}, entry, banks,
+               plane_up, lift, false, bend_samples / 2);
+  append_curve(surface, terrain, {middle, middle + handle, end - handle, end}, banks, exit,
+               plane_up, lift, false, bend_samples / 2);
+}
+
+void append_hex_river_join(Vector3Array& surface, const Vector3Array& terrain, const HexRiverNode& node,
+                           const std::vector<HexRiverSection>& sections, float lift) {
+  const auto& first = sections.front();
+  if (sections.size() == 2) {
+    const auto start = midpoint(first.banks);
+    const auto& last = sections.back();
+    const auto end = midpoint(last.banks);
+    const auto start_handle = start.distance_to(node.position) * (2.0f / 3.0f);
+    const auto end_handle = end.distance_to(node.position) * (2.0f / 3.0f);
+    append_curve(surface, terrain,
+                 {start, start - first.direction * start_handle, end - last.direction * end_handle, end},
+                 {first.banks.b, first.banks.a}, last.banks, plane_up, lift, false, bend_samples);
+    return;
+  }
+
+  // Curve the bank between adjacent arms, matching their tangents where
+  // they enter the junction.
+  for (std::size_t i = 0; i < sections.size(); ++i) {
+    const auto& arm = sections[i];
+    const auto& next = sections[(i + 1) % sections.size()];
+    const auto start = arm.banks.b;
+    const auto end = next.banks.a;
+    const auto handle = std::min({start.distance_to(end) * 0.4f,
+                                  midpoint(arm.banks).distance_to(node.position) * 0.5f,
+                                  midpoint(next.banks).distance_to(node.position) * 0.5f});
+    const RiverCurve bank{start, start - arm.direction * handle, end - next.direction * handle, end};
+    append_region(surface, terrain, {node.position, arm.banks.a, start}, plane_up, lift, false);
+    auto previous = start;
+    for (int sample = 1; sample <= junction_samples; ++sample) {
+      const auto point = bank.point(static_cast<real_t>(sample) / junction_samples);
+      append_region(surface, terrain, {node.position, previous, point}, plane_up, lift, false);
+      previous = point;
+    }
+  }
+}
+
 }  // namespace
+
+Vector3Array project_river_ribbon(const Vector3Array& strip, const std::vector<Vector3Array>& terrain, float lift) {
+  Vector3Array surface;
+  for (const auto& vertices : terrain) {
+    if (vertices.is_empty()) continue;
+    Vector3 minimum = vertices[0];
+    Vector3 maximum = minimum;
+    for (const auto& vertex : vertices) {
+      minimum.x = std::min(minimum.x, vertex.x);
+      minimum.z = std::min(minimum.z, vertex.z);
+      maximum.x = std::max(maximum.x, vertex.x);
+      maximum.z = std::max(maximum.z, vertex.z);
+    }
+    for (int i = 0; i + 2 < strip.size(); ++i) {
+      const Vector3 a = strip[i];
+      const Vector3 b = strip[i + 1];
+      const Vector3 c = strip[i + 2];
+      if (std::min({a.x, b.x, c.x}) > maximum.x || std::max({a.x, b.x, c.x}) < minimum.x ||
+          std::min({a.z, b.z, c.z}) > maximum.z || std::max({a.z, b.z, c.z}) < minimum.z ||
+          std::abs((b - a).cross(c - a).dot(plane_up)) < 1e-8f) {
+        continue;
+      }
+      append_region(surface, vertices, {a, b, c}, plane_up, lift, false);
+    }
+  }
+  return surface;
+}
 
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
                                 float tile_diameter, const std::unordered_set<int>& submerged_tiles,
@@ -468,6 +708,139 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
   return surface;
 }
 
+Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
+                                        const std::map<int, const SotaMesh*>& tiles, float tile_diameter,
+                                        const std::unordered_set<int>& submerged_tiles, float width_scale) {
+  if (tile_diameter <= 0.0f) {
+    return {};
+  }
+
+  using GridPoint = std::pair<long, long>;
+  std::map<GridPoint, std::size_t> point_ids;
+  std::vector<HexRiverNode> nodes;
+  std::map<int, HexRiverTile> land;
+  const float x_step = small_radius(tile_diameter) * 0.5f;
+  const float z_step = tile_diameter * 0.125f;
+  // Hex vertices and edge midpoints lie on this lattice. Snap coincident
+  // points to the same ID even when neighbouring tiles computed them separately.
+  const auto point_id = [&](const Vector3& point) {
+    const GridPoint key{std::lround(point.x / x_step), std::lround(point.z / z_step)};
+    const auto [it, inserted] = point_ids.try_emplace(key, nodes.size());
+    if (inserted) {
+      nodes.push_back({Vector3(key.first * x_step, 0, key.second * z_step), {}, {}});
+    }
+    return it->second;
+  };
+  for (const auto& [id, tile] : tiles) {
+    if (!routing.contains(id) || submerged_tiles.contains(id)) {
+      continue;
+    }
+    const auto points = tile->base().points();
+    if (points.size() != 6) {
+      continue;
+    }
+    auto& ring = land[id].ring;
+    for (std::size_t i = 0; i < points.size(); ++i) {
+      ring[2 * i] = point_id(points[i]);
+      nodes[ring[2 * i]].corner = true;
+      ring[2 * i + 1] = point_id((points[i] + points[(i + 1) % points.size()]) * 0.5f);
+    }
+    for (const auto vertex : ring) {
+      nodes[vertex].land_tiles.push_back(id);
+    }
+  }
+
+  for (const auto& [id, flow] : routing) {
+    if (!flow.river || !flow.downstream || !land.contains(id) || !tiles.contains(*flow.downstream)) {
+      continue;
+    }
+    const auto edge = shared_edge(*tiles.at(id), *tiles.at(*flow.downstream));
+    if (!edge) {
+      continue;
+    }
+    const auto crossing = point_id(midpoint(*edge));
+    land.at(id).outlet = crossing;
+    if (const auto to = land.find(*flow.downstream); to != land.end()) {
+      to->second.inlets.emplace_back(crossing, flow.runoff);
+    } else {
+      nodes[crossing].terminal = true;
+      nodes[crossing].mouth = true;
+    }
+  }
+
+  build_hex_river_paths(nodes, land, routing);
+  // Broader bends can enter tiles beyond the original pair of banks.
+  const auto bucket = [tile_diameter](const Vector3& point) {
+    return GridPoint{static_cast<long>(std::floor(point.x / tile_diameter)),
+                     static_cast<long>(std::floor(point.z / tile_diameter))};
+  };
+  std::map<GridPoint, std::vector<const SotaMesh*>> terrain_buckets;
+  for (const auto& [id, tile] : land) {
+    const auto* mesh = tiles.at(id);
+    terrain_buckets[bucket(mesh->base().center())].push_back(mesh);
+  }
+  const auto nearby_terrain = [&](const Vector3& point) {
+    const auto [x, z] = bucket(point);
+    std::vector<const SotaMesh*> nearby;
+    for (long dx = -1; dx <= 1; ++dx) {
+      for (long dz = -1; dz <= 1; ++dz) {
+        if (const auto it = terrain_buckets.find({x + dx, z + dz}); it != terrain_buckets.end()) {
+          nearby.insert(nearby.end(), it->second.begin(), it->second.end());
+        }
+      }
+    }
+    return nearby;
+  };
+  const auto land_contains = [&](const Vector3& point) {
+    const auto nearby = nearby_terrain(point);
+    return std::any_of(nearby.begin(), nearby.end(), [&](const SotaMesh* mesh) {
+      const auto offset = point - mesh->base().center();
+      const auto x = std::abs(offset.x);
+      const auto z = std::abs(offset.z);
+      return x <= small_radius(tile_diameter) && z + x / std::sqrt(3.0) <= tile_diameter * 0.5;
+    });
+  };
+
+  smooth_river_paths(nodes, tile_diameter);
+  meander_hex_rivers(nodes, tile_diameter, land_contains);
+
+  Vector3Array surface;
+  const float lift = tile_diameter * 0.015f;
+  for (std::size_t id = 0; id < nodes.size(); ++id) {
+    const auto& node = nodes[id];
+    std::vector<HexRiverSection> sections;
+    for (const auto& [neighbour_id, runoff] : node.neighbours) {
+      const auto& neighbour = nodes[neighbour_id];
+      const auto section = hex_river_section(node, neighbour, runoff, tile_diameter, width_scale);
+      sections.push_back(section);
+      if (id >= neighbour_id) {
+        continue;
+      }
+      const auto other = hex_river_section(neighbour, node, runoff, tile_diameter, width_scale);
+      const auto center = node.position.lerp(neighbour.position, 0.5f);
+      const auto reach_radius = node.position.distance_to(neighbour.position) * 0.5f + tile_diameter * 0.58f;
+      for (const auto* tile : nearby_terrain(center)) {
+        if (tile->base().center().distance_to(center) <= reach_radius) {
+          append_hex_river_reach(surface, tile->get_vertices(), section.banks,
+                                 {other.banks.b, other.banks.a}, tile_diameter, lift);
+        }
+      }
+    }
+    if (sections.size() < 2) {
+      continue;
+    }
+    std::sort(sections.begin(), sections.end(), [](const HexRiverSection& a, const HexRiverSection& b) {
+      return std::atan2(a.direction.z, a.direction.x) < std::atan2(b.direction.z, b.direction.x);
+    });
+    for (const auto* tile : nearby_terrain(node.position)) {
+      if (tile->base().center().distance_to(node.position) <= tile_diameter * 0.68f) {
+        append_hex_river_join(surface, tile->get_vertices(), node, sections, lift);
+      }
+    }
+  }
+  return surface;
+}
+
 BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
                                   const std::map<int, const SotaMesh*>& tiles, bool include_lakes) {
   BasinSurfaces surfaces;
@@ -517,7 +890,7 @@ BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
   return surfaces;
 }
 
-void update_river_mesh(Node3D& parent, MeshInstance3D*& instance, const Vector3Array& vertices,
+void update_river_mesh(Node3D& parent, RiverMesh*& instance, const Vector3Array& vertices,
                        const BasinSurfaces& basins, const Ref<Texture>& water_texture, bool radial) {
   if (vertices.is_empty() && basins.lakes.is_empty() && basins.marshes.is_empty()) {
     if (instance) {
@@ -526,60 +899,12 @@ void update_river_mesh(Node3D& parent, MeshInstance3D*& instance, const Vector3A
     return;
   }
   if (!instance) {
-    instance = memnew(MeshInstance3D);
+    instance = memnew(RiverMesh);
     instance->set_name("RiverNetwork");
     parent.add_child(instance, false, Node::INTERNAL_MODE_BACK);
-
-    instance->set_cast_shadows_setting(MeshInstance3D::SHADOW_CASTING_SETTING_OFF);
   }
 
-  Ref<ArrayMesh> mesh;
-  mesh.instantiate();
-  const auto append_surface = [&mesh, radial](const Vector3Array& points, const Color& color,
-                                      const Ref<Texture2D>& texture = {}) {
-    if (points.is_empty()) {
-      return;
-    }
-    Array arrays;
-    arrays.resize(Mesh::ARRAY_MAX);
-    arrays[Mesh::ARRAY_VERTEX] = points;
-
-    Ref<StandardMaterial3D> material;
-    material.instantiate();
-    if (texture.is_valid()) {
-      Vector3Array normals;
-      normals.resize(points.size());
-      if (radial) {
-        material->set_flag(BaseMaterial3D::FLAG_UV1_USE_TRIPLANAR, true);
-        for (int i = 0; i < points.size(); ++i) {
-          normals.set(i, points[i].normalized());
-        }
-      } else {
-        Vector2Array uv;
-        uv.resize(points.size());
-        for (int i = 0; i < points.size(); ++i) {
-          const auto point = points[i];
-          uv.set(i, {point.x, point.z});
-          normals.set(i, plane_up);
-        }
-        arrays[Mesh::ARRAY_TEX_UV] = uv;
-      }
-      arrays[Mesh::ARRAY_NORMAL] = normals;
-      material->set_texture(BaseMaterial3D::TEXTURE_ALBEDO, texture);
-      material->set_roughness(1.0f);
-    } else {
-      material->set_albedo(color);
-      material->set_shading_mode(BaseMaterial3D::SHADING_MODE_UNSHADED);
-    }
-    material->set_cull_mode(BaseMaterial3D::CULL_DISABLED);
-    mesh->add_surface_from_arrays(Mesh::PRIMITIVE_TRIANGLES, arrays);
-    mesh->surface_set_material(mesh->get_surface_count() - 1, material);
-  };
-  const Ref<Texture2D> texture(water_texture);
-  append_surface(vertices, Color(0.08f, 0.38f, 0.78f), texture);
-  append_surface(basins.lakes, Color(0.067f, 0.337f, 0.812f), texture);
-  append_surface(basins.marshes, Color(0.20f, 0.44f, 0.34f));
-  instance->set_mesh(mesh);
+  instance->set_network(vertices, basins.lakes, basins.marshes, water_texture, radial);
 }
 
 }  // namespace sota
