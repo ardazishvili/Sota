@@ -1,19 +1,14 @@
 [gd_scene format=3 uid="uid://dyks6wf216hgn"]
 
-[ext_resource type="Script" uid="uid://dacnnlj4qcy71" path="res://demo_terrain/climate_zones_demo.gd" id="1_demo"]
+[ext_resource type="Script" uid="uid://g4k0l14t8o1r" path="res://demo_terrain/climate_river_toggle.gd" id="16_river_toggle"]
+[ext_resource type="Script" path="res://demo_terrain/climate_terrain_visuals.gd" id="1_demo"]
 [ext_resource type="Shader" uid="uid://bry6q80lhmp3r" path="res://demo_terrain/shaders/climate_terrain.gdshader" id="2_climate"]
 [ext_resource type="FastNoiseLite" uid="uid://d4lduvo2g6nuv" path="res://demo_terrain/resources/hex_terrain_plain_noise.tres" id="3_plain_noise"]
 [ext_resource type="FastNoiseLite" uid="uid://c4332g4a8o75g" path="res://demo_terrain/resources/hex_terrain_mountain_noise.tres" id="4_ridge_noise"]
 [ext_resource type="Texture2D" uid="uid://cdx7ceoux78g0" path="res://demo_terrain/textures/yellow_grass.png" id="5_plain"]
 [ext_resource type="Texture2D" uid="uid://do00yjl6ipe16" path="res://demo_terrain/textures/water.png" id="6_water"]
-[ext_resource type="Script" uid="uid://bnpjdhpwkmewv" path="res://demo_terrain/climate_surface_profile.gd" id="8_profile"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/dune_sand.tres" id="9_sand"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres" id="10_tundra"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres" id="11_temperate"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres" id="12_tropical"]
-[ext_resource type="Texture2D" uid="uid://deqimsy614ni6" path="res://demo_terrain/resources/climate_surfaces/tundra_snow_patches.tres" id="13_snow_patches"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/cold_desert.tres" id="14_cold_desert"]
-[ext_resource type="Resource" path="res://demo_terrain/resources/climate_surfaces/rocky_desert.tres" id="15_rocky_desert"]
+
+[ext_resource type="Script" path="res://demo_terrain/demo_rivers/river_terrain.gd" id="17_authored_rivers"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
@@ -43,6 +38,7 @@ seed = 1812947604
 moisture_cutoffs = Vector2(0.28, 0.53)
 temperature_cutoffs = Vector2(0.1, 0.9)
 shore_moisture_boost = 0.24
+river_moisture_boost = 0.18
 
 [sub_resource type="FastNoiseLite" id="FastNoiseLite_temperate_elevation"]
 noise_type = 3
@@ -60,6 +56,27 @@ shore_moisture_boost = 0.24
 noise_type = 3
 seed = 244
 frequency = 0.12
+
+[sub_resource type="Curve3D" id="Curve3D_NorthRiver"]
+bake_interval = 0.05
+_data = {
+"points": PackedVector3Array(0, 0, 0, -0.05667, 0, -0.13333, 7.7, 0.02, 4.55, -0.015, 0, 0.25833, 0.015, 0, -0.25833, 7.36, 0.02, 3.75, 0, 0, 0.25, 0, 0, -0.25, 7.79, 0.02, 3, 0.14333, 0, 0.25, -0.14333, 0, -0.25, 7.36, 0.02, 2.25, 0.135, 0, 0.235, -0.135, 0, -0.235, 6.93, 0.02, 1.5, 0.06333, 0, 0.11, 0, 0, 0, 6.55, 0.02, 0.84),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0)
+}
+point_count = 6
+
+[sub_resource type="Curve3D" id="Curve3D_SouthRiver"]
+bake_interval = 0.05
+_data = {
+"points": PackedVector3Array(0, 0, 0, -0.07167, 0, 0.125, 7.36, 0.02, 6.75, 0.21667, 0, -0.125, -0.21667, 0, 0.125, 6.93, 0.02, 7.5, 0.28833, 0, 0, -0.28833, 0, 0, 6.06, 0.02, 7.5, 0.21667, 0, -0.125, -0.21667, 0, 0.125, 5.2, 0.02, 7.5, 0.01333, 0, -0.18667, -0.01333, 0, 0.18667, 4.76, 0.02, 8.25, -0.15667, 0, -0.08833, 0.15667, 0, 0.08833, 5.12, 0.02, 8.62, -0.15667, 0, -0.06667, 0.15667, 0, 0.06667, 5.7, 0.02, 8.78, -0.06, 0, -0.04, 0, 0, 0, 6.06, 0.02, 9.02),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 8
+
+[sub_resource type="StandardMaterial3D" id="StandardMaterial3D_temperate_river"]
+cull_mode = 2
+albedo_color = Color(0.105, 0.31, 0.42, 1)
+roughness = 0.38
 
 [node name="ClimateZonesDemo" type="Node3D" unique_id=1438943530]
 
@@ -83,20 +100,13 @@ size = 38.0
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 7, 0, 0)
 script = ExtResource("1_demo")
 natural_shorelines = true
-surface_profiles = Dictionary[int, ExtResource("8_profile")]({
-1: ExtResource("14_cold_desert"),
-2: ExtResource("10_tundra"),
-3: ExtResource("11_temperate")
-})
-mountain_snowcaps = true
-snow_patch_texture = ExtResource("13_snow_patches")
-boreal_tundra_patches = true
 dune_height = 0.0
 tundra_height = 0.06
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="ColdZones" unique_id=2116660293]
 _size = 6
 render_rivers = true
+hex_edge_rivers = true
 river_density = 0.25
 latitude_moisture = true
 moisture_gradient_irregularity = 0.8
@@ -123,18 +133,10 @@ outline_size = 5
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 10.8)
 script = ExtResource("1_demo")
 natural_shorelines = true
-surface_profiles = Dictionary[int, ExtResource("8_profile")]({
-4: ExtResource("15_rocky_desert"),
-6: ExtResource("11_temperate")
-})
-mountain_snowcaps = true
-temperate_transition_patches = true
 dune_height = 0.025
 
-[node name="Terrain" type="HexagonalRidgeHexGrid" parent="TemperateZones" unique_id=1589124782]
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="TemperateZones" unique_id=1589124782 node_paths=PackedStringArray("river_roots")]
 _size = 6
-render_rivers = true
-river_width_scale = 0.8
 latitude_moisture = true
 moisture_gradient_irregularity = 0.8
 climate_settings = SubResource("ClimateSettings_temperate")
@@ -147,6 +149,28 @@ texture_plain = ExtResource("5_plain")
 texture_water = ExtResource("6_water")
 _divisions = 10
 _shader = ExtResource("2_climate")
+script = ExtResource("17_authored_rivers")
+river_roots = [NodePath("../NorthRiver"), NodePath("../SouthRiver")]
+
+[node name="NorthRiver" type="River" parent="TemperateZones"]
+curve = SubResource("Curve3D_NorthRiver")
+terrain_path = NodePath("../Terrain")
+conform_to_terrain = true
+inlet_width = 0.025
+outlet_width = 0.16
+
+[node name="Water" type="RiverMesh" parent="TemperateZones/NorthRiver"]
+material_override = SubResource("StandardMaterial3D_temperate_river")
+
+[node name="SouthRiver" type="River" parent="TemperateZones"]
+curve = SubResource("Curve3D_SouthRiver")
+terrain_path = NodePath("../Terrain")
+conform_to_terrain = true
+inlet_width = 0.035
+outlet_width = 0.18
+
+[node name="Water" type="RiverMesh" parent="TemperateZones/SouthRiver"]
+material_override = SubResource("StandardMaterial3D_temperate_river")
 
 [node name="Heading" type="Label3D" parent="TemperateZones" unique_id=377297357]
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 5.2, 0.35, -1.15)
@@ -160,18 +184,13 @@ outline_size = 5
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 14, 0, 10.8)
 script = ExtResource("1_demo")
 natural_shorelines = true
-surface_profiles = Dictionary[int, ExtResource("8_profile")]({
-7: ExtResource("9_sand"),
-9: ExtResource("12_tropical")
-})
-mountain_snowcaps = true
-hot_transition_patches = true
 dune_height = 0.15
 continuous_dunes = true
 
 [node name="Terrain" type="HexagonalRidgeHexGrid" parent="HotZones" unique_id=477366644]
 _size = 6
 render_rivers = true
+hex_edge_rivers = true
 river_width_scale = 0.8
 river_density = 0.45
 river_length = 1.125
@@ -195,3 +214,15 @@ billboard = 1
 text = "Hot"
 font_size = 56
 outline_size = 5
+
+
+[node name="Controls" type="CanvasLayer" parent="."]
+
+[node name="HexEdgeRivers" type="CheckButton" parent="Controls" node_paths=PackedStringArray("terrain_grids", "river_roots")]
+offset_left = 16.0
+offset_top = 16.0
+button_pressed = true
+text = "Hex-edge rivers"
+script = ExtResource("16_river_toggle")
+terrain_grids = [NodePath("../../ColdZones/Terrain"), NodePath("../../HotZones/Terrain")]
+river_roots = [NodePath("../../TemperateZones/NorthRiver"), NodePath("../../TemperateZones/SouthRiver")]

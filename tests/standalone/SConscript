@@ -25,6 +25,7 @@ binary = env.Program("unit-tests", source=[
     "water_features_test.cpp",
     water_features,
     "river_routing_test.cpp",
+    "hex_river_paths_test.cpp",
     river_routing,
     "terminal_basins_test.cpp",
     terminal_basins,

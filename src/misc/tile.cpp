@@ -17,7 +17,7 @@ namespace sota {
 
 // Tile definitions
 
-Tile::Tile(Ref<TileMesh> mesh, Node3D* parent) : _mesh(mesh) {
+Tile::Tile(Ref<TileMesh> mesh, Node3D* parent, [[maybe_unused]] bool expose_in_editor) : _mesh(mesh) {
   mesh->set_tile(this);
 
   _main_mesh_instance = memnew(MeshInstance3D());
@@ -36,7 +36,7 @@ Tile::Tile(Ref<TileMesh> mesh, Node3D* parent) : _mesh(mesh) {
   _main_mesh_instance->add_child(_static_body);
   _static_body->add_child(_collision_shape3d);
 #ifdef SOTA_ENGINE
-  if (Engine::get_singleton()->is_editor_hint()) {
+  if (expose_in_editor && Engine::get_singleton()->is_editor_hint()) {
     Node* root_scene = EditorInterface::get_singleton()->get_edited_scene_root();
     // The editor can still be editing another scene while this grid is loaded.
     if (root_scene && root_scene->is_ancestor_of(this)) {
@@ -63,7 +63,7 @@ Neighbours Tile::neighbours() const {
 // BiomeTile definitions
 BiomeTile::BiomeTile(Ref<RidgeMesh> ridge_hex_mesh, Node3D* parent, Biome biome, OffsetCoordinates offset_coord,
                      int row, int col)
-    : OffsetTile(ridge_hex_mesh, ridge_hex_mesh->get_center(), parent, offset_coord),
+    : OffsetTile(ridge_hex_mesh, ridge_hex_mesh->get_center(), parent, offset_coord, false),
       _biome(biome),
       _row(row),
       _col(col) {

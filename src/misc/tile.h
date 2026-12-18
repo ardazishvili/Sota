@@ -26,7 +26,7 @@ class Tile : public Node3D {
   // copying operator= defined inside GDCLASS
   Tile& operator=(Tile&& other) = delete;
 
-  Tile(Ref<TileMesh> mesh, Node3D* parent);
+  Tile(Ref<TileMesh> mesh, Node3D* parent, bool expose_in_editor = true);
 
   Ref<TileMesh> mesh() const;
   int id() const { return _mesh->get_id(); }
@@ -76,8 +76,9 @@ class OffsetTile : public Tile {
   // copying operator= defined inside GDCLASS
   OffsetTile& operator=(OffsetTile&& other) = delete;
 
-  OffsetTile(Ref<TileMesh> mesh, Vector3 offset, Node3D* parent, OffsetCoordinates offset_coord)
-      : Tile(mesh, parent), _offset_coord(offset_coord), _shifted(is_odd(offset_coord.row)) {
+  OffsetTile(Ref<TileMesh> mesh, Vector3 offset, Node3D* parent, OffsetCoordinates offset_coord,
+             bool expose_in_editor = true)
+      : Tile(mesh, parent, expose_in_editor), _offset_coord(offset_coord), _shifted(is_odd(offset_coord.row)) {
     auto points = _mesh->inner_mesh()->base().points();
     auto center = _mesh->inner_mesh()->base().center();
     _sphere_shaped3d->set_radius(center.distance_to(points[0]));

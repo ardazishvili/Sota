@@ -18,7 +18,7 @@ uniform bool use_boreal_tundra_patches = false;
 uniform bool use_temperate_transition_patches = false;
 uniform bool use_hot_transition_patches = false;
 uniform int patch_plant_count = 0;
-uniform vec4 patch_plants[16]; // Grid position, canopy type, and rotation.
+uniform vec4 patch_plants[128]; // Grid position, canopy type, and rotation.
 // -1 uses elevation, 0 forces land, and 1 forces water.
 uniform int water_override = -1;
 

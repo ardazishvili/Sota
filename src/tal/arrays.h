@@ -17,6 +17,7 @@ using Array = godot::Array;
 using Vector2Array = godot::PackedVector2Array;
 using Vector3Array = godot::PackedVector3Array;
 
+using FloatArray = godot::PackedFloat32Array;
 using TangentsArray = godot::PackedFloat32Array;
 using WeightsArray = godot::PackedFloat32Array;
 using ColorsArray = godot::PackedColorArray;
@@ -33,6 +34,7 @@ using Array = Array;
 using Vector2Array = PackedVector2Array;
 using Vector3Array = PackedVector3Array;
 
+using FloatArray = PackedFloat32Array;
 using TangentsArray = PackedFloat32Array;
 using WeightsArray = PackedFloat32Array;
 using ColorsArray = PackedColorArray;
