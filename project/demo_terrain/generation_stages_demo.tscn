@@ -8,6 +8,8 @@
 [ext_resource type="Script" path="res://demo_terrain/generation_basins.gd" id="6_basins"]
 [ext_resource type="Script" path="res://demo_terrain/generation_channels.gd" id="7_channels"]
 [ext_resource type="Script" path="res://demo_terrain/generation_basin_settings.gd" id="8_basin_settings"]
+[ext_resource type="Script" path="res://demo_terrain/generation_channel_settings.gd" id="9_channel_settings"]
+[ext_resource type="Script" path="res://demo_terrain/generation_local_moisture.gd" id="10_local_moisture"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
@@ -39,9 +41,14 @@ seed = 155
 temperature_frequency = 0.22
 moisture_frequency = 0.25
 elevation_cooling = 0.4
+shore_moisture_boost = 0.16
+river_moisture_boost = 0.2
 
 [sub_resource type="Resource" id="BasinSettings_demo"]
 script = ExtResource("8_basin_settings")
+
+[sub_resource type="Resource" id="ChannelSettings_demo"]
+script = ExtResource("9_channel_settings")
 
 [sub_resource type="StandardMaterial3D" id="Material_shoreline"]
 shading_mode = 0
@@ -200,6 +207,26 @@ _size = 4
 position = Vector3(-7.8641, 0, 7.8)
 script = ExtResource("7_channels")
 basin_settings = SubResource("BasinSettings_demo")
+channel_settings = SubResource("ChannelSettings_demo")
+generation_stage = 5
+biome_settings = SubResource("BiomeSettings_demo")
+climate_settings = SubResource("ClimateSettings_temperature")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+ridge_top_offset = 0.85
+ridge_bottom_offset = -0.15
+noise_biomes = SubResource("FastNoiseLite_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+noise_mountain_water = SubResource("FastNoiseLite_ridges")
+_divisions = 6
+_shader = ExtResource("2_stage")
+_size = 4
+
+[node name="LocalMoistureTerrain" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(-16.6641, 0, 7.8)
+script = ExtResource("10_local_moisture")
+basin_settings = SubResource("BasinSettings_demo")
+channel_settings = SubResource("ChannelSettings_demo")
 generation_stage = 5
 biome_settings = SubResource("BiomeSettings_demo")
 climate_settings = SubResource("ClimateSettings_temperature")
@@ -275,6 +302,26 @@ material_override = SubResource("Material_overflow")
 cast_shadow = 0
 
 [node name="RiverChannels" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_river_channels")
+cast_shadow = 0
+
+[node name="LocalMoistureShorelines" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_shoreline")
+cast_shadow = 0
+
+[node name="LocalMoistureLakes" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_generated_lake")
+cast_shadow = 0
+
+[node name="LocalMoistureMarshes" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_generated_marsh")
+cast_shadow = 0
+
+[node name="LocalMoistureOverflow" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_overflow")
+cast_shadow = 0
+
+[node name="LocalMoistureChannels" type="MeshInstance3D" parent="."]
 material_override = SubResource("Material_river_channels")
 cast_shadow = 0
 
@@ -511,6 +558,51 @@ font_size = 29
 outline_size = 0
 pixel_size = 0.014
 text = "Other drainage"
+
+[node name="LocalMoistureArrow" type="Label3D" parent="."]
+position = Vector3(-8.8, 0.5, 10.8)
+billboard = 1
+modulate = Color(0.88, 0.92, 0.98, 1)
+font_size = 72
+outline_size = 0
+pixel_size = 0.016
+text = "←"
+
+[node name="LocalMoistureLabel" type="Label3D" parent="."]
+position = Vector3(-13.2, 0.4, 6.9)
+billboard = 1
+modulate = Color(0.94, 0.96, 1, 1)
+font_size = 38
+outline_size = 0
+pixel_size = 0.014
+text = "8  Local moisture"
+
+[node name="LocalDryLabel" type="Label3D" parent="."]
+position = Vector3(-15, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.71, 0.47, 0.24, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Dry"
+
+[node name="LocalModerateLabel" type="Label3D" parent="."]
+position = Vector3(-13.2, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.86, 0.91, 0.87, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Moderate"
+
+[node name="LocalWetLabel" type="Label3D" parent="."]
+position = Vector3(-11.4, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.09, 0.42, 0.47, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Wet"
 
 [node name="Overlay" type="CanvasLayer" parent="."]
 

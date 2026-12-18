@@ -730,9 +730,12 @@ Dictionary RidgeHexGrid::preview_river_channels(const IntArray& downstream, cons
                          runoff_threshold < 0.0f || target_length < 1,
                      Dictionary{}, "Invalid river channel preview inputs.");
   auto terrain = _hydrology_terrain;
+  std::vector<int> wet_ids;
+  wet_ids.reserve(water_tiles.size());
   for (const int index : water_tiles) {
     ERR_FAIL_COND_V_MSG(index < 0 || index >= size, Dictionary{}, "Invalid water tile index.");
     terrain.at(ids[index]).water = true;
+    wet_ids.push_back(ids[index]);
   }
   RiverRouting routing;
   std::map<int, float> weighted_runoff;
@@ -761,14 +764,19 @@ Dictionary RidgeHexGrid::preview_river_channels(const IntArray& downstream, cons
     }
   }
   const auto proximity = river_proximity(terrain, routing);
+  const auto shore_proximity = tile_proximity(terrain, wet_ids);
   FloatArray influence;
+  FloatArray shore_influence;
   for (const int id : ids) {
     const auto value = proximity.find(id);
     influence.push_back(value != proximity.end() ? value->second : 0.0f);
+    const auto shore = shore_proximity.find(id);
+    shore_influence.push_back(shore != shore_proximity.end() ? shore->second : 0.0f);
   }
   Dictionary preview;
   preview["rivers"] = rivers;
   preview["river_proximity"] = influence;
+  preview["shore_proximity"] = shore_influence;
   return preview;
 }
 

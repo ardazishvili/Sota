@@ -96,8 +96,12 @@ static func _check_drainage_stage(grid: HexagonalRidgeHexGrid, biomes: String, s
 	for body: Dictionary in basin_preview.water_features.bodies:
 		water_tiles.append_array(body.tiles)
 	var channels := grid.preview_river_channels(basin_preview.drainage.downstream, runoff, water_tiles, 1.0, 8)
-	if channels.is_empty() or channels.rivers.is_empty() or channels.river_proximity.size() != runoff.size():
+	if channels.is_empty() or channels.rivers.is_empty() or channels.river_proximity.size() != runoff.size() \
+			or channels.shore_proximity.size() != runoff.size():
 		return "stage 7 channel selection did not generate channels or proximity"
+	for index in water_tiles:
+		if not is_equal_approx(channels.shore_proximity[index], 1.0):
+			return "stage 8 shoreline influence did not include a water source"
 	grid.set_river_density(4.0)
 	grid.set_river_length(0.25)
 	if grid.get_drainage_preview() != drainage or grid.get_water_feature_preview() != initial_water:

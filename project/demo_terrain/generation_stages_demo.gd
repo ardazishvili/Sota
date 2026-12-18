@@ -39,6 +39,12 @@ const TEMPERATURE_SCRIPT = preload("res://demo_terrain/generation_temperature.gd
 @onready var _channel_marshes: MeshInstance3D = $ChannelMarshes
 @onready var _channel_overflow: MeshInstance3D = $ChannelOverflow
 @onready var _river_channels: MeshInstance3D = $RiverChannels
+@onready var _local_terrain: HexagonalRidgeHexGrid = $LocalMoistureTerrain
+@onready var _local_shorelines: MeshInstance3D = $LocalMoistureShorelines
+@onready var _local_lakes: MeshInstance3D = $LocalMoistureLakes
+@onready var _local_marshes: MeshInstance3D = $LocalMoistureMarshes
+@onready var _local_overflow: MeshInstance3D = $LocalMoistureOverflow
+@onready var _local_channels: MeshInstance3D = $LocalMoistureChannels
 
 var temperature_field := PackedFloat32Array()
 var atmospheric_moisture_field := PackedFloat32Array()
@@ -46,6 +52,7 @@ var precipitation_field := PackedFloat32Array()
 var drainage_fields := {}
 var basin_fields := {}
 var river_fields := {}
+var local_moisture_fields := {}
 
 
 func _ready() -> void:
@@ -57,6 +64,8 @@ func _ready() -> void:
 	_basin_terrain.climate_overlay_changed.connect(_refresh_basins)
 	_channel_terrain.climate_overlay_changed.connect(_refresh_channels)
 	_channel_terrain.biome_preview_changed.connect(_refresh_channels)
+	_local_terrain.climate_overlay_changed.connect(_refresh_local_moisture)
+	_local_terrain.biome_preview_changed.connect(_refresh_local_moisture)
 	_refresh_base_terrain_colors()
 	_refresh_water_bodies()
 	_refresh_temperature_field()
@@ -64,6 +73,7 @@ func _ready() -> void:
 	_refresh_drainage()
 	_refresh_basins()
 	_refresh_channels()
+	_refresh_local_moisture()
 
 
 func _refresh_base_terrain_colors() -> void:
@@ -133,10 +143,11 @@ func _refresh_basins() -> void:
 
 
 func _apply_basin_colors(grid: HexagonalRidgeHexGrid, shoreline_overlay: MeshInstance3D,
-		fields: Dictionary) -> PackedInt32Array:
+		fields: Dictionary, scalar_field: PackedFloat32Array = PackedFloat32Array(),
+		palette: Array = RUNOFF_COLORS) -> PackedInt32Array:
 	var features: Dictionary = fields.water_features
 	_apply_water_colors(grid, shoreline_overlay, features)
-	_apply_scalar_colors(grid, fields.drainage.normalized_runoff, RUNOFF_COLORS)
+	_apply_scalar_colors(grid, fields.drainage.normalized_runoff if scalar_field.is_empty() else scalar_field, palette)
 	var meshes := grid.get_hex_meshes()
 	var submerged := PackedInt32Array()
 	for basin: Dictionary in features.basins:
@@ -165,18 +176,37 @@ func _refresh_channels() -> void:
 	_set_basin_surface(_channel_terrain, _channel_lakes, river_fields.lake_vertices)
 	_set_basin_surface(_channel_terrain, _channel_marshes, river_fields.marsh_vertices)
 	_draw_overflow_paths(_channel_terrain, _channel_overflow, river_fields.water_features.basins, selected_sources)
-	_draw_river_channels(river_fields)
+	_draw_river_channels(_channel_terrain, _river_channels, river_fields)
 
 
-func _draw_river_channels(fields: Dictionary) -> void:
-	_river_channels.position = _channel_terrain.position
+func _refresh_local_moisture() -> void:
+	local_moisture_fields = _local_terrain.call("get_local_moisture_fields")
+	if local_moisture_fields.is_empty():
+		_apply_water_colors(_local_terrain, _local_shorelines)
+		for overlay in [_local_lakes, _local_marshes, _local_overflow, _local_channels]:
+			overlay.mesh = null
+		return
+	_apply_basin_colors(_local_terrain, _local_shorelines, local_moisture_fields,
+			local_moisture_fields.local_moisture, MOISTURE_COLORS)
+	_set_basin_surface(_local_terrain, _local_lakes, local_moisture_fields.lake_vertices)
+	_set_basin_surface(_local_terrain, _local_marshes, local_moisture_fields.marsh_vertices)
+	var selected := PackedInt32Array()
+	var channels: PackedInt32Array = local_moisture_fields.water_features.rivers
+	for index in range(0, channels.size(), 2):
+		selected.append(channels[index])
+	_draw_overflow_paths(_local_terrain, _local_overflow, local_moisture_fields.water_features.basins, selected)
+	_draw_river_channels(_local_terrain, _local_channels, local_moisture_fields)
+
+
+func _draw_river_channels(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, fields: Dictionary) -> void:
+	overlay.position = grid.position
 	var channels: PackedInt32Array = fields.water_features.rivers
 	if channels.is_empty():
-		_river_channels.mesh = null
+		overlay.mesh = null
 		return
-	var centers := TEMPERATURE_SCRIPT.tile_centers(_channel_terrain.get_biome_preview_tiles())
-	var meshes := _channel_terrain.get_hex_meshes()
-	var diameter := _channel_terrain.get_diameter()
+	var centers := TEMPERATURE_SCRIPT.tile_centers(grid.get_biome_preview_tiles())
+	var meshes := grid.get_hex_meshes()
+	var diameter := grid.get_diameter()
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for index in range(0, channels.size(), 2):
@@ -195,13 +225,13 @@ func _draw_river_channels(fields: Dictionary) -> void:
 		var direction := last - first
 		direction.y = 0.0
 		var half_width := diameter * lerpf(0.035, 0.09, fields.drainage.normalized_runoff[source])
-		half_width *= _channel_terrain.get_river_width_scale()
+		half_width *= grid.get_river_width_scale()
 		var side := direction.normalized().cross(Vector3.UP) * half_width
 		for point: Vector3 in [first - side, last - side, last + side,
 				first - side, last + side, first + side]:
 			mesh.surface_add_vertex(point)
 	mesh.surface_end()
-	_river_channels.mesh = mesh
+	overlay.mesh = mesh
 
 
 func _set_basin_surface(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, vertices: PackedVector3Array) -> void:

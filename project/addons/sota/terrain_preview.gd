@@ -172,6 +172,9 @@ func set_terrain(terrain: Node3D) -> void:
 	var signal_name := "climate_overlay_changed" if _climate else "biome_preview_changed"
 	if is_instance_valid(_terrain) and _terrain.is_connected(signal_name, _queue_refresh):
 		_terrain.disconnect(signal_name, _queue_refresh)
+	if _climate and is_instance_valid(_terrain) and _terrain.has_signal("biome_preview_changed"):
+		if _terrain.is_connected("biome_preview_changed", _queue_refresh):
+			_terrain.disconnect("biome_preview_changed", _queue_refresh)
 	if _water and is_instance_valid(_terrain) and _terrain.has_signal("climate_overlay_changed"):
 		if _terrain.is_connected("climate_overlay_changed", _queue_refresh):
 			_terrain.disconnect("climate_overlay_changed", _queue_refresh)
@@ -183,19 +186,26 @@ func set_terrain(terrain: Node3D) -> void:
 		_terrain = null
 	if is_instance_valid(_terrain):
 		_terrain.connect(signal_name, _queue_refresh)
+		if _climate and _terrain.has_method("get_local_moisture_fields"):
+			_terrain.connect("biome_preview_changed", _queue_refresh)
 		if _water and _terrain.has_method("get_drainage_fields") and _terrain.has_signal("climate_overlay_changed"):
 			_terrain.connect("climate_overlay_changed", _queue_refresh)
 		if _water and _terrain.has_signal("authored_rivers_changed"):
 			_terrain.connect("authored_rivers_changed", _queue_refresh)
-		if _water and _terrain.has_method("get_river_width_scale"):
-			_river_width_slider.set_value_no_signal(_terrain.call("get_river_width_scale"))
-			_update_river_width_label(_river_width_slider.value)
-		if _water and _terrain.has_method("get_river_density"):
-			_river_density_slider.set_value_no_signal(_terrain.call("get_river_density"))
-		if _water and _terrain.has_method("get_river_length"):
-			_river_length_slider.set_value_no_signal(8.0 * float(_terrain.call("get_river_length")))
+		if _water:
+			_sync_river_controls()
 	_orbit = Vector2(0.65, 0.45)
 	_queue_refresh()
+
+
+func _sync_river_controls() -> void:
+	if _terrain.has_method("get_river_width_scale"):
+		_river_width_slider.set_value_no_signal(_terrain.call("get_river_width_scale"))
+		_update_river_width_label(_river_width_slider.value)
+	if _terrain.has_method("get_river_density"):
+		_river_density_slider.set_value_no_signal(_terrain.call("get_river_density"))
+	if _terrain.has_method("get_river_length"):
+		_river_length_slider.set_value_no_signal(8.0 * float(_terrain.call("get_river_length")))
 
 
 func _set_river_width(value: float) -> void:
@@ -258,6 +268,7 @@ func _refresh() -> void:
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
 	var partial_climate := false
 	var atmosphere_available := false
+	var local_moisture_available := false
 	if _climate and terrain_selected and overlay.is_empty() and _terrain.has_method("get_temperature_field"):
 		var field: PackedFloat32Array = _terrain.call("get_temperature_field")
 		if not tiles.is_empty() and field.size() == tiles.size():
@@ -267,13 +278,20 @@ func _refresh() -> void:
 			var humidity: PackedFloat32Array = atmospheric_fields.get("moisture", PackedFloat32Array())
 			var rainfall: PackedFloat32Array = atmospheric_fields.get("precipitation", PackedFloat32Array())
 			atmosphere_available = humidity.size() == tiles.size() and rainfall.size() == tiles.size()
+			var local_fields: Dictionary = _terrain.call("get_local_moisture_fields") \
+					if _terrain.has_method("get_local_moisture_fields") else {}
+			var local_moisture: PackedFloat32Array = local_fields.get("local_moisture", PackedFloat32Array())
+			var final_wet: PackedInt32Array = local_fields.get("wet_tiles", PackedInt32Array())
+			local_moisture_available = atmosphere_available and local_moisture.size() == tiles.size()
 			for index in field.size():
 				var sample := {}
-				if tiles[index][0] != 3:
+				if tiles[index][0] != 3 and not final_wet.has(index):
 					sample["temperature"] = field[index]
 					if atmosphere_available:
 						sample["moisture"] = humidity[index]
 						sample["precipitation"] = rainfall[index]
+					if local_moisture_available:
+						sample["local_moisture"] = local_moisture[index]
 				overlay.append(sample)
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
 	# A live editor may still have the old climate count row after a reload.
@@ -295,6 +313,8 @@ func _refresh() -> void:
 			_create_climate_maps()
 		if atmosphere_available and _scalar_views.size() < 3:
 			_add_scalar_map("Precipitation · Low 0 → High 1", _preview.material_override)
+		if local_moisture_available and _scalar_views.size() < 4:
+			_add_scalar_map("Local moisture · Dry 0 → Wet 1", _preview.material_override)
 		_map_row.visible = ready
 		_view.get_parent().visible = not partial_climate
 		var moisture_column := _scalar_views[1].get_parent() as VBoxContainer
@@ -303,6 +323,8 @@ func _refresh() -> void:
 		moisture_title.text = "Atmospheric moisture · Dry 0 → Wet 1" if atmosphere_available else "Moisture · Dry 0 → Wet 1"
 		if _scalar_views.size() > 2:
 			_scalar_views[2].get_parent().visible = atmosphere_available
+		if _scalar_views.size() > 3:
+			_scalar_views[3].get_parent().visible = local_moisture_available
 	if not ready:
 		if not terrain_selected:
 			_message.text = "Select one ridge hex grid or polyhedron."
@@ -387,6 +409,8 @@ func _refresh() -> void:
 		_river_width_slider.get_parent().visible = show_river_controls
 		_river_density_slider.get_parent().visible = show_river_controls
 		_river_length_slider.get_parent().visible = show_river_controls
+		if show_river_controls:
+			_sync_river_controls()
 
 	var counts := PackedInt32Array()
 	counts.resize(names.size())
@@ -395,6 +419,7 @@ func _refresh() -> void:
 	var temperatures := PackedColorArray()
 	var moistures := PackedColorArray()
 	var precipitation := PackedColorArray()
+	var local_moisture_colors := PackedColorArray()
 	var bounds := AABB()
 	var has_bounds := false
 	for tile_index in tiles.size():
@@ -404,6 +429,7 @@ func _refresh() -> void:
 		var temperature_color := NO_CLIMATE_COLOR
 		var moisture_color := NO_CLIMATE_COLOR
 		var precipitation_color := NO_CLIMATE_COLOR
+		var local_moisture_color := NO_CLIMATE_COLOR
 		if _climate:
 			var climate: Dictionary = overlay[tile_index]
 			category = climate.get("land_cover", 0)
@@ -413,6 +439,8 @@ func _refresh() -> void:
 				moisture_color = _climate_color(climate.moisture, MOISTURE_COLORS)
 			if climate.has("precipitation"):
 				precipitation_color = _climate_color(climate.precipitation, PRECIPITATION_COLORS)
+			if climate.has("local_moisture"):
+				local_moisture_color = _climate_color(climate.local_moisture, MOISTURE_COLORS)
 		elif _water:
 			category = water_categories[tile_index]
 		if not _water and not _climate:
@@ -448,6 +476,8 @@ func _refresh() -> void:
 					moistures.append(moisture_color)
 					if atmosphere_available:
 						precipitation.append(precipitation_color)
+					if local_moisture_available:
+						local_moisture_colors.append(local_moisture_color)
 
 	if _water:
 		counts[0] = water_features.shorelines.size() >> 1
@@ -484,6 +514,8 @@ func _refresh() -> void:
 			_set_scalar_mesh(_scalar_maps[1], arrays, moistures)
 			if atmosphere_available:
 				_set_scalar_mesh(_scalar_maps[2], arrays, precipitation)
+			if local_moisture_available:
+				_set_scalar_mesh(_scalar_maps[3], arrays, local_moisture_colors)
 		_frame_camera()
 
 
