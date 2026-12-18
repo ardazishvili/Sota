@@ -115,6 +115,31 @@ int RidgeHexGrid::get_terrain_log_level() const {
   return _terrain_log_level;
 }
 
+void RidgeHexGrid::generate_terrain(int stage) {
+  ERR_FAIL_COND_MSG(stage != STAGE_BASE_TERRAIN && stage != STAGE_INITIAL_WATER_BODIES &&
+                        stage != STAGE_DRAINAGE_AND_RUNOFF && stage != STAGE_COMPLETE,
+                    "Unsupported terrain generation stage.");
+  _generation_stage = stage;
+  init();
+}
+
+void RidgeHexGrid::set_generation_stage(int stage) {
+  if (_generation_stage != stage) {
+    generate_terrain(stage);
+  }
+}
+
+int RidgeHexGrid::get_generation_stage() const { return _generation_stage; }
+
+void RidgeHexGrid::clear_hydrology() {
+  _hydrology_terrain.clear();
+  _water_features = {};
+  _river_routing.clear();
+  _terminal_basins.clear();
+  _river_proximity.clear();
+  refresh_river_network();
+}
+
 void RidgeHexGrid::init() {
   _skip_hydrology_rebuild_once = false;
   const TerrainPhaseLogger log(_terrain_log_level);
@@ -124,12 +149,7 @@ void RidgeHexGrid::init() {
     _tiles_layout.clear();
     _cube_coord_to_tile_mesh.clear();
     clean_children(*this);
-    _hydrology_terrain.clear();
-    _water_features = {};
-    _river_routing.clear();
-    _terminal_basins.clear();
-    _river_proximity.clear();
-    refresh_river_network();
+    clear_hydrology();
     refresh_climate_overlay();
     emit_signal("biome_preview_changed");
     return;
@@ -143,7 +163,7 @@ void RidgeHexGrid::init() {
   emit_signal("biome_preview_changed");
 }
 
-void RidgeHexGrid::calculate_geometry() {
+void RidgeHexGrid::calculate_base_geometry() {
   _climate_relief_base.clear();
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("tile coordinate mapping", [this] { assign_cube_coordinates_map(); });
@@ -195,6 +215,15 @@ void RidgeHexGrid::calculate_geometry() {
   });
   log.run("shared edge alignment", [this] { align_shared_edges(); });
   log.run("normal calculation", [this] { calculate_normals(); });
+}
+
+void RidgeHexGrid::calculate_geometry() {
+  const TerrainPhaseLogger log(_terrain_log_level);
+  log.run("base terrain", [this] { calculate_base_geometry(); });
+  if (_generation_stage == STAGE_BASE_TERRAIN) {
+    clear_hydrology();
+    return;
+  }
   if (_skip_hydrology_rebuild_once) {
     _skip_hydrology_rebuild_once = false;
   } else {
@@ -260,8 +289,23 @@ bool RidgeHexGrid::promote_terminal_lakes_to_water_tiles() {
 }
 
 void RidgeHexGrid::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("generate_terrain", "stage"), &RidgeHexGrid::generate_terrain);
+  ClassDB::bind_method(D_METHOD("set_generation_stage", "stage"), &RidgeHexGrid::set_generation_stage);
+  ClassDB::bind_method(D_METHOD("get_generation_stage"), &RidgeHexGrid::get_generation_stage);
+  ADD_PROPERTY(PropertyInfo(Variant::INT, "generation_stage", PROPERTY_HINT_ENUM,
+                            "Base terrain:1,Initial water bodies:2,Drainage and runoff:5,Complete terrain:11"),
+               "set_generation_stage", "get_generation_stage");
+  BIND_CONSTANT(STAGE_BASE_TERRAIN);
+  BIND_CONSTANT(STAGE_INITIAL_WATER_BODIES);
+  BIND_CONSTANT(STAGE_DRAINAGE_AND_RUNOFF);
+  BIND_CONSTANT(STAGE_COMPLETE);
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
+  ClassDB::bind_method(D_METHOD("get_drainage_preview"), &RidgeHexGrid::get_drainage_preview);
+  ClassDB::bind_method(D_METHOD("preview_terminal_basins", "runoff", "marsh_threshold", "lake_threshold"),
+                       &RidgeHexGrid::preview_terminal_basins);
+  ClassDB::bind_method(D_METHOD("preview_river_channels", "downstream", "runoff", "water_tiles", "runoff_threshold",
+                               "target_length"), &RidgeHexGrid::preview_river_channels);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
   ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
   ClassDB::bind_method(D_METHOD("set_river_width_scale", "scale"), &RidgeHexGrid::set_river_width_scale);
@@ -559,8 +603,10 @@ void RidgeHexGrid::set_river_density(float density) {
   const float value = std::clamp(density, 0.25f, 4.0f);
   if (std::abs(_river_density - value) > 0.0001f) {
     _river_density = value;
-    rebuild_hydrology_terrain();
-    refresh_river_network();
+    if (_generation_stage == STAGE_COMPLETE) {
+      rebuild_hydrology_terrain();
+      refresh_river_network();
+    }
     emit_signal("biome_preview_changed");
   }
 }
@@ -569,8 +615,10 @@ void RidgeHexGrid::set_river_length(float length) {
   const float value = std::clamp(length, 0.25f, 4.0f);
   if (std::abs(_river_length - value) > 0.0001f) {
     _river_length = value;
-    rebuild_hydrology_terrain();
-    refresh_river_network();
+    if (_generation_stage == STAGE_COMPLETE) {
+      rebuild_hydrology_terrain();
+      refresh_river_network();
+    }
     emit_signal("biome_preview_changed");
   }
 }
@@ -610,7 +658,7 @@ void RidgeHexGrid::refresh_river_network() {
   });
 }
 
-Dictionary RidgeHexGrid::get_water_feature_preview() const {
+std::vector<int> RidgeHexGrid::terrain_tile_ids() const {
   std::vector<int> ids;
   ids.reserve(_hydrology_terrain.size());
   if (!_col_row_layout.empty()) {
@@ -620,11 +668,127 @@ Dictionary RidgeHexGrid::get_water_feature_preview() const {
       }
     }
   }
-  return make_water_feature_preview(_water_features, _river_routing, ids, _terminal_basins);
+  return ids;
+}
+
+Dictionary RidgeHexGrid::get_water_feature_preview() const {
+  return make_water_feature_preview(_water_features, _river_routing, terrain_tile_ids(), _terminal_basins);
+}
+
+Dictionary RidgeHexGrid::get_drainage_preview() const {
+  const auto ids = _generation_stage == STAGE_DRAINAGE_AND_RUNOFF || !_river_routing.empty()
+                       ? terrain_tile_ids() : std::vector<int>{};
+  return make_drainage_preview(_river_routing, ids);
+}
+
+Dictionary RidgeHexGrid::preview_terminal_basins(const FloatArray& runoff, float marsh_threshold,
+                                                 float lake_threshold) const {
+  ERR_FAIL_COND_V_MSG(_generation_stage != STAGE_DRAINAGE_AND_RUNOFF, Dictionary{},
+                      "Basin preview requires the drainage and runoff stage.");
+  const auto ids = terrain_tile_ids();
+  ERR_FAIL_COND_V_MSG(runoff.size() != static_cast<int64_t>(ids.size()) || !std::isfinite(marsh_threshold) ||
+                         !std::isfinite(lake_threshold) || marsh_threshold < 0.0f || lake_threshold < marsh_threshold,
+                     Dictionary{}, "Invalid basin runoff field or thresholds.");
+  std::map<int, float> weighted_runoff;
+  for (std::size_t index = 0; index < ids.size(); ++index) {
+    const float value = runoff[index];
+    ERR_FAIL_COND_V_MSG(!std::isfinite(value) || value < 0.0f, Dictionary{},
+                        "Basin runoff must be finite and nonnegative.");
+    weighted_runoff.emplace(ids[index], value);
+  }
+  auto terrain = _hydrology_terrain;
+  auto routing = _river_routing;
+  const auto basins = build_terminal_basins(terrain, routing, marsh_threshold, lake_threshold, weighted_runoff);
+  for (auto& [id, flow] : routing) {
+    flow.river = false;
+  }
+  const auto water_features = classify_water_features(terrain, TerrainTopology::Bounded);
+  std::map<int, const SotaMesh*> tiles;
+  for (const auto& row : _tiles_layout) {
+    for (const auto* tile : row) {
+      const auto mesh = tile->mesh();
+      tiles.emplace(mesh->get_id(), mesh->inner_mesh());
+    }
+  }
+  const auto surfaces = make_basin_surfaces(basins, tiles);
+  Dictionary preview;
+  preview["water_features"] = make_water_feature_preview(water_features, routing, ids, basins, true);
+  preview["drainage"] = make_drainage_preview(routing, ids);
+  preview["lake_vertices"] = surfaces.lakes;
+  preview["marsh_vertices"] = surfaces.marshes;
+  return preview;
+}
+
+Dictionary RidgeHexGrid::preview_river_channels(const IntArray& downstream, const FloatArray& runoff,
+                                                const IntArray& water_tiles, float runoff_threshold,
+                                                int target_length) const {
+  ERR_FAIL_COND_V_MSG(_generation_stage != STAGE_DRAINAGE_AND_RUNOFF, Dictionary{},
+                      "River channel preview requires the drainage and runoff stage.");
+  const auto ids = terrain_tile_ids();
+  const auto size = static_cast<int64_t>(ids.size());
+  ERR_FAIL_COND_V_MSG(downstream.size() != size || runoff.size() != size || !std::isfinite(runoff_threshold) ||
+                         runoff_threshold < 0.0f || target_length < 1,
+                     Dictionary{}, "Invalid river channel preview inputs.");
+  auto terrain = _hydrology_terrain;
+  std::vector<int> wet_ids;
+  wet_ids.reserve(water_tiles.size());
+  for (const int index : water_tiles) {
+    ERR_FAIL_COND_V_MSG(index < 0 || index >= size, Dictionary{}, "Invalid water tile index.");
+    terrain.at(ids[index]).water = true;
+    wet_ids.push_back(ids[index]);
+  }
+  RiverRouting routing;
+  std::map<int, float> weighted_runoff;
+  std::map<int, int> indices;
+  for (int index = 0; index < size; ++index) {
+    const int next = downstream[index];
+    const float value = runoff[index];
+    ERR_FAIL_COND_V_MSG(next < -1 || next >= size || next == index || !std::isfinite(value) || value < 0.0f,
+                        Dictionary{}, "Invalid downstream link or runoff value.");
+    const int id = ids[index];
+    indices.emplace(id, index);
+    if (!terrain.at(id).water || next >= 0) {
+      auto& flow = routing[id];
+      if (next >= 0) {
+        flow.downstream = ids[next];
+      }
+      weighted_runoff.emplace(id, value);
+    }
+  }
+  select_river_channels(routing, runoff_threshold, target_length, weighted_runoff);
+  IntArray rivers;
+  for (const auto& [id, flow] : routing) {
+    if (flow.river) {
+      rivers.push_back(indices.at(id));
+      rivers.push_back(indices.at(*flow.downstream));
+    }
+  }
+  const auto proximity = river_proximity(terrain, routing);
+  const auto shore_proximity = tile_proximity(terrain, wet_ids);
+  FloatArray influence;
+  FloatArray shore_influence;
+  for (const int id : ids) {
+    const auto value = proximity.find(id);
+    influence.push_back(value != proximity.end() ? value->second : 0.0f);
+    const auto shore = shore_proximity.find(id);
+    shore_influence.push_back(shore != shore_proximity.end() ? shore->second : 0.0f);
+  }
+  Dictionary preview;
+  preview["rivers"] = rivers;
+  preview["river_proximity"] = influence;
+  preview["shore_proximity"] = shore_influence;
+  return preview;
 }
 
 void RidgeHexGrid::rebuild_hydrology_terrain() {
-  _hydrology_terrain.clear();
+  if (_generation_stage == STAGE_BASE_TERRAIN) {
+    return;
+  }
+  if (_generation_stage < STAGE_COMPLETE) {
+    clear_hydrology();
+  } else {
+    _hydrology_terrain.clear();
+  }
   for (const auto& row : _tiles_layout) {
     for (auto* tile_ptr : row) {
       auto* tile = static_cast<BiomeTile*>(tile_ptr);
@@ -639,6 +803,15 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
       }
       _hydrology_terrain.emplace(mesh->get_id(), std::move(input));
     }
+  }
+  if (_generation_stage == STAGE_INITIAL_WATER_BODIES) {
+    _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
+    return;
+  }
+  if (_generation_stage == STAGE_DRAINAGE_AND_RUNOFF) {
+    _river_routing = route_rivers(_hydrology_terrain, std::numeric_limits<std::size_t>::max());
+    _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
+    return;
   }
   _river_routing = route_rivers(_hydrology_terrain);
   _terminal_basins = build_terminal_basins(_hydrology_terrain, _river_routing);
@@ -715,6 +888,11 @@ float RidgeHexGrid::climate_river_proximity(int id, const Vector3& center) const
 }
 
 void RidgeHexGrid::refresh_climate_overlay() {
+  if (_generation_stage < STAGE_COMPLETE) {
+    _climate_overlay.clear();
+    emit_signal("climate_overlay_changed");
+    return;
+  }
   const bool restored_relief = restore_climate_relief();
   std::vector<std::pair<SotaMesh*, LandCover>> relief_candidates;
   std::uint64_t tile_count = 0;

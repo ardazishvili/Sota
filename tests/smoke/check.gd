@@ -1,6 +1,7 @@
 extends Node
 
 const RIVER_CHECK = preload("res://rivers.gd")
+const GENERATION_STAGES_CHECK = preload("res://generation_stages.gd")
 const HONEYCOMB_SCENE = "res://honeycomb.tscn"
 const EXPECTED_CELL_COUNT = 6
 
@@ -54,6 +55,10 @@ func _ready() -> void:
 	var river_error := RIVER_CHECK.run(self)
 	if not river_error.is_empty():
 		fail(river_error)
+		return
+	var generation_error := GENERATION_STAGES_CHECK.run(self)
+	if not generation_error.is_empty():
+		fail(generation_error)
 		return
 
 	print("Sota runtime check passed")

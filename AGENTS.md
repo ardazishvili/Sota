@@ -2,13 +2,16 @@
 
 ## Build approval
 
-Before starting any local build, ask the user for explicit approval and wait
-for their answer. State the exact command you want to run. This applies to
-full and incremental builds and to test scripts or other commands that compile
-code as part of their execution.
+Local builds may run without asking for approval when the number of updated
+files is 30 or fewer. If more than 30 files have been updated, ask the user
+for explicit approval before starting a local build and wait for their answer.
+State the exact command you want to run. This applies to full and incremental
+builds and to test scripts or other commands that compile code as part of
+their execution.
 
-A request to implement, fix, or verify an issue does not authorize a build.
-Continue with code inspection and static checks while waiting for approval.
+When build approval is required, a request to implement, fix, or verify an
+issue does not authorize a build. Continue with code inspection and static
+checks while waiting for approval.
 
 ## Planning issue work
 
