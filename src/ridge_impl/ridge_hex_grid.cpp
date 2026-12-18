@@ -304,6 +304,8 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_drainage_preview"), &RidgeHexGrid::get_drainage_preview);
   ClassDB::bind_method(D_METHOD("preview_terminal_basins", "runoff", "marsh_threshold", "lake_threshold"),
                        &RidgeHexGrid::preview_terminal_basins);
+  ClassDB::bind_method(D_METHOD("preview_river_channels", "downstream", "runoff", "water_tiles", "runoff_threshold",
+                               "target_length"), &RidgeHexGrid::preview_river_channels);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
   ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
   ClassDB::bind_method(D_METHOD("set_river_width_scale", "scale"), &RidgeHexGrid::set_river_width_scale);
@@ -601,8 +603,10 @@ void RidgeHexGrid::set_river_density(float density) {
   const float value = std::clamp(density, 0.25f, 4.0f);
   if (std::abs(_river_density - value) > 0.0001f) {
     _river_density = value;
-    rebuild_hydrology_terrain();
-    refresh_river_network();
+    if (_generation_stage == STAGE_COMPLETE) {
+      rebuild_hydrology_terrain();
+      refresh_river_network();
+    }
     emit_signal("biome_preview_changed");
   }
 }
@@ -611,8 +615,10 @@ void RidgeHexGrid::set_river_length(float length) {
   const float value = std::clamp(length, 0.25f, 4.0f);
   if (std::abs(_river_length - value) > 0.0001f) {
     _river_length = value;
-    rebuild_hydrology_terrain();
-    refresh_river_network();
+    if (_generation_stage == STAGE_COMPLETE) {
+      rebuild_hydrology_terrain();
+      refresh_river_network();
+    }
     emit_signal("biome_preview_changed");
   }
 }
@@ -710,6 +716,59 @@ Dictionary RidgeHexGrid::preview_terminal_basins(const FloatArray& runoff, float
   preview["drainage"] = make_drainage_preview(routing, ids);
   preview["lake_vertices"] = surfaces.lakes;
   preview["marsh_vertices"] = surfaces.marshes;
+  return preview;
+}
+
+Dictionary RidgeHexGrid::preview_river_channels(const IntArray& downstream, const FloatArray& runoff,
+                                                const IntArray& water_tiles, float runoff_threshold,
+                                                int target_length) const {
+  ERR_FAIL_COND_V_MSG(_generation_stage != STAGE_DRAINAGE_AND_RUNOFF, Dictionary{},
+                      "River channel preview requires the drainage and runoff stage.");
+  const auto ids = terrain_tile_ids();
+  const auto size = static_cast<int64_t>(ids.size());
+  ERR_FAIL_COND_V_MSG(downstream.size() != size || runoff.size() != size || !std::isfinite(runoff_threshold) ||
+                         runoff_threshold < 0.0f || target_length < 1,
+                     Dictionary{}, "Invalid river channel preview inputs.");
+  auto terrain = _hydrology_terrain;
+  for (const int index : water_tiles) {
+    ERR_FAIL_COND_V_MSG(index < 0 || index >= size, Dictionary{}, "Invalid water tile index.");
+    terrain.at(ids[index]).water = true;
+  }
+  RiverRouting routing;
+  std::map<int, float> weighted_runoff;
+  std::map<int, int> indices;
+  for (int index = 0; index < size; ++index) {
+    const int next = downstream[index];
+    const float value = runoff[index];
+    ERR_FAIL_COND_V_MSG(next < -1 || next >= size || next == index || !std::isfinite(value) || value < 0.0f,
+                        Dictionary{}, "Invalid downstream link or runoff value.");
+    const int id = ids[index];
+    indices.emplace(id, index);
+    if (!terrain.at(id).water || next >= 0) {
+      auto& flow = routing[id];
+      if (next >= 0) {
+        flow.downstream = ids[next];
+      }
+      weighted_runoff.emplace(id, value);
+    }
+  }
+  select_river_channels(routing, runoff_threshold, target_length, weighted_runoff);
+  IntArray rivers;
+  for (const auto& [id, flow] : routing) {
+    if (flow.river) {
+      rivers.push_back(indices.at(id));
+      rivers.push_back(indices.at(*flow.downstream));
+    }
+  }
+  const auto proximity = river_proximity(terrain, routing);
+  FloatArray influence;
+  for (const int id : ids) {
+    const auto value = proximity.find(id);
+    influence.push_back(value != proximity.end() ? value->second : 0.0f);
+  }
+  Dictionary preview;
+  preview["rivers"] = rivers;
+  preview["river_proximity"] = influence;
   return preview;
 }
 

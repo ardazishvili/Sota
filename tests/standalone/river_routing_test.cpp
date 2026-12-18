@@ -61,6 +61,26 @@ TEST_CASE("Terrain with only water has no river routes") {
   CHECK(route_rivers(terrain).empty());
 }
 
+TEST_CASE("Channel selection uses weighted runoff while preserving drainage") {
+  RiverRouting routing{{0, {2, 8, false}}, {1, {2, 1, false}}, {2, {3, 10, false}}};
+  const std::map<int, float> runoff{{0, 0.2f}, {1, 0.9f}, {2, 1.1f}};
+
+  select_river_channels(routing, 1.0, 2, runoff);
+  CHECK_FALSE(routing.at(0).river);
+  CHECK(routing.at(1).river);
+  CHECK(routing.at(2).river);
+  CHECK(routing.at(0).downstream == 2);
+  CHECK(routing.at(0).runoff == 8);
+
+  select_river_channels(routing, 1.0, 1, runoff);
+  CHECK_FALSE(routing.at(0).river);
+  CHECK_FALSE(routing.at(1).river);
+  CHECK(routing.at(2).river);
+
+  select_river_channels(routing, 2.0, 2, runoff);
+  CHECK_FALSE(routing.at(2).river);
+}
+
 TEST_CASE("River proximity reaches two land steps and does not cross water") {
   const HydrologyTerrain terrain{
       {0, {3, false, false, {1, 5}}},

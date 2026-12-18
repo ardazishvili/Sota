@@ -6,6 +6,8 @@
 [ext_resource type="Script" path="res://demo_terrain/generation_atmosphere.gd" id="4_atmosphere"]
 [ext_resource type="Script" path="res://demo_terrain/generation_drainage.gd" id="5_drainage"]
 [ext_resource type="Script" path="res://demo_terrain/generation_basins.gd" id="6_basins"]
+[ext_resource type="Script" path="res://demo_terrain/generation_channels.gd" id="7_channels"]
+[ext_resource type="Script" path="res://demo_terrain/generation_basin_settings.gd" id="8_basin_settings"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
@@ -38,6 +40,9 @@ temperature_frequency = 0.22
 moisture_frequency = 0.25
 elevation_cooling = 0.4
 
+[sub_resource type="Resource" id="BasinSettings_demo"]
+script = ExtResource("8_basin_settings")
+
 [sub_resource type="StandardMaterial3D" id="Material_shoreline"]
 shading_mode = 0
 cull_mode = 2
@@ -65,6 +70,12 @@ shading_mode = 0
 cull_mode = 2
 no_depth_test = true
 albedo_color = Color(1, 0.63, 0.25, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_river_channels"]
+shading_mode = 0
+cull_mode = 2
+no_depth_test = true
+albedo_color = Color(0.35, 0.78, 1, 1)
 
 [node name="GenerationStagesDemo" type="Node3D"]
 script = ExtResource("1_demo")
@@ -170,6 +181,25 @@ _size = 4
 [node name="BasinTerrain" type="HexagonalRidgeHexGrid" parent="."]
 position = Vector3(0.9359, 0, 7.8)
 script = ExtResource("6_basins")
+basin_settings = SubResource("BasinSettings_demo")
+generation_stage = 5
+biome_settings = SubResource("BiomeSettings_demo")
+climate_settings = SubResource("ClimateSettings_temperature")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+ridge_top_offset = 0.85
+ridge_bottom_offset = -0.15
+noise_biomes = SubResource("FastNoiseLite_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+noise_mountain_water = SubResource("FastNoiseLite_ridges")
+_divisions = 6
+_shader = ExtResource("2_stage")
+_size = 4
+
+[node name="ChannelTerrain" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(-7.8641, 0, 7.8)
+script = ExtResource("7_channels")
+basin_settings = SubResource("BasinSettings_demo")
 generation_stage = 5
 biome_settings = SubResource("BiomeSettings_demo")
 climate_settings = SubResource("ClimateSettings_temperature")
@@ -222,6 +252,30 @@ cast_shadow = 0
 
 [node name="OverflowPaths" type="MeshInstance3D" parent="."]
 material_override = SubResource("Material_overflow")
+cast_shadow = 0
+
+[node name="ChannelShorelines" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_shoreline")
+cast_shadow = 0
+
+[node name="ChannelArrows" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_drainage")
+cast_shadow = 0
+
+[node name="ChannelLakes" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_generated_lake")
+cast_shadow = 0
+
+[node name="ChannelMarshes" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_generated_marsh")
+cast_shadow = 0
+
+[node name="ChannelOverflow" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_overflow")
+cast_shadow = 0
+
+[node name="RiverChannels" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_river_channels")
 cast_shadow = 0
 
 [node name="BaseTerrainLabel" type="Label3D" parent="."]
@@ -421,6 +475,42 @@ font_size = 29
 outline_size = 0
 pixel_size = 0.014
 text = "Overflow"
+
+[node name="ChannelArrow" type="Label3D" parent="."]
+position = Vector3(0, 0.5, 10.8)
+billboard = 1
+modulate = Color(0.88, 0.92, 0.98, 1)
+font_size = 72
+outline_size = 0
+pixel_size = 0.016
+text = "←"
+
+[node name="ChannelLabel" type="Label3D" parent="."]
+position = Vector3(-4.4, 0.4, 6.9)
+billboard = 1
+modulate = Color(0.94, 0.96, 1, 1)
+font_size = 38
+outline_size = 0
+pixel_size = 0.014
+text = "7  River channel selection"
+
+[node name="SelectedRiverLabel" type="Label3D" parent="."]
+position = Vector3(-5.3, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.35, 0.78, 1, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Selected river"
+
+[node name="UnselectedDrainageLabel" type="Label3D" parent="."]
+position = Vector3(-3.1, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.97, 0.98, 1, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Other drainage"
 
 [node name="Overlay" type="CanvasLayer" parent="."]
 

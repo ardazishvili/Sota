@@ -66,6 +66,8 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Dictionary get_water_feature_preview() const;
   Dictionary get_drainage_preview() const;
   Dictionary preview_terminal_basins(const FloatArray& runoff, float marsh_threshold, float lake_threshold) const;
+  Dictionary preview_river_channels(const IntArray& downstream, const FloatArray& runoff, const IntArray& water_tiles,
+                                    float runoff_threshold, int target_length) const;
   void set_render_rivers(bool enabled);
   bool get_render_rivers() const;
   void set_hex_edge_rivers(bool enabled);

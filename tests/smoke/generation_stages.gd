@@ -92,4 +92,14 @@ static func _check_drainage_stage(grid: HexagonalRidgeHexGrid, biomes: String, s
 		return "stage 6 basin preview did not preserve drainage layout or selected rivers too early"
 	if grid.get_drainage_preview() != drainage or grid.get_water_feature_preview() != initial_water:
 		return "stage 6 basin preview changed stage 5 routing or initial water classification"
+	var water_tiles := PackedInt32Array()
+	for body: Dictionary in basin_preview.water_features.bodies:
+		water_tiles.append_array(body.tiles)
+	var channels := grid.preview_river_channels(basin_preview.drainage.downstream, runoff, water_tiles, 1.0, 8)
+	if channels.is_empty() or channels.rivers.is_empty() or channels.river_proximity.size() != runoff.size():
+		return "stage 7 channel selection did not generate channels or proximity"
+	grid.set_river_density(4.0)
+	grid.set_river_length(0.25)
+	if grid.get_drainage_preview() != drainage or grid.get_water_feature_preview() != initial_water:
+		return "stage 7 channel controls changed stage 5 drainage or initial water classification"
 	return ""
