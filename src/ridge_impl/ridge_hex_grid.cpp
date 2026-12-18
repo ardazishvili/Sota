@@ -302,6 +302,8 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
   ClassDB::bind_method(D_METHOD("get_drainage_preview"), &RidgeHexGrid::get_drainage_preview);
+  ClassDB::bind_method(D_METHOD("preview_terminal_basins", "runoff", "marsh_threshold", "lake_threshold"),
+                       &RidgeHexGrid::preview_terminal_basins);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
   ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
   ClassDB::bind_method(D_METHOD("set_river_width_scale", "scale"), &RidgeHexGrid::set_river_width_scale);
@@ -650,7 +652,7 @@ void RidgeHexGrid::refresh_river_network() {
   });
 }
 
-Dictionary RidgeHexGrid::get_water_feature_preview() const {
+std::vector<int> RidgeHexGrid::terrain_tile_ids() const {
   std::vector<int> ids;
   ids.reserve(_hydrology_terrain.size());
   if (!_col_row_layout.empty()) {
@@ -660,36 +662,54 @@ Dictionary RidgeHexGrid::get_water_feature_preview() const {
       }
     }
   }
-  return make_water_feature_preview(_water_features, _river_routing, ids, _terminal_basins);
+  return ids;
+}
+
+Dictionary RidgeHexGrid::get_water_feature_preview() const {
+  return make_water_feature_preview(_water_features, _river_routing, terrain_tile_ids(), _terminal_basins);
 }
 
 Dictionary RidgeHexGrid::get_drainage_preview() const {
-  IntArray downstream;
-  IntArray runoff;
-  if (_generation_stage == STAGE_DRAINAGE_AND_RUNOFF || !_river_routing.empty()) {
-    std::map<int, int> indices;
-    int index = 0;
-    for (const auto& row : _tiles_layout) {
-      for (const auto* tile : row) {
-        indices.emplace(tile->mesh()->get_id(), index++);
-      }
-    }
-    for (const auto& row : _tiles_layout) {
-      for (const auto* tile : row) {
-        const auto flow = _river_routing.find(tile->mesh()->get_id());
-        if (flow == _river_routing.end()) {
-          downstream.push_back(-1);
-          runoff.push_back(0);
-          continue;
-        }
-        downstream.push_back(flow->second.downstream ? indices.at(*flow->second.downstream) : -1);
-        runoff.push_back(static_cast<int>(flow->second.runoff));
-      }
+  const auto ids = _generation_stage == STAGE_DRAINAGE_AND_RUNOFF || !_river_routing.empty()
+                       ? terrain_tile_ids() : std::vector<int>{};
+  return make_drainage_preview(_river_routing, ids);
+}
+
+Dictionary RidgeHexGrid::preview_terminal_basins(const FloatArray& runoff, float marsh_threshold,
+                                                 float lake_threshold) const {
+  ERR_FAIL_COND_V_MSG(_generation_stage != STAGE_DRAINAGE_AND_RUNOFF, Dictionary{},
+                      "Basin preview requires the drainage and runoff stage.");
+  const auto ids = terrain_tile_ids();
+  ERR_FAIL_COND_V_MSG(runoff.size() != static_cast<int64_t>(ids.size()) || !std::isfinite(marsh_threshold) ||
+                         !std::isfinite(lake_threshold) || marsh_threshold < 0.0f || lake_threshold < marsh_threshold,
+                     Dictionary{}, "Invalid basin runoff field or thresholds.");
+  std::map<int, float> weighted_runoff;
+  for (std::size_t index = 0; index < ids.size(); ++index) {
+    const float value = runoff[index];
+    ERR_FAIL_COND_V_MSG(!std::isfinite(value) || value < 0.0f, Dictionary{},
+                        "Basin runoff must be finite and nonnegative.");
+    weighted_runoff.emplace(ids[index], value);
+  }
+  auto terrain = _hydrology_terrain;
+  auto routing = _river_routing;
+  const auto basins = build_terminal_basins(terrain, routing, marsh_threshold, lake_threshold, weighted_runoff);
+  for (auto& [id, flow] : routing) {
+    flow.river = false;
+  }
+  const auto water_features = classify_water_features(terrain, TerrainTopology::Bounded);
+  std::map<int, const SotaMesh*> tiles;
+  for (const auto& row : _tiles_layout) {
+    for (const auto* tile : row) {
+      const auto mesh = tile->mesh();
+      tiles.emplace(mesh->get_id(), mesh->inner_mesh());
     }
   }
+  const auto surfaces = make_basin_surfaces(basins, tiles);
   Dictionary preview;
-  preview["downstream"] = downstream;
-  preview["runoff"] = runoff;
+  preview["water_features"] = make_water_feature_preview(water_features, routing, ids, basins, true);
+  preview["drainage"] = make_drainage_preview(routing, ids);
+  preview["lake_vertices"] = surfaces.lakes;
+  preview["marsh_vertices"] = surfaces.marshes;
   return preview;
 }
 

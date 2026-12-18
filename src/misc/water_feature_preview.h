@@ -17,6 +17,9 @@ using godot::Dictionary;
 
 // Tile indices refer to the order returned by get_biome_preview_tiles().
 Dictionary make_water_feature_preview(const WaterFeatures& features, const RiverRouting& routing,
-                                      const std::vector<int>& tile_ids, const std::vector<TerminalBasin>& basins);
+                                      const std::vector<int>& tile_ids, const std::vector<TerminalBasin>& basins,
+                                      bool include_lake_basins = false);
+
+Dictionary make_drainage_preview(const RiverRouting& routing, const std::vector<int>& tile_ids);
 
 }  // namespace sota

@@ -65,6 +65,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Array get_biome_preview_tiles() const;
   Dictionary get_water_feature_preview() const;
   Dictionary get_drainage_preview() const;
+  Dictionary preview_terminal_basins(const FloatArray& runoff, float marsh_threshold, float lake_threshold) const;
   void set_render_rivers(bool enabled);
   bool get_render_rivers() const;
   void set_hex_edge_rivers(bool enabled);
@@ -206,6 +207,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void assign_neighbours(const GroupOfRidgeMeshes& group);
   void calculate_base_geometry();
   void clear_hydrology();
+  std::vector<int> terrain_tile_ids() const;
   void align_shared_edges();
   void refresh_river_network();
   bool restore_climate_relief();

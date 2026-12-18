@@ -12,6 +12,8 @@ const LAKE_COLOR := Color("54b5b4")
 const TEMPERATURE_COLORS := [Color("3869b5"), Color("f3df9c"), Color("b73326")]
 const MOISTURE_COLORS := [Color("b5783c"), Color("dce8de"), Color("176b79")]
 const RUNOFF_COLORS := [Color("a58b5e"), Color("65a2b3"), Color("264d86")]
+const GENERATED_LAKE_COLOR := Color("47a6d9")
+const MARSH_COLOR := Color("849f4e")
 const TEMPERATURE_SCRIPT = preload("res://demo_terrain/generation_temperature.gd")
 
 @onready var _base_terrain: HexagonalRidgeHexGrid = $BaseTerrain
@@ -24,11 +26,18 @@ const TEMPERATURE_SCRIPT = preload("res://demo_terrain/generation_temperature.gd
 @onready var _drainage_terrain: HexagonalRidgeHexGrid = $DrainageTerrain
 @onready var _drainage_shorelines: MeshInstance3D = $DrainageShorelines
 @onready var _drainage_arrows: MeshInstance3D = $DrainageArrows
+@onready var _basin_terrain: HexagonalRidgeHexGrid = $BasinTerrain
+@onready var _basin_shorelines: MeshInstance3D = $BasinShorelines
+@onready var _basin_arrows: MeshInstance3D = $BasinArrows
+@onready var _generated_lakes: MeshInstance3D = $GeneratedLakes
+@onready var _generated_marshes: MeshInstance3D = $GeneratedMarshes
+@onready var _overflow_paths: MeshInstance3D = $OverflowPaths
 
 var temperature_field := PackedFloat32Array()
 var atmospheric_moisture_field := PackedFloat32Array()
 var precipitation_field := PackedFloat32Array()
 var drainage_fields := {}
+var basin_fields := {}
 
 
 func _ready() -> void:
@@ -37,11 +46,13 @@ func _ready() -> void:
 	_temperature_terrain.climate_overlay_changed.connect(_refresh_temperature_field)
 	_atmosphere_terrain.climate_overlay_changed.connect(_refresh_atmosphere)
 	_drainage_terrain.climate_overlay_changed.connect(_refresh_drainage)
+	_basin_terrain.climate_overlay_changed.connect(_refresh_basins)
 	_refresh_base_terrain_colors()
 	_refresh_water_bodies()
 	_refresh_temperature_field()
 	_refresh_atmosphere()
 	_refresh_drainage()
+	_refresh_basins()
 
 
 func _refresh_base_terrain_colors() -> void:
@@ -61,9 +72,11 @@ func _refresh_water_bodies() -> void:
 	_apply_water_colors(_initial_water_bodies, _shorelines)
 
 
-func _apply_water_colors(grid: HexagonalRidgeHexGrid, shoreline_overlay: MeshInstance3D) -> void:
+func _apply_water_colors(grid: HexagonalRidgeHexGrid, shoreline_overlay: MeshInstance3D,
+		features: Dictionary = {}) -> void:
 	_apply_biome_colors(grid)
-	var features := grid.get_water_feature_preview()
+	if features.is_empty():
+		features = grid.get_water_feature_preview()
 	var meshes := grid.get_hex_meshes()
 	for body: Dictionary in features.bodies:
 		var color := OCEAN_COLOR if body.ocean else LAKE_COLOR
@@ -91,19 +104,80 @@ func _refresh_drainage() -> void:
 	_apply_water_colors(_drainage_terrain, _drainage_shorelines)
 	drainage_fields = _drainage_terrain.call("get_drainage_fields")
 	_apply_scalar_colors(_drainage_terrain, drainage_fields.normalized_runoff, RUNOFF_COLORS)
-	_draw_drainage_arrows(drainage_fields)
+	_draw_drainage_arrows(_drainage_terrain, _drainage_arrows, drainage_fields)
 
 
-func _draw_drainage_arrows(fields: Dictionary) -> void:
-	_drainage_arrows.position = _drainage_terrain.position
-	var centers := TEMPERATURE_SCRIPT.tile_centers(_drainage_terrain.get_biome_preview_tiles())
-	var meshes := _drainage_terrain.get_hex_meshes()
-	var diameter := _drainage_terrain.get_diameter()
+func _refresh_basins() -> void:
+	basin_fields = _basin_terrain.call("get_basin_fields")
+	if basin_fields.is_empty():
+		_apply_water_colors(_basin_terrain, _basin_shorelines)
+		for overlay in [_basin_arrows, _generated_lakes, _generated_marshes, _overflow_paths]:
+			overlay.mesh = null
+		return
+	var features: Dictionary = basin_fields.water_features
+	_apply_water_colors(_basin_terrain, _basin_shorelines, features)
+	_apply_scalar_colors(_basin_terrain, basin_fields.drainage.normalized_runoff, RUNOFF_COLORS)
+	var meshes := _basin_terrain.get_hex_meshes()
+	var submerged := PackedInt32Array()
+	for basin: Dictionary in features.basins:
+		var color := MARSH_COLOR if basin.marsh else GENERATED_LAKE_COLOR
+		for index: int in basin.tiles:
+			var material := meshes[index].material as ShaderMaterial
+			material.set_shader_parameter("biome_color", color)
+			submerged.append(index)
+	_draw_drainage_arrows(_basin_terrain, _basin_arrows, basin_fields.drainage, submerged)
+	_set_basin_surface(_generated_lakes, basin_fields.lake_vertices)
+	_set_basin_surface(_generated_marshes, basin_fields.marsh_vertices)
+	_draw_overflow_paths(features.basins)
+
+
+func _set_basin_surface(overlay: MeshInstance3D, vertices: PackedVector3Array) -> void:
+	overlay.position = _basin_terrain.position
+	if vertices.is_empty():
+		overlay.mesh = null
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	overlay.mesh = mesh
+
+
+func _draw_overflow_paths(basins: Array) -> void:
+	var centers := TEMPERATURE_SCRIPT.tile_centers(_basin_terrain.get_biome_preview_tiles())
+	var diameter := _basin_terrain.get_diameter()
+	var mesh := ImmediateMesh.new()
+	var has_overflow := false
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	for basin: Dictionary in basins:
+		var path: PackedInt32Array = basin.overflow
+		for index in range(1, path.size()):
+			var tail := centers[path[index - 1]]
+			var tip := centers[path[index]]
+			tail.y = basin.surface_elevation + 0.06
+			tip.y = tail.y
+			_append_arrow(mesh, tail, tip, diameter, 0.045)
+			has_overflow = true
+	_overflow_paths.position = _basin_terrain.position
+	if has_overflow:
+		mesh.surface_end()
+		_overflow_paths.mesh = mesh
+	else:
+		_overflow_paths.mesh = null
+
+
+func _draw_drainage_arrows(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, fields: Dictionary,
+		excluded: PackedInt32Array = PackedInt32Array()) -> void:
+	overlay.position = grid.position
+	var centers := TEMPERATURE_SCRIPT.tile_centers(grid.get_biome_preview_tiles())
+	var meshes := grid.get_hex_meshes()
+	var diameter := grid.get_diameter()
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	var has_arrows := false
 	for index in fields.downstream.size():
-		if fields.contributing_tiles[index] == 0:
+		if fields.contributing_tiles[index] == 0 or excluded.has(index):
 			continue
 		has_arrows = true
 		var center := centers[index]
@@ -123,20 +197,25 @@ func _draw_drainage_arrows(fields: Dictionary) -> void:
 			continue
 		var direction := centers[destination] - centers[index]
 		direction = direction.normalized()
-		var side := direction.cross(Vector3.UP)
 		var tail := center - direction * diameter * 0.23
 		var tip := center + direction * diameter * 0.23
-		var neck := tip - direction * diameter * 0.15
-		var shaft := side * diameter * 0.026
-		var head := side * diameter * 0.09
-		for point: Vector3 in [tail - shaft, neck - shaft, neck + shaft,
-				tail - shaft, neck + shaft, tail + shaft, neck - head, tip, neck + head]:
-			mesh.surface_add_vertex(point)
+		_append_arrow(mesh, tail, tip, diameter, 0.026)
 	if has_arrows:
 		mesh.surface_end()
-		_drainage_arrows.mesh = mesh
+		overlay.mesh = mesh
 	else:
-		_drainage_arrows.mesh = null
+		overlay.mesh = null
+
+
+func _append_arrow(mesh: ImmediateMesh, tail: Vector3, tip: Vector3, diameter: float, width: float) -> void:
+	var direction := (tip - tail).normalized()
+	var side := direction.cross(Vector3.UP)
+	var neck := tip - direction * diameter * 0.15
+	var shaft := side * diameter * width
+	var head := side * diameter * 0.09
+	for point: Vector3 in [tail - shaft, neck - shaft, neck + shaft,
+			tail - shaft, neck + shaft, tail + shaft, neck - head, tip, neck + head]:
+		mesh.surface_add_vertex(point)
 
 
 func _apply_scalar_colors(grid: HexagonalRidgeHexGrid, field: PackedFloat32Array, palette: Array) -> void:

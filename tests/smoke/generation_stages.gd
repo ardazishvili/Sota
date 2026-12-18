@@ -83,4 +83,13 @@ static func _check_drainage_stage(grid: HexagonalRidgeHexGrid, biomes: String, s
 			accumulated = accumulated or count > 1
 	if not accumulated:
 		return "stage 5 fixture did not exercise runoff accumulation"
+	var runoff := PackedFloat32Array()
+	for count: int in drainage.runoff:
+		runoff.append(float(count))
+	var basin_preview := grid.preview_terminal_basins(runoff, 1.0, 2.0)
+	if basin_preview.is_empty() or basin_preview.drainage.downstream.size() != biomes.length() \
+			or not basin_preview.water_features.rivers.is_empty():
+		return "stage 6 basin preview did not preserve drainage layout or selected rivers too early"
+	if grid.get_drainage_preview() != drainage or grid.get_water_feature_preview() != initial_water:
+		return "stage 6 basin preview changed stage 5 routing or initial water classification"
 	return ""

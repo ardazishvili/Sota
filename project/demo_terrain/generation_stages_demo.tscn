@@ -5,6 +5,7 @@
 [ext_resource type="Script" path="res://demo_terrain/generation_temperature.gd" id="3_temperature"]
 [ext_resource type="Script" path="res://demo_terrain/generation_atmosphere.gd" id="4_atmosphere"]
 [ext_resource type="Script" path="res://demo_terrain/generation_drainage.gd" id="5_drainage"]
+[ext_resource type="Script" path="res://demo_terrain/generation_basins.gd" id="6_basins"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
@@ -48,6 +49,22 @@ shading_mode = 0
 cull_mode = 2
 no_depth_test = true
 albedo_color = Color(0.97, 0.98, 1, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_generated_lake"]
+shading_mode = 0
+cull_mode = 2
+albedo_color = Color(0.278, 0.651, 0.851, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_generated_marsh"]
+shading_mode = 0
+cull_mode = 2
+albedo_color = Color(0.518, 0.624, 0.306, 1)
+
+[sub_resource type="StandardMaterial3D" id="Material_overflow"]
+shading_mode = 0
+cull_mode = 2
+no_depth_test = true
+albedo_color = Color(1, 0.63, 0.25, 1)
 
 [node name="GenerationStagesDemo" type="Node3D"]
 script = ExtResource("1_demo")
@@ -150,6 +167,23 @@ _divisions = 6
 _shader = ExtResource("2_stage")
 _size = 4
 
+[node name="BasinTerrain" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(0.9359, 0, 7.8)
+script = ExtResource("6_basins")
+generation_stage = 5
+biome_settings = SubResource("BiomeSettings_demo")
+climate_settings = SubResource("ClimateSettings_temperature")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+ridge_top_offset = 0.85
+ridge_bottom_offset = -0.15
+noise_biomes = SubResource("FastNoiseLite_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+noise_mountain_water = SubResource("FastNoiseLite_ridges")
+_divisions = 6
+_shader = ExtResource("2_stage")
+_size = 4
+
 [node name="WaterShorelines" type="MeshInstance3D" parent="."]
 material_override = SubResource("Material_shoreline")
 cast_shadow = 0
@@ -168,6 +202,26 @@ cast_shadow = 0
 
 [node name="DrainageArrows" type="MeshInstance3D" parent="."]
 material_override = SubResource("Material_drainage")
+cast_shadow = 0
+
+[node name="BasinShorelines" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_shoreline")
+cast_shadow = 0
+
+[node name="BasinArrows" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_drainage")
+cast_shadow = 0
+
+[node name="GeneratedLakes" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_generated_lake")
+cast_shadow = 0
+
+[node name="GeneratedMarshes" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_generated_marsh")
+cast_shadow = 0
+
+[node name="OverflowPaths" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_overflow")
 cast_shadow = 0
 
 [node name="BaseTerrainLabel" type="Label3D" parent="."]
@@ -322,6 +376,51 @@ font_size = 29
 outline_size = 0
 pixel_size = 0.014
 text = "High runoff"
+
+[node name="BasinArrow" type="Label3D" parent="."]
+position = Vector3(8.8, 0.5, 10.8)
+billboard = 1
+modulate = Color(0.88, 0.92, 0.98, 1)
+font_size = 72
+outline_size = 0
+pixel_size = 0.016
+text = "←"
+
+[node name="BasinLabel" type="Label3D" parent="."]
+position = Vector3(4.4, 0.4, 6.9)
+billboard = 1
+modulate = Color(0.94, 0.96, 1, 1)
+font_size = 38
+outline_size = 0
+pixel_size = 0.014
+text = "6  Lakes and terminal basins"
+
+[node name="GeneratedLakeLabel" type="Label3D" parent="."]
+position = Vector3(2.1, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.278, 0.651, 0.851, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Generated lake"
+
+[node name="MarshLabel" type="Label3D" parent="."]
+position = Vector3(4.6, 0.15, 14.7)
+billboard = 1
+modulate = Color(0.518, 0.624, 0.306, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Marsh"
+
+[node name="OverflowLabel" type="Label3D" parent="."]
+position = Vector3(6.6, 0.15, 14.7)
+billboard = 1
+modulate = Color(1, 0.63, 0.25, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Overflow"
 
 [node name="Overlay" type="CanvasLayer" parent="."]
 

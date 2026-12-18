@@ -40,6 +40,8 @@ Stage 4 prototypes atmospheric moisture and precipitation in GDScript. Seeded mo
 
 Stage 5 reuses Sota's C++ routing algorithm to find downstream links on base terrain. The GDScript prototype uses stage 4 precipitation as the local runoff contribution of each land tile and accumulates it along those links. Native contributing-tile counts determine the order of accumulation. Water outlets and sinks terminate the current routing. The runoff visualization uses a square-root scale relative to the maximum accumulated runoff, with arrows for downstream directions and diamonds for sinks. Select `DrainageTerrain` in Water Preview to inspect the drainage map.
 
+Stage 6 uses accumulated runoff from stage 5 to classify interior sinks as infiltration, marshes or lakes. The demo exposes adjustable marsh and lake runoff thresholds (0.35 and 5 normalized precipitation units by default, chosen for its small 61-tile grid). The native basin-filling algorithm finds the surface elevation, flooded tiles and an overflow path for lakes when available. It operates on copies of the stage 5 data, reclassifies water bodies and updates drainage after overflow; the GDScript prototype accumulates precipitation again along the updated links. Existing base geometry remains the source for temperature and atmospheric moisture. The demo displays the generated basin footprints and clipped water surfaces, with orange overflow arrows. Select `BasinTerrain` in Water Preview for generated lake, marsh and overflow counts. River channel selection follows in stage 7.
+
 The demo grid layout follows a zigzag through the eleven stages, with stage 5 directly beneath stage 4.
 
 ```text

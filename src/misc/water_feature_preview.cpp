@@ -6,7 +6,8 @@
 namespace sota {
 
 Dictionary make_water_feature_preview(const WaterFeatures& features, const RiverRouting& routing,
-                                      const std::vector<int>& tile_ids, const std::vector<TerminalBasin>& basins) {
+                                      const std::vector<int>& tile_ids, const std::vector<TerminalBasin>& basins,
+                                      bool include_lake_basins) {
   std::map<int, int> indices;
   int index = 0;
   for (const int id : tile_ids) {
@@ -42,7 +43,7 @@ Dictionary make_water_feature_preview(const WaterFeatures& features, const River
 
   Array terminal_basins;
   for (const auto& basin : basins) {
-    if (basin.type != TerminalBasinType::Marsh) {
+    if (basin.type != TerminalBasinType::Marsh && !include_lake_basins) {
       continue;
     }
     IntArray tiles;
@@ -54,10 +55,11 @@ Dictionary make_water_feature_preview(const WaterFeatures& features, const River
       overflow.push_back(indices.at(id));
     }
     Dictionary entry;
-    entry["marsh"] = true;
+    entry["marsh"] = basin.type == TerminalBasinType::Marsh;
     entry["sink"] = indices.at(basin.sink);
     entry["tiles"] = tiles;
     entry["overflow"] = overflow;
+    entry["surface_elevation"] = basin.surface_elevation;
     terminal_basins.push_back(entry);
   }
 
@@ -66,6 +68,30 @@ Dictionary make_water_feature_preview(const WaterFeatures& features, const River
   preview["shorelines"] = shorelines;
   preview["rivers"] = rivers;
   preview["basins"] = terminal_basins;
+  return preview;
+}
+
+Dictionary make_drainage_preview(const RiverRouting& routing, const std::vector<int>& tile_ids) {
+  std::map<int, int> indices;
+  int index = 0;
+  for (const int id : tile_ids) {
+    indices.emplace(id, index++);
+  }
+  IntArray downstream;
+  IntArray runoff;
+  for (const int id : tile_ids) {
+    const auto flow = routing.find(id);
+    if (flow == routing.end()) {
+      downstream.push_back(-1);
+      runoff.push_back(0);
+      continue;
+    }
+    downstream.push_back(flow->second.downstream ? indices.at(*flow->second.downstream) : -1);
+    runoff.push_back(static_cast<int>(flow->second.runoff));
+  }
+  Dictionary preview;
+  preview["downstream"] = downstream;
+  preview["runoff"] = runoff;
   return preview;
 }
 
