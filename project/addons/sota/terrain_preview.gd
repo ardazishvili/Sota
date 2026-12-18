@@ -245,6 +245,13 @@ func _refresh() -> void:
 	var terrain_selected := is_instance_valid(_terrain)
 	var tiles: Array = _terrain.call("get_biome_preview_tiles") if terrain_selected else []
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
+	var temperature_only := false
+	if _climate and terrain_selected and overlay.is_empty() and _terrain.has_method("get_temperature_field"):
+		var field: PackedFloat32Array = _terrain.call("get_temperature_field")
+		if not tiles.is_empty() and field.size() == tiles.size():
+			temperature_only = true
+			for index in field.size():
+				overlay.append({"temperature": field[index]} if tiles[index][0] != 3 else {})
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
 	# A live editor may still have the old climate count row after a reload.
 	if is_instance_valid(_counts):
@@ -264,6 +271,8 @@ func _refresh() -> void:
 		if not is_instance_valid(_map_row):
 			_create_climate_maps()
 		_map_row.visible = ready
+		_view.get_parent().visible = not temperature_only
+		_scalar_views[1].get_parent().visible = not temperature_only
 	if not ready:
 		if not terrain_selected:
 			_message.text = "Select one ridge hex grid or polyhedron."
@@ -325,7 +334,7 @@ func _refresh() -> void:
 		var moisture_color := NO_CLIMATE_COLOR
 		if _climate:
 			var climate: Dictionary = overlay[tile_index]
-			category = climate.land_cover
+			category = climate.get("land_cover", 0)
 			if climate.has("temperature"):
 				temperature_color = _climate_color(climate.temperature, TEMPERATURE_COLORS)
 			if climate.has("moisture"):

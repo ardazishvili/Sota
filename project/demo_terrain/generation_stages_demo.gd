@@ -9,17 +9,24 @@ const BIOME_COLORS: Array[Color] = [
 ]
 const OCEAN_COLOR := Color("497d9b")
 const LAKE_COLOR := Color("54b5b4")
+const TEMPERATURE_COLORS := [Color("3869b5"), Color("f3df9c"), Color("b73326")]
 
 @onready var _base_terrain: HexagonalRidgeHexGrid = $BaseTerrain
 @onready var _initial_water_bodies: HexagonalRidgeHexGrid = $InitialWaterBodies
 @onready var _shorelines: MeshInstance3D = $WaterShorelines
+@onready var _temperature_terrain: HexagonalRidgeHexGrid = $TemperatureTerrain
+@onready var _temperature_shorelines: MeshInstance3D = $TemperatureShorelines
+
+var temperature_field := PackedFloat32Array()
 
 
 func _ready() -> void:
 	_base_terrain.biome_preview_changed.connect(_refresh_base_terrain_colors)
 	_initial_water_bodies.biome_preview_changed.connect(_refresh_water_bodies)
+	_temperature_terrain.climate_overlay_changed.connect(_refresh_temperature_field)
 	_refresh_base_terrain_colors()
 	_refresh_water_bodies()
+	_refresh_temperature_field()
 
 
 func _refresh_base_terrain_colors() -> void:
@@ -36,23 +43,42 @@ func _apply_biome_colors(grid: HexagonalRidgeHexGrid) -> void:
 
 
 func _refresh_water_bodies() -> void:
-	_apply_biome_colors(_initial_water_bodies)
-	var features := _initial_water_bodies.get_water_feature_preview()
-	var meshes := _initial_water_bodies.get_hex_meshes()
+	_apply_water_colors(_initial_water_bodies, _shorelines)
+
+
+func _apply_water_colors(grid: HexagonalRidgeHexGrid, shoreline_overlay: MeshInstance3D) -> void:
+	_apply_biome_colors(grid)
+	var features := grid.get_water_feature_preview()
+	var meshes := grid.get_hex_meshes()
 	for body: Dictionary in features.bodies:
 		var color := OCEAN_COLOR if body.ocean else LAKE_COLOR
 		for index: int in body.tiles:
 			var material := meshes[index].material as ShaderMaterial
 			material.set_shader_parameter("biome_color", color)
-	_draw_shorelines(features.shorelines)
+	_draw_shorelines(grid, shoreline_overlay, features.shorelines)
 
 
-func _draw_shorelines(edges: PackedInt32Array) -> void:
-	_shorelines.position = _initial_water_bodies.position
+func _refresh_temperature_field() -> void:
+	_apply_water_colors(_temperature_terrain, _temperature_shorelines)
+	temperature_field = _temperature_terrain.call("get_temperature_field")
+	var tiles := _temperature_terrain.get_biome_preview_tiles()
+	var meshes := _temperature_terrain.get_hex_meshes()
+	for index in meshes.size():
+		if index >= temperature_field.size() or tiles[index][0] == 3:
+			continue
+		var value := temperature_field[index] * 2.0
+		var lower := mini(int(value), 1)
+		var color: Color = TEMPERATURE_COLORS[lower].lerp(TEMPERATURE_COLORS[lower + 1], value - lower)
+		var material := meshes[index].material as ShaderMaterial
+		material.set_shader_parameter("biome_color", color)
+
+
+func _draw_shorelines(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, edges: PackedInt32Array) -> void:
+	overlay.position = grid.position
 	if edges.is_empty():
-		_shorelines.mesh = null
+		overlay.mesh = null
 		return
-	var tiles := _initial_water_bodies.get_biome_preview_tiles()
+	var tiles := grid.get_biome_preview_tiles()
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for index in range(0, edges.size(), 2):
@@ -73,4 +99,4 @@ func _draw_shorelines(edges: PackedInt32Array) -> void:
 				left - across, right + across, left + across]:
 			mesh.surface_add_vertex(point)
 	mesh.surface_end()
-	_shorelines.mesh = mesh
+	overlay.mesh = mesh

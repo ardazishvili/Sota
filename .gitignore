@@ -19,6 +19,9 @@ compile_commands.json
 # Editors
 .vscode/
 
+# Local log
+/log.md
+
 # Vim and related
 *.swp
 *.plist

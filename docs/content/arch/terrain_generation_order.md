@@ -34,6 +34,8 @@ In the generation-stage demo (`res://demo_terrain/generation_stages_demo.tscn`),
 
 Temperature and atmospheric moisture can initially use the existing deterministic climate sampler. The model can later incorporate prevailing winds and elevation-driven precipitation (#190). Existing uniform runoff can remain until a precipitation-based runoff model is introduced.
 
+Stage 3 of the generation demo prototypes a normalized temperature field in GDScript on top of stage 2. Temperature increases from the north edge to the south edge of this bounded northern-hemisphere grid, with seeded noise and cooling proportional to the highest base-terrain vertex on each tile. Land tiles display the temperature gradient, and water tiles retain their stage 2 water-body colors. The prototype calculates one temperature per tile, including water, and uses `ClimateSettings` for the seed, frequency and elevation cooling. Select `TemperatureTerrain` in the scene tree and open Climate Preview to inspect the temperature map before land cover and moisture are generated.
+
 Atmospheric precipitation influences river discharge. Rivers and lakes then increase local moisture, which influences climate classification and vegetation. Keeping atmospheric and local moisture as separate inputs prevents a river from increasing its own discharge through its local moisture contribution.
 
 ### Climate relief and rendering

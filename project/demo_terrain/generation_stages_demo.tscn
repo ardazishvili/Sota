@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://demo_terrain/generation_stages_demo.gd" id="1_demo"]
 [ext_resource type="Shader" path="res://demo_terrain/shaders/generation_stage.gdshader" id="2_stage"]
+[ext_resource type="Script" path="res://demo_terrain/generation_temperature.gd" id="3_temperature"]
 
 [sub_resource type="Environment" id="Environment_demo"]
 background_mode = 1
@@ -28,6 +29,11 @@ seed = 155
 noise_type = 3
 frequency = 0.7
 
+[sub_resource type="ClimateSettings" id="ClimateSettings_temperature"]
+seed = 155
+temperature_frequency = 0.22
+elevation_cooling = 0.4
+
 [sub_resource type="StandardMaterial3D" id="Material_shoreline"]
 shading_mode = 0
 cull_mode = 2
@@ -51,11 +57,11 @@ position = Vector3(0, 20, 10.64)
 rotation_degrees = Vector3(-62, 0, 0)
 projection = 1
 keep_aspect = 0
-size = 19.0
+size = 28.0
 current = true
 
 [node name="BaseTerrain" type="HexagonalRidgeHexGrid" parent="."]
-position = Vector3(-7.8641, 0, -3)
+position = Vector3(-12.2641, 0, -3)
 generation_stage = 1
 biome_settings = SubResource("BiomeSettings_demo")
 _smooth_normals = true
@@ -70,9 +76,26 @@ _shader = ExtResource("2_stage")
 _size = 4
 
 [node name="InitialWaterBodies" type="HexagonalRidgeHexGrid" parent="."]
-position = Vector3(0.9359, 0, -3)
+position = Vector3(-3.4641, 0, -3)
 generation_stage = 2
 biome_settings = SubResource("BiomeSettings_demo")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+ridge_top_offset = 0.85
+ridge_bottom_offset = -0.15
+noise_biomes = SubResource("FastNoiseLite_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+noise_mountain_water = SubResource("FastNoiseLite_ridges")
+_divisions = 6
+_shader = ExtResource("2_stage")
+_size = 4
+
+[node name="TemperatureTerrain" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(5.3359, 0, -3)
+script = ExtResource("3_temperature")
+generation_stage = 2
+biome_settings = SubResource("BiomeSettings_demo")
+climate_settings = SubResource("ClimateSettings_temperature")
 _smooth_normals = true
 biomes_plain_hill_gain = 0.22
 ridge_top_offset = 0.85
@@ -88,8 +111,12 @@ _size = 4
 material_override = SubResource("Material_shoreline")
 cast_shadow = 0
 
+[node name="TemperatureShorelines" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_shoreline")
+cast_shadow = 0
+
 [node name="BaseTerrainLabel" type="Label3D" parent="."]
-position = Vector3(-4.4, 0.4, -3.9)
+position = Vector3(-8.8, 0.4, -3.9)
 billboard = 1
 modulate = Color(0.94, 0.96, 1, 1)
 font_size = 38
@@ -98,7 +125,7 @@ pixel_size = 0.014
 text = "1  Base terrain"
 
 [node name="StageArrow" type="Label3D" parent="."]
-position = Vector3(0, 0.5, 0)
+position = Vector3(-4.4, 0.5, 0)
 billboard = 1
 modulate = Color(0.88, 0.92, 0.98, 1)
 font_size = 72
@@ -107,13 +134,58 @@ pixel_size = 0.016
 text = "→"
 
 [node name="InitialWaterBodiesLabel" type="Label3D" parent="."]
-position = Vector3(4.4, 0.4, -3.9)
+position = Vector3(0, 0.4, -3.9)
 billboard = 1
 modulate = Color(0.94, 0.96, 1, 1)
 font_size = 38
 outline_size = 0
 pixel_size = 0.014
 text = "2  Initial water bodies"
+
+[node name="TemperatureArrow" type="Label3D" parent="."]
+position = Vector3(4.4, 0.5, 0)
+billboard = 1
+modulate = Color(0.88, 0.92, 0.98, 1)
+font_size = 72
+outline_size = 0
+pixel_size = 0.016
+text = "→"
+
+[node name="TemperatureLabel" type="Label3D" parent="."]
+position = Vector3(8.8, 0.4, -3.9)
+billboard = 1
+modulate = Color(0.94, 0.96, 1, 1)
+font_size = 38
+outline_size = 0
+pixel_size = 0.014
+text = "3  Temperature field"
+
+[node name="ColdLabel" type="Label3D" parent="."]
+position = Vector3(7.0, 0.15, 3.9)
+billboard = 1
+modulate = Color(0.22, 0.41, 0.71, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Cold"
+
+[node name="MildLabel" type="Label3D" parent="."]
+position = Vector3(8.8, 0.15, 3.9)
+billboard = 1
+modulate = Color(0.95, 0.87, 0.61, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Mild"
+
+[node name="HotLabel" type="Label3D" parent="."]
+position = Vector3(10.6, 0.15, 3.9)
+billboard = 1
+modulate = Color(0.72, 0.2, 0.15, 1)
+font_size = 29
+outline_size = 0
+pixel_size = 0.014
+text = "Hot"
 
 [node name="Overlay" type="CanvasLayer" parent="."]
 
