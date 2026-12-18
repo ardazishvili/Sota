@@ -37,6 +37,7 @@ See Getting Started section in left sidebar
    :caption: Architecture
 
    content/arch/tal.md
+   content/arch/terrain_generation_order.md
 
 .. toctree::
    :maxdepth: 1

@@ -115,6 +115,30 @@ int RidgeHexGrid::get_terrain_log_level() const {
   return _terrain_log_level;
 }
 
+void RidgeHexGrid::generate_terrain(int stage) {
+  ERR_FAIL_COND_MSG(stage != STAGE_BASE_TERRAIN && stage != STAGE_INITIAL_WATER_BODIES && stage != STAGE_COMPLETE,
+                    "Unsupported terrain generation stage.");
+  _generation_stage = stage;
+  init();
+}
+
+void RidgeHexGrid::set_generation_stage(int stage) {
+  if (_generation_stage != stage) {
+    generate_terrain(stage);
+  }
+}
+
+int RidgeHexGrid::get_generation_stage() const { return _generation_stage; }
+
+void RidgeHexGrid::clear_hydrology() {
+  _hydrology_terrain.clear();
+  _water_features = {};
+  _river_routing.clear();
+  _terminal_basins.clear();
+  _river_proximity.clear();
+  refresh_river_network();
+}
+
 void RidgeHexGrid::init() {
   _skip_hydrology_rebuild_once = false;
   const TerrainPhaseLogger log(_terrain_log_level);
@@ -124,12 +148,7 @@ void RidgeHexGrid::init() {
     _tiles_layout.clear();
     _cube_coord_to_tile_mesh.clear();
     clean_children(*this);
-    _hydrology_terrain.clear();
-    _water_features = {};
-    _river_routing.clear();
-    _terminal_basins.clear();
-    _river_proximity.clear();
-    refresh_river_network();
+    clear_hydrology();
     refresh_climate_overlay();
     emit_signal("biome_preview_changed");
     return;
@@ -143,7 +162,7 @@ void RidgeHexGrid::init() {
   emit_signal("biome_preview_changed");
 }
 
-void RidgeHexGrid::calculate_geometry() {
+void RidgeHexGrid::calculate_base_geometry() {
   _climate_relief_base.clear();
   const TerrainPhaseLogger log(_terrain_log_level);
   log.run("tile coordinate mapping", [this] { assign_cube_coordinates_map(); });
@@ -195,6 +214,15 @@ void RidgeHexGrid::calculate_geometry() {
   });
   log.run("shared edge alignment", [this] { align_shared_edges(); });
   log.run("normal calculation", [this] { calculate_normals(); });
+}
+
+void RidgeHexGrid::calculate_geometry() {
+  const TerrainPhaseLogger log(_terrain_log_level);
+  log.run("base terrain", [this] { calculate_base_geometry(); });
+  if (_generation_stage == STAGE_BASE_TERRAIN) {
+    clear_hydrology();
+    return;
+  }
   if (_skip_hydrology_rebuild_once) {
     _skip_hydrology_rebuild_once = false;
   } else {
@@ -260,6 +288,15 @@ bool RidgeHexGrid::promote_terminal_lakes_to_water_tiles() {
 }
 
 void RidgeHexGrid::_bind_methods() {
+  ClassDB::bind_method(D_METHOD("generate_terrain", "stage"), &RidgeHexGrid::generate_terrain);
+  ClassDB::bind_method(D_METHOD("set_generation_stage", "stage"), &RidgeHexGrid::set_generation_stage);
+  ClassDB::bind_method(D_METHOD("get_generation_stage"), &RidgeHexGrid::get_generation_stage);
+  ADD_PROPERTY(PropertyInfo(Variant::INT, "generation_stage", PROPERTY_HINT_ENUM,
+                            "Base terrain:1,Initial water bodies:2,Complete terrain:11"),
+               "set_generation_stage", "get_generation_stage");
+  BIND_CONSTANT(STAGE_BASE_TERRAIN);
+  BIND_CONSTANT(STAGE_INITIAL_WATER_BODIES);
+  BIND_CONSTANT(STAGE_COMPLETE);
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
@@ -624,7 +661,14 @@ Dictionary RidgeHexGrid::get_water_feature_preview() const {
 }
 
 void RidgeHexGrid::rebuild_hydrology_terrain() {
-  _hydrology_terrain.clear();
+  if (_generation_stage == STAGE_BASE_TERRAIN) {
+    return;
+  }
+  if (_generation_stage == STAGE_INITIAL_WATER_BODIES) {
+    clear_hydrology();
+  } else {
+    _hydrology_terrain.clear();
+  }
   for (const auto& row : _tiles_layout) {
     for (auto* tile_ptr : row) {
       auto* tile = static_cast<BiomeTile*>(tile_ptr);
@@ -639,6 +683,10 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
       }
       _hydrology_terrain.emplace(mesh->get_id(), std::move(input));
     }
+  }
+  if (_generation_stage == STAGE_INITIAL_WATER_BODIES) {
+    _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
+    return;
   }
   _river_routing = route_rivers(_hydrology_terrain);
   _terminal_basins = build_terminal_basins(_hydrology_terrain, _river_routing);
@@ -715,6 +763,11 @@ float RidgeHexGrid::climate_river_proximity(int id, const Vector3& center) const
 }
 
 void RidgeHexGrid::refresh_climate_overlay() {
+  if (_generation_stage < STAGE_COMPLETE) {
+    _climate_overlay.clear();
+    emit_signal("climate_overlay_changed");
+    return;
+  }
   const bool restored_relief = restore_climate_relief();
   std::vector<std::pair<SotaMesh*, LandCover>> relief_candidates;
   std::uint64_t tile_count = 0;

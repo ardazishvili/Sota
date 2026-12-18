@@ -1,0 +1,175 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo_terrain/generation_stages_demo.gd" id="1_demo"]
+[ext_resource type="Shader" path="res://demo_terrain/shaders/generation_stage.gdshader" id="2_stage"]
+
+[sub_resource type="Environment" id="Environment_demo"]
+background_mode = 1
+background_color = Color(0.075, 0.095, 0.12, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.92, 0.95, 1, 1)
+ambient_light_energy = 0.65
+
+[sub_resource type="BiomeSettings" id="BiomeSettings_demo"]
+thresholds = Vector3(0.32, 0.61, 0.8)
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_biomes"]
+seed = 155
+noise_type = 3
+frequency = 0.21
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_relief"]
+seed = 155
+noise_type = 3
+frequency = 0.48
+
+[sub_resource type="FastNoiseLite" id="FastNoiseLite_ridges"]
+seed = 155
+noise_type = 3
+frequency = 0.7
+
+[sub_resource type="StandardMaterial3D" id="Material_shoreline"]
+shading_mode = 0
+cull_mode = 2
+no_depth_test = true
+albedo_color = Color(0.98, 0.91, 0.66, 1)
+
+[node name="GenerationStagesDemo" type="Node3D"]
+script = ExtResource("1_demo")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_demo")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-48, -35, 0)
+light_color = Color(1, 0.96, 0.88, 1)
+light_energy = 1.15
+shadow_enabled = true
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 20, 10.64)
+rotation_degrees = Vector3(-62, 0, 0)
+projection = 1
+keep_aspect = 0
+size = 19.0
+current = true
+
+[node name="BaseTerrain" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(-7.8641, 0, -3)
+generation_stage = 1
+biome_settings = SubResource("BiomeSettings_demo")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+ridge_top_offset = 0.85
+ridge_bottom_offset = -0.15
+noise_biomes = SubResource("FastNoiseLite_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+noise_mountain_water = SubResource("FastNoiseLite_ridges")
+_divisions = 6
+_shader = ExtResource("2_stage")
+_size = 4
+
+[node name="InitialWaterBodies" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(0.9359, 0, -3)
+generation_stage = 2
+biome_settings = SubResource("BiomeSettings_demo")
+_smooth_normals = true
+biomes_plain_hill_gain = 0.22
+ridge_top_offset = 0.85
+ridge_bottom_offset = -0.15
+noise_biomes = SubResource("FastNoiseLite_biomes")
+noise_plain_hill = SubResource("FastNoiseLite_relief")
+noise_mountain_water = SubResource("FastNoiseLite_ridges")
+_divisions = 6
+_shader = ExtResource("2_stage")
+_size = 4
+
+[node name="WaterShorelines" type="MeshInstance3D" parent="."]
+material_override = SubResource("Material_shoreline")
+cast_shadow = 0
+
+[node name="BaseTerrainLabel" type="Label3D" parent="."]
+position = Vector3(-4.4, 0.4, -3.9)
+billboard = 1
+modulate = Color(0.94, 0.96, 1, 1)
+font_size = 38
+outline_size = 0
+pixel_size = 0.014
+text = "1  Base terrain"
+
+[node name="StageArrow" type="Label3D" parent="."]
+position = Vector3(0, 0.5, 0)
+billboard = 1
+modulate = Color(0.88, 0.92, 0.98, 1)
+font_size = 72
+outline_size = 0
+pixel_size = 0.016
+text = "→"
+
+[node name="InitialWaterBodiesLabel" type="Label3D" parent="."]
+position = Vector3(4.4, 0.4, -3.9)
+billboard = 1
+modulate = Color(0.94, 0.96, 1, 1)
+font_size = 38
+outline_size = 0
+pixel_size = 0.014
+text = "2  Initial water bodies"
+
+[node name="Overlay" type="CanvasLayer" parent="."]
+
+[node name="Title" type="Label" parent="Overlay"]
+offset_left = 28.0
+offset_top = 20.0
+theme_override_colors/font_color = Color(0.94, 0.96, 1, 1)
+theme_override_font_sizes/font_size = 27
+text = "Terrain generation stages"
+
+[node name="Legend" type="HBoxContainer" parent="Overlay"]
+anchor_top = 1.0
+anchor_bottom = 1.0
+offset_left = 28.0
+offset_top = -55.0
+offset_bottom = -20.0
+theme_override_constants/separation = 20
+
+[node name="Plain" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.69, 0.75, 0.45, 1)
+theme_override_font_sizes/font_size = 20
+text = "●  Plain"
+
+[node name="Hill" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.40, 0.56, 0.35, 1)
+theme_override_font_sizes/font_size = 20
+text = "●  Hill"
+
+[node name="Mountain" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.65, 0.64, 0.63, 1)
+theme_override_font_sizes/font_size = 20
+text = "●  Mountain"
+
+[node name="BelowSeaLevel" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.47, 0.42, 0.35, 1)
+theme_override_font_sizes/font_size = 20
+text = "●  Below sea level"
+
+[node name="Ocean" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.29, 0.49, 0.61, 1)
+theme_override_font_sizes/font_size = 20
+text = "●  Ocean"
+
+[node name="Lake" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.33, 0.71, 0.71, 1)
+theme_override_font_sizes/font_size = 20
+text = "●  Lake"
+
+[node name="Shoreline" type="Label" parent="Overlay/Legend"]
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.91, 0.66, 1)
+theme_override_font_sizes/font_size = 20
+text = "━  Shoreline"

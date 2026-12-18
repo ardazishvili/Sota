@@ -1,0 +1,68 @@
+# Terrain generation order
+
+Proposed architecture for ridge grids and polyhedra, tracked in [#214](https://github.com/ardazishvili/Sota/issues/214).
+
+The generation sequence separates base terrain, hydrology, climate, and final surface geometry. Each stage consumes the results of earlier stages. A property change should regenerate the stages that depend on that property, using the same inputs as a fresh generation.
+
+![Proposed terrain generation order](/pics/terrain_generation_order.png)
+
+## Generation stages
+
+| Stage | Inputs | Outputs |
+| --- | --- | --- |
+| 1. Base terrain | Layout, seed, terrain noise, biome settings, sea level | Tile adjacency, elevation biomes (plain, hill, mountain, water), aligned base geometry and elevations. |
+| 2. Initial water bodies | Base elevations, water tiles, connectivity, terrain topology | Initial seas, oceans and inland water bodies, shoreline locations. |
+| 3. Temperature field | Latitude, climate seed, temperature settings, base elevation | Temperature for each tile, including elevation cooling. |
+| 4. Atmospheric moisture and precipitation | Climate seed, temperature, base elevation, initial water bodies, prevailing winds when available | Atmospheric moisture and precipitation before local water influence. |
+| 5. Drainage and runoff | Base elevations, adjacency, water outlets, precipitation when available | Downstream links and accumulated runoff for each land tile. |
+| 6. Lakes and basins | Drainage, accumulated runoff, base elevations | Terminal basins, lake surfaces, overflow routes, updated water classification and runoff where overflow changes drainage. |
+| 7. River channel selection | Completed drainage and runoff, river density and length | Selected river segments and proximity to channels. |
+| 8. Local moisture | Atmospheric moisture, final lakes and coastlines, selected or authored rivers | Moisture field used for land-cover classification. |
+| 9. Climate and land cover | Temperature, local moisture, elevation biomes | Land cover, snow and other climate classifications. |
+| 10. Climate relief | Base geometry, land cover, river corridors and shorelines | Final terrain geometry with protected water corridors and continuous tile boundaries. |
+| 11. Rendering and vegetation | Final terrain geometry, water bodies, selected river paths, climate and land cover | Terrain and water meshes, surface materials and vegetation. |
+
+### Base terrain and water
+
+Sota currently selects elevation biomes from biome noise or explicit biome assignments before constructing ridge geometry. Stage 1 includes both operations. Its output provides the elevations used in climate and drainage calculations. Elevation biomes and land-cover classifications represent distinct properties of a tile.
+
+Initial water classification supplies moisture sources for the atmospheric model. It should respect terrain topology, including bounded grids and closed polyhedra. Terminal basin processing later identifies additional lakes and can modify downstream links through overflow. The hydrology stage completes these changes before river channel selection and local moisture calculations.
+
+In the generation-stage demo (`res://demo_terrain/generation_stages_demo.tscn`), stage 1 displays water-classified tiles as neutral-colored low terrain. Stage 2 uses identical base terrain, distinguishes oceans from inland lakes by color, and marks shoreline edges. The arrow shows the progression from base terrain to initial water classification.
+
+### Temperature, moisture and runoff
+
+Temperature and atmospheric moisture can initially use the existing deterministic climate sampler. The model can later incorporate prevailing winds and elevation-driven precipitation (#190). Existing uniform runoff can remain until a precipitation-based runoff model is introduced.
+
+Atmospheric precipitation influences river discharge. Rivers and lakes then increase local moisture, which influences climate classification and vegetation. Keeping atmospheric and local moisture as separate inputs prevents a river from increasing its own discharge through its local moisture contribution.
+
+### Climate relief and rendering
+
+Large landforms that influence drainage, such as large dunes (#204), belong in base terrain generation. If they require climate information, use a preliminary climate estimate to construct them, then calculate final temperature, atmospheric moisture and hydrology from the completed base terrain. Define the preliminary pass explicitly when implementing those landforms.
+
+Small dunes, tundra details and other surface relief are applied after land-cover classification. Recreate relief from base geometry whenever its inputs change so that repeated edits do not accumulate displacement. Protect selected river corridors and shorelines during this stage. River and lake rendering should use the final terrain geometry and the hydrological paths and water levels established earlier.
+
+## Regeneration dependencies
+
+| Changed input | Earliest affected stage |
+| --- | --- |
+| Terrain seed, tile layout, elevation biome settings, sea level, large relief features | Base terrain |
+| Temperature seed or settings | Temperature field |
+| Atmospheric moisture seed, prevailing wind | Atmospheric moisture and precipitation |
+| River density or length | River channel selection |
+| Authored river paths | Local moisture, climate relief and water rendering |
+| River width | Water rendering; local moisture and climate relief when width influences them |
+| Local river or shoreline moisture boost | Local moisture |
+| Land-cover classification thresholds | Climate and land cover |
+| Small-scale dune or tundra relief settings | Climate relief |
+| Surface materials or vegetation density | Rendering and vegetation |
+
+Each edit invalidates its dependent stages. Independent results remain reusable. For example, changing river length reselects channels from completed drainage, updates local moisture and land cover if affected, rebuilds climate relief, and renders the network on the final terrain. Downstream links, accumulated runoff and terminal basins remain stable. This sequence provides the basis for resolving #206 and #207.
+
+## Verification
+
+- Generate the same terrain with identical final settings using different property-edit sequences and compare stage outputs.
+- Verify that terrain edits recompute hydrology, while channel selection preserves drainage and basin data.
+- Verify that temperature and moisture changes propagate to their dependent stages.
+- Check rendered river continuity and shoreline alignment after relief changes.
+- Use standalone tests for deterministic calculations, Godot tests for regeneration paths, and terrain phase logging for stage timings.

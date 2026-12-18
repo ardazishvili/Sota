@@ -41,6 +41,13 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
  public:
   RidgeHexGrid();
 
+  enum GenerationStage { STAGE_BASE_TERRAIN = 1, STAGE_INITIAL_WATER_BODIES = 2, STAGE_COMPLETE = 11 };
+
+  /// Generate through the requested stage. Intermediate stages will be added as the pipeline is split.
+  void generate_terrain(int stage);
+  void set_generation_stage(int stage);
+  int get_generation_stage() const;
+
   void set_terraformer(const Ref<Terraformer> p_terraformer);
 
   void set_biomes_noise(const Ref<FastNoiseLite> p_biomes_noise);
@@ -183,6 +190,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Ref<FastNoiseLite> _ridge_noise;
 
   int _terrain_log_level{0};
+  int _generation_stage{STAGE_COMPLETE};
   bool _smooth_normals{false};
   bool _skip_hydrology_rebuild_once{false};
   float _biomes_hill_level_ratio{0.7};
@@ -190,6 +198,8 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   std::unordered_map<int, Vector3> _id_to_offset_coordinate;
 
   void assign_neighbours(const GroupOfRidgeMeshes& group);
+  void calculate_base_geometry();
+  void clear_hydrology();
   void align_shared_edges();
   void refresh_river_network();
   bool restore_climate_relief();
