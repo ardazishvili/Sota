@@ -116,7 +116,8 @@ int RidgeHexGrid::get_terrain_log_level() const {
 }
 
 void RidgeHexGrid::generate_terrain(int stage) {
-  ERR_FAIL_COND_MSG(stage != STAGE_BASE_TERRAIN && stage != STAGE_INITIAL_WATER_BODIES && stage != STAGE_COMPLETE,
+  ERR_FAIL_COND_MSG(stage != STAGE_BASE_TERRAIN && stage != STAGE_INITIAL_WATER_BODIES &&
+                        stage != STAGE_DRAINAGE_AND_RUNOFF && stage != STAGE_COMPLETE,
                     "Unsupported terrain generation stage.");
   _generation_stage = stage;
   init();
@@ -292,13 +293,15 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("set_generation_stage", "stage"), &RidgeHexGrid::set_generation_stage);
   ClassDB::bind_method(D_METHOD("get_generation_stage"), &RidgeHexGrid::get_generation_stage);
   ADD_PROPERTY(PropertyInfo(Variant::INT, "generation_stage", PROPERTY_HINT_ENUM,
-                            "Base terrain:1,Initial water bodies:2,Complete terrain:11"),
+                            "Base terrain:1,Initial water bodies:2,Drainage and runoff:5,Complete terrain:11"),
                "set_generation_stage", "get_generation_stage");
   BIND_CONSTANT(STAGE_BASE_TERRAIN);
   BIND_CONSTANT(STAGE_INITIAL_WATER_BODIES);
+  BIND_CONSTANT(STAGE_DRAINAGE_AND_RUNOFF);
   BIND_CONSTANT(STAGE_COMPLETE);
   ClassDB::bind_method(D_METHOD("get_biome_preview_tiles"), &RidgeHexGrid::get_biome_preview_tiles);
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
+  ClassDB::bind_method(D_METHOD("get_drainage_preview"), &RidgeHexGrid::get_drainage_preview);
   ClassDB::bind_method(D_METHOD("set_render_rivers", "enabled"), &RidgeHexGrid::set_render_rivers);
   ClassDB::bind_method(D_METHOD("get_render_rivers"), &RidgeHexGrid::get_render_rivers);
   ClassDB::bind_method(D_METHOD("set_river_width_scale", "scale"), &RidgeHexGrid::set_river_width_scale);
@@ -660,11 +663,41 @@ Dictionary RidgeHexGrid::get_water_feature_preview() const {
   return make_water_feature_preview(_water_features, _river_routing, ids, _terminal_basins);
 }
 
+Dictionary RidgeHexGrid::get_drainage_preview() const {
+  IntArray downstream;
+  IntArray runoff;
+  if (_generation_stage == STAGE_DRAINAGE_AND_RUNOFF || !_river_routing.empty()) {
+    std::map<int, int> indices;
+    int index = 0;
+    for (const auto& row : _tiles_layout) {
+      for (const auto* tile : row) {
+        indices.emplace(tile->mesh()->get_id(), index++);
+      }
+    }
+    for (const auto& row : _tiles_layout) {
+      for (const auto* tile : row) {
+        const auto flow = _river_routing.find(tile->mesh()->get_id());
+        if (flow == _river_routing.end()) {
+          downstream.push_back(-1);
+          runoff.push_back(0);
+          continue;
+        }
+        downstream.push_back(flow->second.downstream ? indices.at(*flow->second.downstream) : -1);
+        runoff.push_back(static_cast<int>(flow->second.runoff));
+      }
+    }
+  }
+  Dictionary preview;
+  preview["downstream"] = downstream;
+  preview["runoff"] = runoff;
+  return preview;
+}
+
 void RidgeHexGrid::rebuild_hydrology_terrain() {
   if (_generation_stage == STAGE_BASE_TERRAIN) {
     return;
   }
-  if (_generation_stage == STAGE_INITIAL_WATER_BODIES) {
+  if (_generation_stage < STAGE_COMPLETE) {
     clear_hydrology();
   } else {
     _hydrology_terrain.clear();
@@ -685,6 +718,11 @@ void RidgeHexGrid::rebuild_hydrology_terrain() {
     }
   }
   if (_generation_stage == STAGE_INITIAL_WATER_BODIES) {
+    _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
+    return;
+  }
+  if (_generation_stage == STAGE_DRAINAGE_AND_RUNOFF) {
+    _river_routing = route_rivers(_hydrology_terrain, std::numeric_limits<std::size_t>::max());
     _water_features = classify_water_features(_hydrology_terrain, TerrainTopology::Bounded);
     return;
   }

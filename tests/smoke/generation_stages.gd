@@ -46,12 +46,41 @@ static func run(parent: Node) -> String:
 					lakes += 1
 			if oceans != 1 or lakes != 1 or features.shorelines.is_empty():
 				error = "stage 2 did not classify initial water bodies and shorelines"
-			elif not features.rivers.is_empty() or not features.basins.is_empty() or not grid.get_climate_overlay().is_empty():
+			elif not features.rivers.is_empty() or not features.basins.is_empty() or not grid.get_climate_overlay().is_empty() \
+					or not grid.get_drainage_preview().downstream.is_empty():
 				error = "stage 2 produced results from later generation stages"
 			else:
-				grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
-				grid.set_biomes(biomes, SIZE)
-				if grid.get_water_feature_preview().rivers.is_empty() or grid.get_climate_overlay().is_empty():
-					error = "switching back to complete generation did not restore hydrology and climate"
+				error = _check_drainage_stage(grid, "W" + biomes.substr(1), SIZE, features)
+				if error.is_empty():
+					grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+					grid.set_biomes(biomes, SIZE)
+					if grid.get_water_feature_preview().rivers.is_empty() or grid.get_climate_overlay().is_empty():
+						error = "switching back to complete generation did not restore hydrology and climate"
 	grid.free()
 	return error
+
+
+static func _check_drainage_stage(grid: HexagonalRidgeHexGrid, biomes: String, size: int, initial_water: Dictionary) -> String:
+	grid.generate_terrain(RidgeHexGrid.STAGE_DRAINAGE_AND_RUNOFF)
+	grid.set_biomes(biomes, size)
+	if grid.get_water_feature_preview() != initial_water or not grid.get_climate_overlay().is_empty():
+		return "stage 5 changed initial water classification or generated later stages"
+	var drainage := grid.get_drainage_preview()
+	if drainage.downstream.size() != biomes.length() or drainage.runoff.size() != biomes.length():
+		return "stage 5 drainage preview is not aligned with the terrain"
+	var accumulated := false
+	for index in drainage.downstream.size():
+		var count: int = drainage.runoff[index]
+		var target: int = drainage.downstream[index]
+		if biomes[index] == "W":
+			if count != 0 or target != -1:
+				return "stage 5 assigned drainage to an initial water tile"
+		else:
+			if count < 1:
+				return "stage 5 land tile has no runoff"
+			if target >= 0 and drainage.runoff[target] > 0 and drainage.runoff[target] <= count:
+				return "stage 5 downstream runoff did not accumulate"
+			accumulated = accumulated or count > 1
+	if not accumulated:
+		return "stage 5 fixture did not exercise runoff accumulation"
+	return ""

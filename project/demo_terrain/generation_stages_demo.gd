@@ -11,6 +11,8 @@ const OCEAN_COLOR := Color("497d9b")
 const LAKE_COLOR := Color("54b5b4")
 const TEMPERATURE_COLORS := [Color("3869b5"), Color("f3df9c"), Color("b73326")]
 const MOISTURE_COLORS := [Color("b5783c"), Color("dce8de"), Color("176b79")]
+const RUNOFF_COLORS := [Color("a58b5e"), Color("65a2b3"), Color("264d86")]
+const TEMPERATURE_SCRIPT = preload("res://demo_terrain/generation_temperature.gd")
 
 @onready var _base_terrain: HexagonalRidgeHexGrid = $BaseTerrain
 @onready var _initial_water_bodies: HexagonalRidgeHexGrid = $InitialWaterBodies
@@ -19,10 +21,14 @@ const MOISTURE_COLORS := [Color("b5783c"), Color("dce8de"), Color("176b79")]
 @onready var _temperature_shorelines: MeshInstance3D = $TemperatureShorelines
 @onready var _atmosphere_terrain: HexagonalRidgeHexGrid = $AtmosphereTerrain
 @onready var _atmosphere_shorelines: MeshInstance3D = $AtmosphereShorelines
+@onready var _drainage_terrain: HexagonalRidgeHexGrid = $DrainageTerrain
+@onready var _drainage_shorelines: MeshInstance3D = $DrainageShorelines
+@onready var _drainage_arrows: MeshInstance3D = $DrainageArrows
 
 var temperature_field := PackedFloat32Array()
 var atmospheric_moisture_field := PackedFloat32Array()
 var precipitation_field := PackedFloat32Array()
+var drainage_fields := {}
 
 
 func _ready() -> void:
@@ -30,10 +36,12 @@ func _ready() -> void:
 	_initial_water_bodies.biome_preview_changed.connect(_refresh_water_bodies)
 	_temperature_terrain.climate_overlay_changed.connect(_refresh_temperature_field)
 	_atmosphere_terrain.climate_overlay_changed.connect(_refresh_atmosphere)
+	_drainage_terrain.climate_overlay_changed.connect(_refresh_drainage)
 	_refresh_base_terrain_colors()
 	_refresh_water_bodies()
 	_refresh_temperature_field()
 	_refresh_atmosphere()
+	_refresh_drainage()
 
 
 func _refresh_base_terrain_colors() -> void:
@@ -77,6 +85,58 @@ func _refresh_atmosphere() -> void:
 	atmospheric_moisture_field = fields.moisture
 	precipitation_field = fields.precipitation
 	_apply_scalar_colors(_atmosphere_terrain, atmospheric_moisture_field, MOISTURE_COLORS)
+
+
+func _refresh_drainage() -> void:
+	_apply_water_colors(_drainage_terrain, _drainage_shorelines)
+	drainage_fields = _drainage_terrain.call("get_drainage_fields")
+	_apply_scalar_colors(_drainage_terrain, drainage_fields.normalized_runoff, RUNOFF_COLORS)
+	_draw_drainage_arrows(drainage_fields)
+
+
+func _draw_drainage_arrows(fields: Dictionary) -> void:
+	_drainage_arrows.position = _drainage_terrain.position
+	var centers := TEMPERATURE_SCRIPT.tile_centers(_drainage_terrain.get_biome_preview_tiles())
+	var meshes := _drainage_terrain.get_hex_meshes()
+	var diameter := _drainage_terrain.get_diameter()
+	var mesh := ImmediateMesh.new()
+	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_arrows := false
+	for index in fields.downstream.size():
+		if fields.contributing_tiles[index] == 0:
+			continue
+		has_arrows = true
+		var center := centers[index]
+		var nearest := INF
+		for vertex: Vector3 in meshes[index].get_vertices():
+			var distance := Vector2(vertex.x - center.x, vertex.z - center.z).length_squared()
+			if distance < nearest:
+				nearest = distance
+				center.y = vertex.y + 0.05
+		var destination: int = fields.downstream[index]
+		if destination < 0:
+			var east := Vector3.RIGHT * diameter * 0.11
+			var south := Vector3.BACK * diameter * 0.11
+			for point: Vector3 in [center - east, center - south, center + east,
+					center - east, center + east, center + south]:
+				mesh.surface_add_vertex(point)
+			continue
+		var direction := centers[destination] - centers[index]
+		direction = direction.normalized()
+		var side := direction.cross(Vector3.UP)
+		var tail := center - direction * diameter * 0.23
+		var tip := center + direction * diameter * 0.23
+		var neck := tip - direction * diameter * 0.15
+		var shaft := side * diameter * 0.026
+		var head := side * diameter * 0.09
+		for point: Vector3 in [tail - shaft, neck - shaft, neck + shaft,
+				tail - shaft, neck + shaft, tail + shaft, neck - head, tip, neck + head]:
+			mesh.surface_add_vertex(point)
+	if has_arrows:
+		mesh.surface_end()
+		_drainage_arrows.mesh = mesh
+	else:
+		_drainage_arrows.mesh = null
 
 
 func _apply_scalar_colors(grid: HexagonalRidgeHexGrid, field: PackedFloat32Array, palette: Array) -> void:

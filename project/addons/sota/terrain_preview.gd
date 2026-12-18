@@ -20,6 +20,8 @@ const NO_CLIMATE_COLOR := Color("#657081")
 const WATER_COLORS := [Color("#637461"), Color("#58bbb4"), Color("#406c9f"), Color("#50866c")]
 const SHORE_COLOR := Color("#f0ca83")
 const RIVER_COLOR := Color("#88deff")
+const RUNOFF_COLORS := [Color("#a58b5e"), Color("#65a2b3"), Color("#264d86")]
+const DRAINAGE_COLOR := Color("#f7faff")
 
 var _climate: bool
 var _water: bool
@@ -313,14 +315,21 @@ func _refresh() -> void:
 	var has_authored_ribbons := false
 	var water_categories := PackedInt32Array()
 	var tile_centers := PackedVector3Array()
+	var drainage := {}
+	var drainage_count_index := -1
 	if _water:
 		names = ["Shoreline edges"]
 		palette = [SHORE_COLOR]
 		water_features = _terrain.call("get_water_feature_preview")
+		if _terrain.has_method("get_drainage_fields"):
+			var candidate: Dictionary = _terrain.call("get_drainage_fields")
+			if candidate.downstream.size() == tiles.size():
+				drainage = candidate
 		has_authored_ribbons = _terrain.has_method("get_authored_river_ribbons")
 		if has_authored_ribbons:
 			authored_ribbons = _terrain.call("get_authored_river_ribbons")
 			show_native_rivers = not _terrain.has_method("get_render_rivers") or _terrain.call("get_render_rivers")
+		show_native_rivers = show_native_rivers and drainage.is_empty()
 		if show_native_rivers:
 			names.append("River segments")
 			palette.append(RIVER_COLOR)
@@ -337,6 +346,13 @@ func _refresh() -> void:
 		for basin: Dictionary in water_features.get("basins", []):
 			for tile_index: int in basin.tiles:
 				water_categories[tile_index] = 3 if basin.marsh else 1
+		if not drainage.is_empty():
+			drainage_count_index = names.size()
+			names.append_array(["Drainage links", "Sinks"])
+			palette.append_array([DRAINAGE_COLOR, DRAINAGE_COLOR])
+		_river_width_slider.get_parent().visible = drainage.is_empty()
+		_river_density_slider.get_parent().visible = drainage.is_empty()
+		_river_length_slider.get_parent().visible = drainage.is_empty()
 
 	var counts := PackedInt32Array()
 	counts.resize(names.size())
@@ -378,12 +394,15 @@ func _refresh() -> void:
 		center /= points.size()
 		if _water:
 			tile_centers[tile_index] = center
+		var tile_color: Color = WATER_COLORS[category] if _water else palette[category]
+		if not drainage.is_empty() and category == 0:
+			tile_color = _climate_color(drainage.normalized_runoff[tile_index], RUNOFF_COLORS)
 
 		# Inset each tile slightly so adjacent tiles of the same biome remain distinct.
 		for index in range(1, points.size() - 1):
 			for point in [points[0], points[index], points[index + 1]]:
 				vertices.append(center.lerp(point, 0.94))
-				colors.append(WATER_COLORS[category] if _water else palette[category])
+				colors.append(tile_color)
 				if _climate:
 					temperatures.append(temperature_color)
 					moistures.append(moisture_color)
@@ -395,7 +414,11 @@ func _refresh() -> void:
 		if show_native_rivers:
 			counts[1] = water_features.rivers.size() >> 1
 		if has_authored_ribbons:
-			counts[names.size() - 1] = authored_ribbons.size()
+			counts[1 + int(show_native_rivers)] = authored_ribbons.size()
+		if drainage_count_index >= 0:
+			for index in drainage.downstream.size():
+				if drainage.contributing_tiles[index] > 0:
+					counts[drainage_count_index + int(drainage.downstream[index] < 0)] += 1
 	if not _climate:
 		_update_counts(names, palette, counts)
 
@@ -409,7 +432,7 @@ func _refresh() -> void:
 		_center = bounds.get_center()
 		_radius = maxf(bounds.size.length() * 0.5, 0.1)
 		if _water:
-			_draw_water_features(mesh, tiles, tile_centers, water_features, authored_ribbons)
+			_draw_water_features(mesh, tiles, tile_centers, water_features, authored_ribbons, drainage)
 		_preview.mesh = mesh
 		if _climate:
 			_set_scalar_mesh(_scalar_maps[0], arrays, temperatures)
@@ -420,7 +443,7 @@ func _refresh() -> void:
 
 
 func _draw_water_features(mesh: ArrayMesh, tiles: Array, centers: PackedVector3Array,
-		features: Dictionary, authored_ribbons: Array[PackedVector3Array]) -> void:
+		features: Dictionary, authored_ribbons: Array[PackedVector3Array], drainage: Dictionary) -> void:
 	var vertices := PackedVector3Array()
 	var colors := PackedColorArray()
 	var globe := _terrain.is_class("Polyhedron")
@@ -443,6 +466,29 @@ func _draw_water_features(mesh: ArrayMesh, tiles: Array, centers: PackedVector3A
 		for point in [centers[upstream], crossing, crossing, centers[downstream]]:
 			vertices.append(_lift(point, lift * 2.0, globe))
 			colors.append(RIVER_COLOR)
+	if not drainage.is_empty():
+		for index in drainage.downstream.size():
+			if drainage.contributing_tiles[index] == 0:
+				continue
+			var center := centers[index]
+			var points: PackedVector3Array = tiles[index][1]
+			var diameter := center.distance_to(points[0]) * 2.0
+			var destination: int = drainage.downstream[index]
+			var arrow := PackedVector3Array()
+			if destination < 0:
+				var east := Vector3.RIGHT * diameter * 0.11
+				var south := Vector3.BACK * diameter * 0.11
+				arrow = PackedVector3Array([center - east, center - south, center - south, center + east,
+						center + east, center + south, center + south, center - east])
+			else:
+				var direction := (centers[destination] - center).normalized()
+				var tip := center + direction * diameter * 0.23
+				var neck := tip - direction * diameter * 0.15
+				var side := direction.cross(Vector3.UP) * diameter * 0.09
+				arrow = PackedVector3Array([center - direction * diameter * 0.23, tip, neck - side, tip, neck + side, tip])
+			for point in arrow:
+				vertices.append(_lift(point, lift * 2.0, globe))
+				colors.append(DRAINAGE_COLOR)
 
 	if not vertices.is_empty():
 		var arrays := []

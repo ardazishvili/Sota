@@ -13,8 +13,8 @@ The generation sequence separates base terrain, hydrology, climate, and final su
 | 1. Base terrain | Layout, seed, terrain noise, biome settings, sea level | Tile adjacency, elevation biomes (plain, hill, mountain, water), aligned base geometry and elevations. |
 | 2. Initial water bodies | Base elevations, water tiles, connectivity, terrain topology | Initial seas, oceans and inland water bodies, shoreline locations. |
 | 3. Temperature field | Latitude, climate seed, temperature settings, base elevation | Temperature for each tile, including elevation cooling. |
-| 4. Atmospheric moisture and precipitation | Climate seed, temperature, base elevation, initial water bodies, prevailing winds when available | Atmospheric moisture and precipitation before local water influence. |
-| 5. Drainage and runoff | Base elevations, adjacency, water outlets, precipitation when available | Downstream links and accumulated runoff for each land tile. |
+| 4. Atmospheric moisture and precipitation | Climate seed, temperature, base elevation, initial water bodies, prevailing winds when available | Atmospheric humidity and precipitation supplied to stage 5 as rainfall input. |
+| 5. Drainage and runoff | Base elevations, adjacency, water outlets, stage 4 precipitation | Downstream links and accumulated precipitation-derived runoff for each land tile. |
 | 6. Lakes and basins | Drainage, accumulated runoff, base elevations | Terminal basins, lake surfaces, overflow routes, updated water classification and runoff where overflow changes drainage. |
 | 7. River channel selection | Completed drainage and runoff, river density and length | Selected river segments and proximity to channels. |
 | 8. Local moisture | Atmospheric moisture, final lakes and coastlines, selected or authored rivers | Moisture field used for land-cover classification. |
@@ -37,6 +37,18 @@ Temperature and atmospheric moisture can initially use the existing deterministi
 Stage 3 of the generation demo prototypes a normalized temperature field in GDScript on top of stage 2. Temperature increases from the north edge to the south edge of this bounded northern-hemisphere grid, with seeded noise and cooling proportional to the highest base-terrain vertex on each tile. Land tiles display the temperature gradient, and water tiles retain their stage 2 water-body colors. The prototype calculates one temperature per tile, including water, and uses `ClimateSettings` for the seed, frequency and elevation cooling. Select `TemperatureTerrain` in the scene tree and open Climate Preview to inspect the temperature map before land cover and moisture are generated.
 
 Stage 4 prototypes atmospheric moisture and precipitation in GDScript. Seeded moisture noise provides background humidity. Initial ocean tiles supply additional atmospheric moisture that attenuates with distance inland, using four tile diameters as the decay length. Normalized precipitation is estimated from humidity and the stage 3 temperature field, with cooler air permitting a greater fraction of available humidity to precipitate. These are preliminary estimates pending wind transport and rain-shadow modeling in #190. Local river and lake moisture contributions belong to stage 8. `AtmosphereTerrain` displays atmospheric moisture on land and preserves water-body colors. Climate Preview shows the temperature, atmospheric moisture, and precipitation maps independently.
+
+Stage 5 reuses Sota's C++ routing algorithm to find downstream links on base terrain. The GDScript prototype uses stage 4 precipitation as the local runoff contribution of each land tile and accumulates it along those links. Native contributing-tile counts determine the order of accumulation. Water outlets and sinks terminate the current routing. The runoff visualization uses a square-root scale relative to the maximum accumulated runoff, with arrows for downstream directions and diamonds for sinks. Select `DrainageTerrain` in Water Preview to inspect the drainage map.
+
+The demo grid layout follows a zigzag through the eleven stages, with stage 5 directly beneath stage 4.
+
+```text
+ 1 →  2 →  3 →  4
+                 ↓
+ 8 ←  7 ←  6 ←  5
+ ↓
+ 9 → 10 → 11
+```
 
 Atmospheric precipitation influences river discharge. Rivers and lakes then increase local moisture, which influences climate classification and vegetation. Keeping atmospheric and local moisture as separate inputs prevents a river from increasing its own discharge through its local moisture contribution.
 

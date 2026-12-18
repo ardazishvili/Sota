@@ -41,7 +41,12 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
  public:
   RidgeHexGrid();
 
-  enum GenerationStage { STAGE_BASE_TERRAIN = 1, STAGE_INITIAL_WATER_BODIES = 2, STAGE_COMPLETE = 11 };
+  enum GenerationStage {
+    STAGE_BASE_TERRAIN = 1,
+    STAGE_INITIAL_WATER_BODIES = 2,
+    STAGE_DRAINAGE_AND_RUNOFF = 5,
+    STAGE_COMPLETE = 11
+  };
 
   /// Generate through the requested stage. Intermediate stages will be added as the pipeline is split.
   void generate_terrain(int stage);
@@ -59,6 +64,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   Array get_biome_preview_tiles() const;
   Dictionary get_water_feature_preview() const;
+  Dictionary get_drainage_preview() const;
   void set_render_rivers(bool enabled);
   bool get_render_rivers() const;
   void set_hex_edge_rivers(bool enabled);
