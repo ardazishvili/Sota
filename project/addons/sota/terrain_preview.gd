@@ -14,6 +14,7 @@ enum Mode { BIOME, CLIMATE, WATER }
 
 const TEMPERATURE_COLORS := [Color("#3869b5"), Color("#f3df9c"), Color("#b73326")]
 const MOISTURE_COLORS := [Color("#b5783c"), Color("#dce8de"), Color("#176b79")]
+const PRECIPITATION_COLORS := [Color("#ece9e1"), Color("#81c4e7"), Color("#2451a0")]
 const NO_CLIMATE_COLOR := Color("#657081")
 
 const WATER_COLORS := [Color("#637461"), Color("#58bbb4"), Color("#406c9f"), Color("#50866c")]
@@ -245,13 +246,25 @@ func _refresh() -> void:
 	var terrain_selected := is_instance_valid(_terrain)
 	var tiles: Array = _terrain.call("get_biome_preview_tiles") if terrain_selected else []
 	var overlay: Array = _terrain.call("get_climate_overlay") if terrain_selected and _climate else []
-	var temperature_only := false
+	var partial_climate := false
+	var atmosphere_available := false
 	if _climate and terrain_selected and overlay.is_empty() and _terrain.has_method("get_temperature_field"):
 		var field: PackedFloat32Array = _terrain.call("get_temperature_field")
 		if not tiles.is_empty() and field.size() == tiles.size():
-			temperature_only = true
+			partial_climate = true
+			var atmospheric_fields: Dictionary = _terrain.call("get_atmospheric_fields") \
+					if _terrain.has_method("get_atmospheric_fields") else {}
+			var humidity: PackedFloat32Array = atmospheric_fields.get("moisture", PackedFloat32Array())
+			var rainfall: PackedFloat32Array = atmospheric_fields.get("precipitation", PackedFloat32Array())
+			atmosphere_available = humidity.size() == tiles.size() and rainfall.size() == tiles.size()
 			for index in field.size():
-				overlay.append({"temperature": field[index]} if tiles[index][0] != 3 else {})
+				var sample := {}
+				if tiles[index][0] != 3:
+					sample["temperature"] = field[index]
+					if atmosphere_available:
+						sample["moisture"] = humidity[index]
+						sample["precipitation"] = rainfall[index]
+				overlay.append(sample)
 	var ready := not tiles.is_empty() and (not _climate or overlay.size() == tiles.size())
 	# A live editor may still have the old climate count row after a reload.
 	if is_instance_valid(_counts):
@@ -270,9 +283,16 @@ func _refresh() -> void:
 		_climate_controls.sync(_terrain)
 		if not is_instance_valid(_map_row):
 			_create_climate_maps()
+		if atmosphere_available and _scalar_views.size() < 3:
+			_add_scalar_map("Precipitation · Low 0 → High 1", _preview.material_override)
 		_map_row.visible = ready
-		_view.get_parent().visible = not temperature_only
-		_scalar_views[1].get_parent().visible = not temperature_only
+		_view.get_parent().visible = not partial_climate
+		var moisture_column := _scalar_views[1].get_parent() as VBoxContainer
+		moisture_column.visible = not partial_climate or atmosphere_available
+		var moisture_title := moisture_column.get_child(0) as Label
+		moisture_title.text = "Atmospheric moisture · Dry 0 → Wet 1" if atmosphere_available else "Moisture · Dry 0 → Wet 1"
+		if _scalar_views.size() > 2:
+			_scalar_views[2].get_parent().visible = atmosphere_available
 	if not ready:
 		if not terrain_selected:
 			_message.text = "Select one ridge hex grid or polyhedron."
@@ -324,6 +344,7 @@ func _refresh() -> void:
 	var colors := PackedColorArray()
 	var temperatures := PackedColorArray()
 	var moistures := PackedColorArray()
+	var precipitation := PackedColorArray()
 	var bounds := AABB()
 	var has_bounds := false
 	for tile_index in tiles.size():
@@ -332,6 +353,7 @@ func _refresh() -> void:
 		var points: PackedVector3Array = tile[1]
 		var temperature_color := NO_CLIMATE_COLOR
 		var moisture_color := NO_CLIMATE_COLOR
+		var precipitation_color := NO_CLIMATE_COLOR
 		if _climate:
 			var climate: Dictionary = overlay[tile_index]
 			category = climate.get("land_cover", 0)
@@ -339,6 +361,8 @@ func _refresh() -> void:
 				temperature_color = _climate_color(climate.temperature, TEMPERATURE_COLORS)
 			if climate.has("moisture"):
 				moisture_color = _climate_color(climate.moisture, MOISTURE_COLORS)
+			if climate.has("precipitation"):
+				precipitation_color = _climate_color(climate.precipitation, PRECIPITATION_COLORS)
 		elif _water:
 			category = water_categories[tile_index]
 		if not _water and not _climate:
@@ -363,6 +387,8 @@ func _refresh() -> void:
 				if _climate:
 					temperatures.append(temperature_color)
 					moistures.append(moisture_color)
+					if atmosphere_available:
+						precipitation.append(precipitation_color)
 
 	if _water:
 		counts[0] = water_features.shorelines.size() >> 1
@@ -388,6 +414,8 @@ func _refresh() -> void:
 		if _climate:
 			_set_scalar_mesh(_scalar_maps[0], arrays, temperatures)
 			_set_scalar_mesh(_scalar_maps[1], arrays, moistures)
+			if atmosphere_available:
+				_set_scalar_mesh(_scalar_maps[2], arrays, precipitation)
 		_frame_camera()
 
 

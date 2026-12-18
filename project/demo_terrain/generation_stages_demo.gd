@@ -10,23 +10,30 @@ const BIOME_COLORS: Array[Color] = [
 const OCEAN_COLOR := Color("497d9b")
 const LAKE_COLOR := Color("54b5b4")
 const TEMPERATURE_COLORS := [Color("3869b5"), Color("f3df9c"), Color("b73326")]
+const MOISTURE_COLORS := [Color("b5783c"), Color("dce8de"), Color("176b79")]
 
 @onready var _base_terrain: HexagonalRidgeHexGrid = $BaseTerrain
 @onready var _initial_water_bodies: HexagonalRidgeHexGrid = $InitialWaterBodies
 @onready var _shorelines: MeshInstance3D = $WaterShorelines
 @onready var _temperature_terrain: HexagonalRidgeHexGrid = $TemperatureTerrain
 @onready var _temperature_shorelines: MeshInstance3D = $TemperatureShorelines
+@onready var _atmosphere_terrain: HexagonalRidgeHexGrid = $AtmosphereTerrain
+@onready var _atmosphere_shorelines: MeshInstance3D = $AtmosphereShorelines
 
 var temperature_field := PackedFloat32Array()
+var atmospheric_moisture_field := PackedFloat32Array()
+var precipitation_field := PackedFloat32Array()
 
 
 func _ready() -> void:
 	_base_terrain.biome_preview_changed.connect(_refresh_base_terrain_colors)
 	_initial_water_bodies.biome_preview_changed.connect(_refresh_water_bodies)
 	_temperature_terrain.climate_overlay_changed.connect(_refresh_temperature_field)
+	_atmosphere_terrain.climate_overlay_changed.connect(_refresh_atmosphere)
 	_refresh_base_terrain_colors()
 	_refresh_water_bodies()
 	_refresh_temperature_field()
+	_refresh_atmosphere()
 
 
 func _refresh_base_terrain_colors() -> void:
@@ -61,14 +68,26 @@ func _apply_water_colors(grid: HexagonalRidgeHexGrid, shoreline_overlay: MeshIns
 func _refresh_temperature_field() -> void:
 	_apply_water_colors(_temperature_terrain, _temperature_shorelines)
 	temperature_field = _temperature_terrain.call("get_temperature_field")
-	var tiles := _temperature_terrain.get_biome_preview_tiles()
-	var meshes := _temperature_terrain.get_hex_meshes()
+	_apply_scalar_colors(_temperature_terrain, temperature_field, TEMPERATURE_COLORS)
+
+
+func _refresh_atmosphere() -> void:
+	_apply_water_colors(_atmosphere_terrain, _atmosphere_shorelines)
+	var fields: Dictionary = _atmosphere_terrain.call("get_atmospheric_fields")
+	atmospheric_moisture_field = fields.moisture
+	precipitation_field = fields.precipitation
+	_apply_scalar_colors(_atmosphere_terrain, atmospheric_moisture_field, MOISTURE_COLORS)
+
+
+func _apply_scalar_colors(grid: HexagonalRidgeHexGrid, field: PackedFloat32Array, palette: Array) -> void:
+	var tiles := grid.get_biome_preview_tiles()
+	var meshes := grid.get_hex_meshes()
 	for index in meshes.size():
-		if index >= temperature_field.size() or tiles[index][0] == 3:
+		if index >= field.size() or tiles[index][0] == 3:
 			continue
-		var value := temperature_field[index] * 2.0
+		var value := field[index] * 2.0
 		var lower := mini(int(value), 1)
-		var color: Color = TEMPERATURE_COLORS[lower].lerp(TEMPERATURE_COLORS[lower + 1], value - lower)
+		var color: Color = palette[lower].lerp(palette[lower + 1], value - lower)
 		var material := meshes[index].material as ShaderMaterial
 		material.set_shader_parameter("biome_color", color)
 
