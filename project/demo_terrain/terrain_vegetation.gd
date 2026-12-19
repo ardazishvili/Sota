@@ -27,9 +27,9 @@ static func reset_layer(grid: Node3D) -> Node3D:
 	return layer
 
 
-static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: PackedVector3Array,
+static func place(layer: Node3D, mesh: Mesh, diameter: float, corners: PackedVector3Array,
 		biome: int, asset: PackedScene, rng: RandomNumberGenerator, peak_clearance: float = 0.0,
-		placement_spread: float = 0.2) -> void:
+		placement_spread: float = 0.2, accept_ground: Callable = Callable()) -> void:
 	var center := Vector3.ZERO
 	for corner in corners:
 		center += corner
@@ -38,6 +38,8 @@ static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: Packe
 			rng.randf_range(-placement_spread, placement_spread))
 	var ground: Variant = _find_ground(mesh, center + jitter * diameter)
 	if ground == null or ground.y < 0:
+		return
+	if accept_ground.is_valid() and not accept_ground.call(ground):
 		return
 	if peak_clearance > 0.0 and _is_near_peak(mesh, ground, diameter * peak_clearance):
 		return
@@ -93,20 +95,20 @@ static func place(layer: Node3D, mesh: SotaMesh, diameter: float, corners: Packe
 	layer.add_child(plant)
 
 
-static func _is_near_peak(mesh: SotaMesh, point: Vector3, clearance: float) -> bool:
+static func _is_near_peak(mesh: Mesh, point: Vector3, clearance: float) -> bool:
 	var bounds := mesh.get_aabb()
 	if is_zero_approx(bounds.size.y):
 		return false
 	var crest_height := bounds.position.y + bounds.size.y * 0.70
 	var clearance_squared := clearance * clearance
-	for vertex in mesh.get_vertices():
+	for vertex in _mesh_vertices(mesh):
 		if vertex.y >= crest_height and Vector2(vertex.x - point.x, vertex.z - point.z).length_squared() <= clearance_squared:
 			return true
 	return false
 
 
-static func _find_ground(mesh: SotaMesh, point: Vector3) -> Variant:
-	var vertices := mesh.get_vertices()
+static func _find_ground(mesh: Mesh, point: Vector3) -> Variant:
+	var vertices := _mesh_vertices(mesh)
 	var origin := Vector3(point.x, mesh.get_aabb().end.y + 1.0, point.z)
 	for index in range(0, vertices.size(), 3):
 		var a := vertices[index]
@@ -119,3 +121,68 @@ static func _find_ground(mesh: SotaMesh, point: Vector3) -> Variant:
 				return hit
 			return null
 	return null
+
+
+static func _mesh_vertices(mesh: Mesh) -> PackedVector3Array:
+	if mesh is SotaMesh:
+		return mesh.get_vertices()
+	return mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+
+
+static func choose_plant(cover: int, roll: float) -> PackedScene:
+	match cover:
+		ClimateSettings.LAND_COVER_BOREAL_FOREST:
+			if roll < 0.31:
+				return SPRUCE
+			if roll < 0.55:
+				return PINE
+			if roll < 0.73:
+				return SHRUB
+			if roll < 0.92:
+				return SEDGE
+		ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
+			if roll < 0.23:
+				return BROADLEAF
+			if roll < 0.40:
+				return BIRCH
+			if roll < 0.50:
+				return SPRUCE
+			if roll < 0.63:
+				return SHRUB
+			if roll < 0.86:
+				return SEDGE
+		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
+			if roll < 0.38:
+				return PALM
+			if roll < 0.54:
+				return BROADLEAF
+			if roll < 0.78:
+				return SEDGE
+			if roll < 0.92:
+				return GRASS
+		ClimateSettings.LAND_COVER_SAVANNA:
+			if roll < 0.18:
+				return ACACIA
+			if roll < 0.42:
+				return GRASS
+		ClimateSettings.LAND_COVER_GRASSLAND:
+			if roll < 0.38:
+				return GRASS
+			if roll < 0.48:
+				return SHRUB
+		ClimateSettings.LAND_COVER_TUNDRA:
+			if roll < 0.20:
+				return SHRUB
+		ClimateSettings.LAND_COVER_DESERT:
+			if roll < 0.08:
+				return CACTUS
+	return null
+
+
+static func forest_plant_attempts(cover: int) -> int:
+	match cover:
+		ClimateSettings.LAND_COVER_BOREAL_FOREST, ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
+			return 5
+		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
+			return 6
+	return 0

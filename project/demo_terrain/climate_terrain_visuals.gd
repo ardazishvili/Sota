@@ -10,7 +10,7 @@ const MAX_PATCH_PLANTS := 128
 
 ## Shared land-cover surfaces for every climate terrain. Grassland and savanna
 ## use the palette and the terrain's common grass detail texture.
-@export var surface_profiles: Dictionary[int, SurfaceProfile] = {
+const DEFAULT_SURFACE_PROFILES: Dictionary[int, SurfaceProfile] = {
 	ClimateSettings.LAND_COVER_COLD_DESERT: preload("res://demo_terrain/resources/climate_surfaces/cold_desert.tres"),
 	ClimateSettings.LAND_COVER_TUNDRA: preload("res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres"),
 	ClimateSettings.LAND_COVER_BOREAL_FOREST: preload("res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres"),
@@ -18,11 +18,14 @@ const MAX_PATCH_PLANTS := 128
 	ClimateSettings.LAND_COVER_TEMPERATE_FOREST: preload("res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres"),
 	ClimateSettings.LAND_COVER_HOT_DESERT: preload("res://demo_terrain/resources/climate_surfaces/dune_sand.tres"),
 	ClimateSettings.LAND_COVER_TROPICAL_FOREST: preload("res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres"),
-}:
+}
+
+@export var surface_profiles: Dictionary[int, SurfaceProfile] = DEFAULT_SURFACE_PROFILES.duplicate():
 	set(value):
 		surface_profiles = value
 		if is_node_ready():
 			_queue_refresh()
+
 
 ## Round the visible waterline using a shoreline field shared by the grid.
 @export var natural_shorelines := false:
@@ -207,21 +210,21 @@ func _refresh() -> void:
 		if overlay.is_empty():
 			if material != null:
 				material.set_shader_parameter("land_cover_color", PALETTE.COLORS[ClimateSettings.LAND_COVER_GRASSLAND])
-				_apply_surface(material, null)
+				apply_surface(material, null)
 			continue
 
 		if material != null:
 			var surface_cover := ClimateSettings.LAND_COVER_DESERT if cover == ClimateSettings.LAND_COVER_NONE else cover
 			material.set_shader_parameter("land_cover_color", PALETTE.COLORS[surface_cover])
-			_apply_surface(material, surface_profiles.get(cover))
+			apply_surface(material, surface_profiles.get(cover))
 		var center := mesh.get_aabb().get_center()
 		# Use a position-based seed so resizing the grid keeps existing plants in place.
 		rng.seed = hash(Vector2(center.x, center.z).snapped(Vector2.ONE * 0.001))
-		var forest_attempts := _forest_plant_attempts(cover)
+		var forest_attempts := VEGETATION.forest_plant_attempts(cover)
 		var plant_attempts := forest_attempts if forest_attempts > 0 else 1
 		var clearance := tundra_peak_clearance if cover == ClimateSettings.LAND_COVER_TUNDRA else 0.0
 		for attempt in plant_attempts:
-			var plant := _choose_plant(cover, rng.randf())
+			var plant := VEGETATION.choose_plant(cover, rng.randf())
 			if plant == null:
 				continue
 			var plant_count := layer.get_child_count()
@@ -275,7 +278,7 @@ func _apply_patch_plants(meshes: Array, plants: PackedVector4Array, diameter: fl
 		material.set_shader_parameter("patch_plants", nearby)
 
 
-func _apply_surface(material: ShaderMaterial, profile: SurfaceProfile) -> void:
+static func apply_surface(material: ShaderMaterial, profile: SurfaceProfile) -> void:
 	var has_texture := profile != null and profile.ground_texture != null
 	material.set_shader_parameter("use_ground_texture", has_texture)
 	if has_texture:
@@ -284,62 +287,3 @@ func _apply_surface(material: ShaderMaterial, profile: SurfaceProfile) -> void:
 		material.set_shader_parameter("ground_texture_tint", profile.tint)
 		material.set_shader_parameter("ground_texture_mipmap_bias", profile.texture_mipmap_bias)
 		material.set_shader_parameter("ground_palette_blend", profile.palette_blend)
-
-
-func _choose_plant(cover: int, roll: float) -> PackedScene:
-	match cover:
-		ClimateSettings.LAND_COVER_BOREAL_FOREST:
-			if roll < 0.31:
-				return VEGETATION.SPRUCE
-			if roll < 0.55:
-				return VEGETATION.PINE
-			if roll < 0.73:
-				return VEGETATION.SHRUB
-			if roll < 0.92:
-				return VEGETATION.SEDGE
-		ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
-			if roll < 0.23:
-				return VEGETATION.BROADLEAF
-			if roll < 0.40:
-				return VEGETATION.BIRCH
-			if roll < 0.50:
-				return VEGETATION.SPRUCE
-			if roll < 0.63:
-				return VEGETATION.SHRUB
-			if roll < 0.86:
-				return VEGETATION.SEDGE
-		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
-			if roll < 0.38:
-				return VEGETATION.PALM
-			if roll < 0.54:
-				return VEGETATION.BROADLEAF
-			if roll < 0.78:
-				return VEGETATION.SEDGE
-			if roll < 0.92:
-				return VEGETATION.GRASS
-		ClimateSettings.LAND_COVER_SAVANNA:
-			if roll < 0.18:
-				return VEGETATION.ACACIA
-			if roll < 0.42:
-				return VEGETATION.GRASS
-		ClimateSettings.LAND_COVER_GRASSLAND:
-			if roll < 0.38:
-				return VEGETATION.GRASS
-			if roll < 0.48:
-				return VEGETATION.SHRUB
-		ClimateSettings.LAND_COVER_TUNDRA:
-			if roll < 0.20:
-				return VEGETATION.SHRUB
-		ClimateSettings.LAND_COVER_DESERT:
-			if roll < 0.08:
-				return VEGETATION.CACTUS
-	return null
-
-
-func _forest_plant_attempts(cover: int) -> int:
-	match cover:
-		ClimateSettings.LAND_COVER_BOREAL_FOREST, ClimateSettings.LAND_COVER_TEMPERATE_FOREST:
-			return 5
-		ClimateSettings.LAND_COVER_TROPICAL_FOREST:
-			return 6
-	return 0

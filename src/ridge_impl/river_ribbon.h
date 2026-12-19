@@ -21,12 +21,13 @@ class SotaMesh;
 // River ribbons end at the shared edges of submerged tiles.
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
                                 float tile_diameter = 0.0f, const std::unordered_set<int>& submerged_tiles = {},
-                                float width_scale = 1.0f);
+                                float width_scale = 1.0f, const std::map<int, Vector3Array>& geometry = {});
 
 // Project the existing drainage network onto the perimeter of planar hex tiles.
 Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
                                         const std::map<int, const SotaMesh*>& tiles, float tile_diameter,
-                                        const std::unordered_set<int>& submerged_tiles, float width_scale);
+                                        const std::unordered_set<int>& submerged_tiles, float width_scale,
+                                        const std::map<int, Vector3Array>& geometry = {});
 
 // Project an authored triangle strip onto planar terrain triangles, preserving
 // its bank outline and any gaps between braided channels.

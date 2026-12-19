@@ -60,8 +60,8 @@ std::array<int, 4> count_sota_preview_biomes(const Array &tiles) {
 
 void check_sota_grid_seams(HexagonalRidgeHexGrid &grid) {
   int mixed_edges = 0;
-  for (int i = 0; i < grid.get_child_count(); ++i) {
-    auto *tile = Object::cast_to<BiomeTile>(grid.get_child(i));
+  for (int i = 0; i < grid.get_child_count(false); ++i) {
+    auto *tile = Object::cast_to<BiomeTile>(grid.get_child(i, false));
     REQUIRE(tile != nullptr);
     for (const auto *neighbor : grid.get_neighbours(tile, std::nullopt)) {
       if (neighbor == nullptr || neighbor->tile()->id() <= tile->id()) {
@@ -87,11 +87,11 @@ TEST_CASE("[Sota][SceneTree] Rectangular ridge terrain connects neighboring moun
   grid->set_height(2);
   grid->set_width(2);
   grid->set_biomes("MMWH", 2, 2);
-  REQUIRE(grid->get_child_count() == 4);
+  REQUIRE(grid->get_child_count(false) == 4);
 
   GroupOfRidgeMeshes terrain_meshes;
-  for (int i = 0; i < grid->get_child_count(); ++i) {
-    const auto *tile = Object::cast_to<BiomeTile>(grid->get_child(i));
+  for (int i = 0; i < grid->get_child_count(false); ++i) {
+    const auto *tile = Object::cast_to<BiomeTile>(grid->get_child(i, false));
     REQUIRE(tile != nullptr);
     auto *mesh = Object::cast_to<RidgeMesh>(tile->mesh().ptr());
     REQUIRE(mesh != nullptr);
@@ -137,10 +137,10 @@ TEST_CASE("[Sota][SceneTree] Hexagonal ridge terrain generates seven plain meshe
   configure_sota_ridge_fixture(*grid);
   grid->set_size(1);
   grid->set_biomes("PPPPPPP", 1);
-  REQUIRE(grid->get_child_count() == 7);
+  REQUIRE(grid->get_child_count(false) == 7);
   CHECK(grid->get_hex_meshes().size() == 7);
-  for (int i = 0; i < grid->get_child_count(); ++i) {
-    const auto *tile = Object::cast_to<BiomeTile>(grid->get_child(i));
+  for (int i = 0; i < grid->get_child_count(false); ++i) {
+    const auto *tile = Object::cast_to<BiomeTile>(grid->get_child(i, false));
     REQUIRE(tile != nullptr);
     CHECK(tile->biome() == Biome::PLAIN);
     CHECK(Object::cast_to<PlainMesh>(tile->mesh().ptr()) != nullptr);
@@ -207,10 +207,10 @@ TEST_CASE("[Sota][SceneTree] Ridge grid aligns shared edges on first generation 
   biome_noise->set_frequency(0.3458f);
   grid->set_biomes_noise(biome_noise);
   grid->set_size(5);
-  REQUIRE(grid->get_child_count() == 91);
+  REQUIRE(grid->get_child_count(false) == 91);
   check_sota_grid_seams(*grid);
 
-  auto *tile = Object::cast_to<BiomeTile>(grid->get_child(0));
+  auto *tile = Object::cast_to<BiomeTile>(grid->get_child(0, false));
   REQUIRE(tile != nullptr);
   const auto new_biome = tile->biome() == Biome::WATER ? Biome::MOUNTAIN : Biome::WATER;
   Ref<Terraformer> brush;

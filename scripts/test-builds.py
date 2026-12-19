@@ -135,6 +135,9 @@ def check_terrain_logs(output):
     phases = (
         "grid layout", "tile offsets", "tile creation", "tile coordinate mapping",
         "biome grouping", "height preparation", "final height calculation", "normal calculation",
+        "base terrain", "initial water bodies", "temperature", "atmospheric moisture and precipitation",
+        "drainage and runoff", "lakes and basins", "river channel selection", "local moisture",
+        "land cover", "climate relief", "rendering and vegetation",
     )
     lines = output.splitlines()
     for level in ("phases", "verbose"):

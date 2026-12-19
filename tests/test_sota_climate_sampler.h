@@ -88,7 +88,7 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
   REQUIRE(original_globe.size() == globe->get_biome_preview_tiles().size());
   REQUIRE(original_grid.size() > 0);
   REQUIRE(original_globe.size() > 0);
-  const auto grid_tile_id = grid->get_child(0)->get_instance_id();
+  const auto grid_tile_id = grid->get_child(0, false)->get_instance_id();
   const auto globe_tile_id = globe->get_child(0)->get_instance_id();
 
   shared->set_moisture_cutoffs(Vector2(0.01f, 0.02f));
@@ -107,7 +107,7 @@ TEST_CASE("[Sota][SceneTree] Shared climate settings refresh overlays without re
   }
   CHECK(grid->get_climate_overlay() != original_grid);
   CHECK(globe->get_climate_overlay() != original_globe);
-  CHECK(grid->get_child(0)->get_instance_id() == grid_tile_id);
+  CHECK(grid->get_child(0, false)->get_instance_id() == grid_tile_id);
   CHECK(globe->get_child(0)->get_instance_id() == globe_tile_id);
 
   shared->set_moisture_cutoffs(Vector2(0.30f, 0.60f));

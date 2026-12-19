@@ -48,7 +48,8 @@ func sync(terrain: Node3D) -> void:
 		var input := _numbers[property]
 		var value: Variant = _settings.get(property)
 		input.get_parent().visible = value != null and (property != &"shore_moisture_boost"
-				or _terrain.has_method("get_latitude_moisture"))
+				or _terrain.has_method("get_latitude_moisture")
+				or _terrain.has_method("get_local_moisture_fields"))
 		if value != null:
 			input.set_value_no_signal(value)
 	for property in _cutoffs:

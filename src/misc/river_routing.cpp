@@ -1,5 +1,6 @@
 #include "misc/river_routing.h"
 
+#include <algorithm>
 #include <queue>
 
 namespace sota {
@@ -100,7 +101,33 @@ void accumulate_river_runoff(RiverRouting& routing, std::size_t river_threshold)
   }
 }
 
-void select_river_channels(RiverRouting& routing, std::size_t runoff_threshold, std::size_t target_length) {
+std::map<int, float> accumulate_weighted_runoff(const RiverRouting& routing,
+                                                const std::map<int, float>& local_runoff) {
+  auto runoff = local_runoff;
+  std::vector<int> order;
+  order.reserve(routing.size());
+  for (const auto& [id, flow] : routing) {
+    order.push_back(id);
+    runoff.try_emplace(id, 0.0f);
+  }
+  std::sort(order.begin(), order.end(), [&routing](int a, int b) {
+    return routing.at(a).runoff < routing.at(b).runoff ||
+           (routing.at(a).runoff == routing.at(b).runoff && a < b);
+  });
+  for (const int id : order) {
+    const auto downstream = routing.at(id).downstream;
+    if (downstream && routing.contains(*downstream)) {
+      runoff.at(*downstream) += runoff.at(id);
+    }
+  }
+  return runoff;
+}
+
+void select_river_channels(RiverRouting& routing, double runoff_threshold, std::size_t target_length,
+                           const std::map<int, float>& weighted_runoff) {
+  const auto runoff = [&routing, &weighted_runoff](int id) -> double {
+    return weighted_runoff.empty() ? static_cast<double>(routing.at(id).runoff) : weighted_runoff.at(id);
+  };
   std::map<int, std::vector<int>> tributaries;
   std::queue<std::pair<int, std::size_t>> frontier;
   for (auto& [id, flow] : routing) {
@@ -110,7 +137,7 @@ void select_river_channels(RiverRouting& routing, std::size_t runoff_threshold, 
     }
     const auto outlet = routing.find(*flow.downstream);
     if (outlet == routing.end() || !outlet->second.downstream) {
-      if (flow.runoff >= runoff_threshold) {
+      if (runoff(id) >= runoff_threshold) {
         frontier.emplace(id, 1);
       }
     } else {
@@ -130,12 +157,12 @@ void select_river_channels(RiverRouting& routing, std::size_t runoff_threshold, 
 
     int main_channel = incoming->second.front();
     for (const int upstream : incoming->second) {
-      if (routing.at(upstream).runoff > routing.at(main_channel).runoff) {
+      if (runoff(upstream) > runoff(main_channel)) {
         main_channel = upstream;
       }
     }
     for (const int upstream : incoming->second) {
-      if (upstream == main_channel || routing.at(upstream).runoff >= runoff_threshold) {
+      if (upstream == main_channel || runoff(upstream) >= runoff_threshold) {
         frontier.emplace(upstream, length + 1);
       }
     }

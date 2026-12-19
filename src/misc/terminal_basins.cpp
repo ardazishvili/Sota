@@ -109,14 +109,16 @@ TerminalBasin fill_basin(const HydrologyTerrain& terrain, const std::map<int, in
 }  // namespace
 
 std::vector<TerminalBasin> build_terminal_basins(HydrologyTerrain& terrain, RiverRouting& routing,
-                                                std::size_t marsh_threshold, std::size_t lake_threshold) {
+                                                double marsh_threshold, double lake_threshold,
+                                                const std::map<int, float>& weighted_runoff) {
   std::vector<TerminalBasin> basins;
   const auto owners = drainage_owners(routing);
   for (const auto& [id, flow] : routing) {
-    if (flow.downstream || terrain.at(id).boundary || flow.runoff < marsh_threshold) {
+    const double runoff = weighted_runoff.empty() ? static_cast<double>(flow.runoff) : weighted_runoff.at(id);
+    if (flow.downstream || terrain.at(id).boundary || runoff < marsh_threshold) {
       continue;
     }
-    const auto type = flow.runoff >= lake_threshold ? TerminalBasinType::Lake : TerminalBasinType::Marsh;
+    const auto type = runoff >= lake_threshold ? TerminalBasinType::Lake : TerminalBasinType::Marsh;
     basins.push_back(fill_basin(terrain, owners, id, type));
   }
 

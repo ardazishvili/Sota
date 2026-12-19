@@ -29,8 +29,19 @@ func _exit_tree() -> void:
 		preview.queue_free()
 
 
-func _scene_changed(_root: Node) -> void:
-	_selection_changed.call_deferred()
+func _scene_changed(root: Node) -> void:
+	_select_scene_settings.call_deferred(root)
+
+
+func _select_scene_settings(root: Node) -> void:
+	var editor := get_editor_interface()
+	if is_instance_valid(root) and root == editor.get_edited_scene_root() \
+			and root.has_method("get_base_terrain_grids"):
+		var selection := editor.get_selection()
+		if selection.get_selected_nodes().is_empty():
+			selection.add_node(root)
+			editor.edit_node(root)
+	_selection_changed()
 
 
 func _is_terrain(candidate: Node) -> bool:
