@@ -327,22 +327,33 @@ static func _check_regeneration_order(parent: Node) -> String:
 
 static func _check_climate_edge_fixtures(parent: Node) -> String:
 	var fixtures := [
-		{"name": "all-water", "size": 2, "biomes": "W".repeat(7), "expected_ocean": true},
-		{"name": "no-ocean", "size": 2, "biomes": "P".repeat(7), "expected_ocean": false},
-		{"name": "single-tile", "size": 1, "biomes": "P", "expected_ocean": false},
-		{"name": "excluded-tile", "size": 2, "biomes": "P".repeat(7), "expected_ocean": false,
-			"excluded": PackedInt32Array([0])},
+		{"name": "all-water", "biomes": "W".repeat(7), "expected_ocean": true},
+		{"name": "no-ocean", "biomes": "P".repeat(7), "expected_ocean": false},
+		{"name": "single-tile", "biomes": "P", "expected_ocean": false},
+		{"name": "excluded-tile", "biomes": "P".repeat(6), "expected_ocean": false,
+			"excluded": PackedInt32Array([1])},
 	]
 	for fixture: Dictionary in fixtures:
-		var grid := HexagonalRidgeHexGrid.new()
+		# Hexagonal size is the number of rings, with a minimum of one.
+		var grid: RidgeHexGrid = RectRidgeHexGrid.new() if fixture.name == "single-tile" else HexagonalRidgeHexGrid.new()
 		parent.add_child(grid)
 		grid.set_divisions(2)
-		grid.set_size(fixture.size)
-		if fixture.has("excluded"):
-			grid.set_excluded_tile_ids(fixture.excluded)
-		grid.set_climate_settings(ClimateSettings.new())
-		grid.set_biomes(fixture.biomes, fixture.size)
 		grid.generate_terrain(RidgeHexGrid.STAGE_ATMOSPHERE)
+		if grid is RectRidgeHexGrid:
+			grid.set_width(1)
+			grid.set_height(1)
+		else:
+			grid.set_size(1)
+			if fixture.has("excluded"):
+				grid.set_excluded_tile_ids(fixture.excluded)
+		grid.set_climate_settings(ClimateSettings.new())
+		if grid.get_hex_meshes().size() != fixture.biomes.length():
+			grid.free()
+			return "%s fixture has an unexpected tile count" % fixture.name
+		if grid is RectRidgeHexGrid:
+			grid.set_biomes(fixture.biomes, 1, 1)
+		else:
+			grid.set_biomes(fixture.biomes, 1)
 
 		var tiles := grid.get_biome_preview_tiles()
 		var temperatures := grid.get_temperature_field()
@@ -360,12 +371,15 @@ static func _check_climate_edge_fixtures(parent: Node) -> String:
 			grid.free()
 			return "%s fixture has unexpected ocean classification" % fixture.name
 		for index in tiles.size():
+			if tiles[index][0] != (3 if fixture.expected_ocean else 0):
+				grid.free()
+				return "%s fixture did not apply its authored biomes" % fixture.name
 			if not is_finite(temperatures[index]) or not is_finite(atmosphere.moisture[index]) \
 					or not is_finite(atmosphere.precipitation[index]):
 				grid.free()
 				return "%s fixture produced a non-finite climate value" % fixture.name
 			if fixture.name == "all-water" and atmosphere.moisture[index] < 0.75 \
-					or fixture.name in ["no-ocean", "single-tile"] and atmosphere.moisture[index] > 0.55:
+					or not fixture.expected_ocean and atmosphere.moisture[index] > 0.55:
 				grid.free()
 				return "%s fixture used an invalid ocean moisture influence" % fixture.name
 		if fixture.name == "excluded-tile" and tiles.size() != 6:
