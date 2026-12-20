@@ -18,10 +18,13 @@ struct RiverFlow {
 // One entry per land tile. A river is a directed segment from the tile to its downstream neighbour.
 using RiverRouting = std::map<int, RiverFlow>;
 
+std::map<int, float> accumulate_weighted_runoff(const RiverRouting& routing, const std::map<int, float>& local_runoff);
+
 void accumulate_river_runoff(RiverRouting& routing, std::size_t river_threshold = 8);
 
 RiverRouting route_rivers(const HydrologyTerrain& terrain, std::size_t river_threshold = 8);
-void select_river_channels(RiverRouting& routing, std::size_t runoff_threshold, std::size_t target_length);
+void select_river_channels(RiverRouting& routing, double runoff_threshold, std::size_t target_length,
+                           const std::map<int, float>& weighted_runoff = {});
 
 // Influence is 1 on a river tile and falls to 0 three land steps away.
 std::map<int, float> river_proximity(const HydrologyTerrain& terrain, const RiverRouting& routing);

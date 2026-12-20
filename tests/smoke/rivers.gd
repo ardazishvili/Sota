@@ -76,6 +76,12 @@ static func _check_river_crossings(terrain: Node3D, radial: bool) -> String:
 			return "route %d -> %d has no shared edge" % [source, destination]
 		var midpoint := (edge[0] + edge[1]) * 0.5
 		for tile_index in [source, destination]:
+			# Flat-grid ribbons terminate at the shared edge of the separate water surface.
+			if not radial and tiles[tile_index][0] == WATER_BIOME:
+				var water := terrain.get_node_or_null("WaterSurface") as MeshInstance3D
+				if water == null or water.mesh == null:
+					return "missing flat water surface at river mouth"
+				continue
 			var point := midpoint.lerp(_center(tiles[tile_index][1]), 0.05)
 			if not _ribbon_covers(vertices, point, radial):
 				return "gap at route %d -> %d" % [source, destination]

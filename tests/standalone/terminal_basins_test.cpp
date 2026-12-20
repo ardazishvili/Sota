@@ -56,3 +56,29 @@ TEST_CASE("Boundary sinks and rivers with existing outlets do not form terminal 
   CHECK(build_terminal_basins(terrain, routing, 1, 2).empty());
   CHECK(routing.at(1).downstream == 0);
 }
+
+TEST_CASE("Precipitation-derived runoff determines terminal basin eligibility") {
+  HydrologyTerrain terrain{
+      {0, {0, false, false, {1, 2, 3}}},
+      {1, {1, false, false, {0, 4}}},
+      {2, {0.01f, false, false, {0}}},
+      {3, {0.60f, false, false, {0}}},
+      {4, {-1, true, true, {1}}},
+  };
+  auto routing = route_rivers(terrain);
+  std::map<int, float> runoff{{0, 0.8f}, {1, 0.1f}, {2, 0.3f}, {3, 0.2f}};
+  REQUIRE(routing.at(0).runoff == 3);
+  CHECK(build_terminal_basins(terrain, routing, 1.0, 2.0, runoff).empty());
+
+  runoff.at(0) = 1.5f;
+  const auto marshes = build_terminal_basins(terrain, routing, 1.0, 2.0, runoff);
+  REQUIRE(marshes.size() == 1);
+  CHECK(marshes.front().type == TerminalBasinType::Marsh);
+
+  runoff.at(0) = 2.5f;
+  const auto lakes = build_terminal_basins(terrain, routing, 1.0, 2.0, runoff);
+  REQUIRE(lakes.size() == 1);
+  CHECK(lakes.front().type == TerminalBasinType::Lake);
+  CHECK(lakes.front().overflow == std::vector<int>{0, 1});
+  CHECK(terrain.at(0).water);
+}

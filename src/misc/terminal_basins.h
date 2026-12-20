@@ -1,5 +1,6 @@
 #pragma once
 
+#include <map>
 #include <vector>
 
 #include "misc/river_routing.h"
@@ -18,7 +19,9 @@ struct TerminalBasin {
 };
 
 // Runoff below the marsh threshold drains underground without a surface basin.
+// An optional accumulated precipitation field supplies the thresholds' runoff units.
 std::vector<TerminalBasin> build_terminal_basins(HydrologyTerrain& terrain, RiverRouting& routing,
-                                                std::size_t marsh_threshold = 24, std::size_t lake_threshold = 80);
+                                                double marsh_threshold = 24, double lake_threshold = 80,
+                                                const std::map<int, float>& weighted_runoff = {});
 
 }  // namespace sota

@@ -18,6 +18,8 @@ class ClimateOverlay {
                      float river_proximity);
   TileClimate classify(Biome biome, std::optional<ClimateSample> sample, const SotaMesh& mesh,
                        float river_proximity) const;
+  TileClimate classify(Biome biome, std::optional<ClimateSample> sample, float summit,
+                       float river_proximity) const;
   void append(TileClimate climate);
 
   // Each record contains land_cover, in biome preview tile order.

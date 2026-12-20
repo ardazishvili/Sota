@@ -52,10 +52,10 @@ TEST_CASE("[Sota][SceneTree] Terraformer replaces the selected biome mesh and pr
   grid->set_height(2);
   grid->set_width(2);
   grid->set_biomes("PPPP", 2, 2);
-  REQUIRE(grid->get_child_count() == 4);
+  REQUIRE(grid->get_child_count(false) == 4);
 
-  auto *selected = Object::cast_to<BiomeTile>(grid->get_child(0));
-  auto *neighbor = Object::cast_to<BiomeTile>(grid->get_child(1));
+  auto *selected = Object::cast_to<BiomeTile>(grid->get_child(0, false));
+  auto *neighbor = Object::cast_to<BiomeTile>(grid->get_child(1, false));
   REQUIRE(selected != nullptr);
   REQUIRE(neighbor != nullptr);
   const Ref<TileMesh> before = selected->mesh();
@@ -83,7 +83,7 @@ TEST_CASE("[Sota][SceneTree] Terraformer replaces the selected biome mesh and pr
   CHECK(neighbor_mesh->tile() == neighbor);
   const auto adjacent_meshes = grid->get_neighbours(selected, {});
   CHECK(std::find(adjacent_meshes.begin(), adjacent_meshes.end(), neighbor_mesh.ptr()) != adjacent_meshes.end());
-  CHECK(grid->get_child_count() == 4);
+  CHECK(grid->get_child_count(false) == 4);
 }
 
 }  // namespace sota::tests
