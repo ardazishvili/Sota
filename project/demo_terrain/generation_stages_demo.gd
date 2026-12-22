@@ -19,6 +19,18 @@ const WaterFootprint = preload("res://demo_terrain/generation_water_footprint.gd
 const SurfaceProfile = preload("res://demo_terrain/climate_surface_profile.gd")
 const TEMPERATURE_SCRIPT = preload("res://demo_terrain/generation_temperature.gd")
 
+@export_tool_button("Print Pass Traces") var print_pass_traces = _print_pass_traces
+
+
+func _print_pass_traces() -> void:
+	if not is_node_ready():
+		return
+	for grid in get_base_terrain_grids():
+		print(grid.name)
+		for entry: Dictionary in grid.get_terrain_execution_trace():
+			print("  %s: %s (%.3f ms)" % [entry["pass"], entry.status, entry.milliseconds])
+
+
 # These Inspector properties proxy the stored native grid properties. Editing
 # one records a normal Inspector action and applies the same value to every stage.
 @export_group("1. Base Terrain")
@@ -216,11 +228,36 @@ const TEMPERATURE_SCRIPT = preload("res://demo_terrain/generation_temperature.gd
 		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"hex_edge_rivers", value)
 
 @export_group("11. Rendering and Vegetation")
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR) var render_rivers: bool:
+	get:
+		return _stage_value(get_node_or_null("ClimateReliefTerrain"), &"render_rivers", true)
+	set(value):
+		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"render_rivers", value)
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR) var shore_banks_enabled: bool:
+	get:
+		return _stage_value(get_node_or_null("ClimateReliefTerrain"), &"shore_banks_enabled", true)
+	set(value):
+		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"shore_banks_enabled", value)
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR) var climate_surface_enabled: bool:
+	get:
+		return _stage_value(get_node_or_null("ClimateReliefTerrain"), &"climate_surface_enabled", true)
+	set(value):
+		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"climate_surface_enabled", value)
+@export_custom(PROPERTY_HINT_RANGE, "0,1,0.01,or_greater", PROPERTY_USAGE_EDITOR) var surface_blend_width: float:
+	get:
+		return _stage_value(get_node_or_null("ClimateReliefTerrain"), &"surface_blend_width", 0.16)
+	set(value):
+		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"surface_blend_width", value)
+@export_custom(PROPERTY_HINT_NONE, "", PROPERTY_USAGE_EDITOR) var vegetation_enabled: bool:
+	get:
+		return _stage_value(get_node_or_null("ClimateReliefTerrain"), &"vegetation_enabled", true)
+	set(value):
+		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"vegetation_enabled", value)
 @export_custom(PROPERTY_HINT_RANGE, "0,3,0.1", PROPERTY_USAGE_EDITOR) var vegetation_density: float:
 	get:
-		return _stage_value(get_node_or_null("RenderingTerrain"), &"vegetation_density", 1.0)
+		return _stage_value(get_node_or_null("ClimateReliefTerrain"), &"vegetation_density", 1.0)
 	set(value):
-		_set_stage_value(get_node_or_null("RenderingTerrain"), &"vegetation_density", value)
+		_set_stage_value(get_node_or_null("ClimateReliefTerrain"), &"vegetation_density", value)
 @export_custom(PROPERTY_HINT_TYPE_STRING, "%d:;%d/%d:Resource" % [TYPE_INT, TYPE_OBJECT, PROPERTY_HINT_RESOURCE_TYPE], PROPERTY_USAGE_EDITOR) var surface_profiles: Dictionary[int, SurfaceProfile]:
 	get:
 		var empty: Dictionary[int, SurfaceProfile] = {}
@@ -308,6 +345,7 @@ func _ready() -> void:
 	_land_cover_terrain.biome_preview_changed.connect(_refresh_land_cover)
 	_relief_terrain.climate_overlay_changed.connect(_refresh_climate_relief)
 	_relief_terrain.biome_preview_changed.connect(_refresh_climate_relief)
+	_relief_terrain.render_geometry_changed.connect(_refresh_final_rendering)
 	_refresh_base_terrain_colors()
 	_refresh_water_bodies()
 	_refresh_temperature_field()
@@ -318,11 +356,12 @@ func _ready() -> void:
 	_refresh_local_moisture()
 	_refresh_land_cover()
 	_refresh_climate_relief()
+	_refresh_final_rendering()
 	_create_land_cover_legend()
 	_update_layout()
 
 
-# Stage 11 uses the final vertex arrays from stage 10, so it has no separate base grid.
+# Stages 10 and 11 share one native grid and executor.
 func get_base_terrain_grids() -> Array[HexagonalRidgeHexGrid]:
 	return [_base_terrain, _initial_water_bodies, _temperature_terrain, _atmosphere_terrain,
 			_drainage_terrain, _basin_terrain, _channel_terrain, _local_terrain,
@@ -416,7 +455,7 @@ func _refresh_base_terrain_colors() -> void:
 
 
 func _apply_biome_colors(grid: HexagonalRidgeHexGrid) -> void:
-	var tiles := grid.get_biome_preview_tiles()
+	var tiles := grid.get_biome_preview_tiles(true)
 	var meshes := grid.get_hex_meshes()
 	for index in meshes.size():
 		var biome: int = tiles[index][0]
@@ -585,7 +624,12 @@ func _refresh_climate_relief() -> void:
 			instance.mesh = surface.commit()
 			instance.material_override = meshes[index].material
 		_relief_surface.add_child(instance)
-	_rendering_terrain.call("render_final", _relief_terrain, climate_relief_fields, _relief_surface)
+
+
+
+func _refresh_final_rendering() -> void:
+	_rendering_terrain.call("render_final", _relief_terrain, _relief_terrain.get_render_geometry(),
+			_relief_terrain.get_native_land_cover_fields())
 
 
 func _water_footprint(fields: Dictionary, diameter: float) -> WaterFootprint:
@@ -604,7 +648,7 @@ func _draw_river_channels(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, 
 	if channels.is_empty():
 		overlay.mesh = null
 		return
-	var tiles := grid.get_biome_preview_tiles()
+	var tiles := grid.get_biome_preview_tiles(true)
 	var centers := TEMPERATURE_SCRIPT.tile_centers(tiles)
 	var meshes := grid.get_hex_meshes()
 	var diameter := grid.get_diameter()
@@ -657,7 +701,7 @@ func _set_basin_surface(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, ve
 
 func _draw_overflow_paths(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, fields: Dictionary,
 		selected: PackedInt32Array = PackedInt32Array()) -> void:
-	var tiles := grid.get_biome_preview_tiles()
+	var tiles := grid.get_biome_preview_tiles(true)
 	var centers := TEMPERATURE_SCRIPT.tile_centers(tiles)
 	var diameter := grid.get_diameter()
 	var footprint := _water_footprint(fields, diameter)
@@ -694,7 +738,7 @@ func _draw_overflow_paths(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, 
 func _draw_drainage_arrows(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, fields: Dictionary,
 		excluded: PackedInt32Array = PackedInt32Array(), footprint: WaterFootprint = null) -> void:
 	overlay.position = grid.position
-	var centers := TEMPERATURE_SCRIPT.tile_centers(grid.get_biome_preview_tiles())
+	var centers := TEMPERATURE_SCRIPT.tile_centers(grid.get_biome_preview_tiles(true))
 	var meshes := grid.get_hex_meshes()
 	var diameter := grid.get_diameter()
 	var mesh := ImmediateMesh.new()
@@ -756,7 +800,7 @@ func _append_arrow(mesh: ImmediateMesh, tail: Vector3, tip: Vector3, diameter: f
 
 
 func _apply_scalar_colors(grid: HexagonalRidgeHexGrid, field: PackedFloat32Array, palette: Array) -> void:
-	var tiles := grid.get_biome_preview_tiles()
+	var tiles := grid.get_biome_preview_tiles(true)
 	var meshes := grid.get_hex_meshes()
 	for index in meshes.size():
 		if index >= field.size() or tiles[index][0] == 3:
@@ -773,7 +817,7 @@ func _draw_shorelines(grid: HexagonalRidgeHexGrid, overlay: MeshInstance3D, edge
 	if edges.is_empty():
 		overlay.mesh = null
 		return
-	var tiles := grid.get_biome_preview_tiles()
+	var tiles := grid.get_biome_preview_tiles(true)
 	var mesh := ImmediateMesh.new()
 	mesh.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
 	for index in range(0, edges.size(), 2):

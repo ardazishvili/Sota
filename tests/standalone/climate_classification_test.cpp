@@ -71,3 +71,17 @@ TEST_CASE("Elevation cooling changes temperature while preserving moisture") {
   CHECK(lowland_climate->land_cover == LandCover::DESERT);
   CHECK(summit_climate->land_cover == LandCover::COLD_DESERT);
 }
+
+
+TEST_CASE("Combined sampled climate preserves river moisture, elevation cooling and water absence") {
+  const ClimateThresholds thresholds;
+  const auto climate = classify_sampled_climate(Biome::PLAIN, ClimateSample{0.4f, 0.5f},
+                                               0.2f, 1.0f, 0.2f, 0.5f, thresholds);
+  REQUIRE(climate.sample);
+  CHECK(climate.sample->moisture == doctest::Approx(0.6f));
+  CHECK(climate.sample->temperature == doctest::Approx(0.4f));
+  CHECK(climate.land_cover == LandCover::TEMPERATE_FOREST);
+  const auto water = classify_sampled_climate(Biome::WATER, std::nullopt, 0.0f, 0.0f, 0.2f, 0.5f, thresholds);
+  CHECK_FALSE(water.sample);
+  CHECK(water.land_cover == LandCover::NONE);
+}

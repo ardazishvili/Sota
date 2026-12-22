@@ -1,0 +1,57 @@
+# The ridge grid follows the complete pass catalog. The closed polyhedron uses
+# its native unweighted hydrology and combined climate overlay.
+ridge_grid:
+  passes: all
+
+polyhedron:
+  passes:
+    - base_terrain
+    - drainage_and_runoff
+    - basins
+    - river_channel_selection
+    - land_cover
+    - climate_relief
+    - rendering_and_vegetation
+  overrides:
+    base_terrain:
+      execute: generate_polyhedron_base
+      optional_requires: {}
+      parameters: [layout, polyhedron_mesh_style, divisions, patch_resolution, biome_thresholds, biome_elevation_range,
+                   biome_noise, plain_hill_noise, ridge_noise, compression_factor, hill_level_ratio, ridge_top_offset,
+                   ridge_bottom_offset, prism_water_height, prism_plain_height, prism_hill_height, prism_mountain_height]
+    drainage_and_runoff:
+      execute: route_polyhedron_rivers
+      requires: [base_hydrology]
+      optional_requires: {}
+      produces: [initial_routing]
+    basins:
+      execute: calculate_polyhedron_basins
+      requires: [base_hydrology, topology, initial_routing]
+      optional_requires: {}
+      parameters: []
+      produces: [terminal_basins, final_hydrology, final_water_classification, wet_tiles, basin_routing]
+    river_channel_selection:
+      execute: capture_polyhedron_channels
+      requires: [final_hydrology, basin_routing]
+      optional_requires: {}
+      parameters: []
+      produces: [selected_channels, river_proximity]
+    land_cover:
+      execute: calculate_polyhedron_climate
+      requires: [base_geometry, base_biomes, river_proximity]
+      parameters: [climate_enabled, climate_seed, temperature_frequency, moisture_frequency, elevation_cooling,
+                   river_moisture_boost, temperature_cutoffs, moisture_cutoffs]
+      produces: [temperature, local_moisture, land_cover]
+      optional_produces: [temperature, local_moisture]
+    climate_relief:
+      execute: copy_polyhedron_geometry
+      requires: [base_geometry]
+      optional_requires: {}
+      parameters: []
+    rendering_and_vegetation:
+      execute: prepare_polyhedron_rendering
+      requires: [final_geometry, terminal_basins, selected_channels]
+      optional_requires: {}
+      parameters: [render_rivers, smooth_normals, shader, biome_textures]
+      produces: [water_surface_geometry, river_surface_geometry]
+      optional_produces: []

@@ -128,6 +128,8 @@ def run_godot(platform, mode, arch, target, binary):
     print(output.stdout, end="", flush=True)
     if output.returncode or "Sota runtime check passed" not in output.stdout.splitlines():
         raise RuntimeError(f"Godot runtime check failed (exit status {output.returncode})")
+    if "SCRIPT ERROR:" in output.stdout:
+        raise RuntimeError("Godot runtime check reported a script error")
     check_terrain_logs(output.stdout)
 
 
@@ -147,7 +149,15 @@ def check_terrain_logs(output):
             raise RuntimeError(f"Missing terrain logging smoke output for {level}")
         # Module print_line adds spaces between arguments. GDExtension print concatenates them.
         logs = [" ".join(line.split()) for line in lines[lines.index(start) + 1:lines.index(end)]]
+        conditional_phases = {
+            "temperature": "Temperature",
+            "atmospheric moisture and precipitation": "Atmospheric Moisture and Precipitation",
+            "local moisture": "Local Moisture",
+            "land cover": "Climate and Land Cover",
+        }
         for phase in phases:
+            if phase in conditional_phases and f"[Sota terrain] Skipped {conditional_phases[phase]}" in logs:
+                continue
             if f"[Sota terrain] Starting {phase}" not in logs:
                 raise RuntimeError(f"{level} scene did not log the start of {phase}")
             timing = rf"\[Sota terrain\] Finished {phase} in \d+(?:\.\d+)?(?:[eE][+-]?\d+)? ms"

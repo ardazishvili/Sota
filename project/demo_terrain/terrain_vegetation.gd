@@ -15,6 +15,14 @@ const SEDGE = preload("res://assets/vegetation/forest_sedge.tscn")
 const BIRCH = preload("res://assets/vegetation/temperate_birch.tscn")
 
 
+# Stable asset IDs correspond to terrain/adapters/godot.yaml.
+const ASSETS := {
+	"palm": PALM, "grass": GRASS, "spruce": SPRUCE, "shrub": SHRUB,
+	"broadleaf": BROADLEAF, "acacia": ACACIA, "cactus": CACTUS,
+	"pine": PINE, "sedge": SEDGE, "birch": BIRCH,
+}
+
+
 static func reset_layer(grid: Node3D) -> Node3D:
 	var previous := grid.get_node_or_null("Vegetation")
 	if previous != null:

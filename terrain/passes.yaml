@@ -1,0 +1,332 @@
+# Stable stage numbers match the native ridge-grid generation stages.
+# Data and parameter identifiers are declared in data.yaml and parameters.yaml.
+# Each output has one producer. External data is supplied by the caller.
+# execute identifies the native operation; dependencies are inferred from inputs.
+# Optional inputs name their native fallback; when names a boolean parameter.
+
+# ------------------------------------------------------------------------
+# 01. Base Terrain
+# ------------------------------------------------------------------------
+- pass: base_terrain
+  stage: 1
+  name: Base Terrain
+  kind: transform
+  requires: []
+  optional_requires:
+    authored_biomes:
+      fallback: procedural_biomes
+  parameters:
+    - layout
+    - grid_size
+    - grid_height
+    - grid_width
+    - tile_diameter
+    - divisions
+    - patch_resolution
+    - excluded_tile_ids
+    - clipped
+    - frame_enabled
+    - frame_offset
+    - biome_thresholds
+    - biome_elevation_range
+    - biome_noise
+    - plain_hill_noise
+    - ridge_noise
+    - plain_hill_gain
+    - hill_level_ratio
+    - compression_factor
+    - ridge_top_offset
+    - ridge_bottom_offset
+    - ridge_variation_min
+    - ridge_variation_max
+  produces:
+    - base_geometry
+    - base_biomes
+    - base_hydrology
+    - topology
+  execute: generate_base_terrain
+
+# ------------------------------------------------------------------------
+# 02. Initial Water Bodies
+# ------------------------------------------------------------------------
+- pass: initial_water_bodies
+  stage: 2
+  name: Initial Water Bodies
+  kind: analysis
+  requires:
+    - base_hydrology
+    - topology
+  parameters: []
+  produces:
+    - initial_water_classification
+  execute: classify_initial_water
+
+# ------------------------------------------------------------------------
+# 03. Temperature
+# ------------------------------------------------------------------------
+- pass: temperature
+  when: climate_enabled
+  stage: 3
+  name: Temperature
+  kind: analysis
+  requires:
+    - base_geometry
+    - topology
+  parameters:
+    - climate_enabled
+    - climate_seed
+    - temperature_frequency
+    - elevation_cooling
+  produces:
+    - temperature
+  execute: calculate_temperature
+
+# ------------------------------------------------------------------------
+# 04. Atmospheric Moisture and Precipitation
+# ------------------------------------------------------------------------
+- pass: atmosphere
+  when: climate_enabled
+  stage: 4
+  name: Atmospheric Moisture and Precipitation
+  kind: analysis
+  requires:
+    - base_geometry
+    - topology
+    - initial_water_classification
+    - temperature
+  parameters:
+    - climate_enabled
+    - climate_seed
+    - moisture_frequency
+    - latitude_moisture
+    - moisture_gradient_irregularity
+    - tile_diameter
+  produces:
+    - atmospheric_moisture
+    - precipitation
+  execute: calculate_atmosphere
+
+# ------------------------------------------------------------------------
+# 05. Drainage and Runoff
+# ------------------------------------------------------------------------
+- pass: drainage_and_runoff
+  stage: 5
+  name: Drainage and Runoff
+  kind: analysis
+  requires:
+    - base_hydrology
+    - initial_water_classification
+  optional_requires:
+    precipitation:
+      fallback: unit_runoff
+  parameters: []
+  produces:
+    - initial_routing
+    - local_runoff
+    - initial_accumulated_runoff
+  execute: calculate_drainage_and_runoff
+
+# ------------------------------------------------------------------------
+# 06. Lakes and Terminal Basins
+# ------------------------------------------------------------------------
+- pass: basins
+  stage: 6
+  name: Lakes and Terminal Basins
+  kind: analysis
+  requires:
+    - base_geometry
+    - base_hydrology
+    - topology
+    - initial_water_classification
+    - initial_routing
+    - local_runoff
+    - initial_accumulated_runoff
+  optional_requires:
+    precipitation:
+      fallback: unit_runoff
+  parameters:
+    - marsh_runoff_threshold
+    - lake_runoff_threshold
+  produces:
+    - terminal_basins
+    - final_hydrology
+    - final_water_classification
+    - wet_tiles
+    - basin_routing
+    - accumulated_runoff
+    - water_levels
+  execute: calculate_basins
+
+# ------------------------------------------------------------------------
+# 07. River Channel Selection
+# ------------------------------------------------------------------------
+- pass: river_channel_selection
+  stage: 7
+  name: River Channel Selection
+  kind: analysis
+  requires:
+    - final_hydrology
+    - final_water_classification
+    - terminal_basins
+    - wet_tiles
+    - basin_routing
+    - accumulated_runoff
+    - local_runoff
+  optional_requires:
+    precipitation:
+      fallback: unit_runoff
+  parameters:
+    - channel_runoff_threshold
+    - river_density
+    - river_length
+  produces:
+    - selected_channels
+    - river_proximity
+    - shore_proximity
+  execute: select_river_channels
+
+# ------------------------------------------------------------------------
+# 08. Local Moisture
+# ------------------------------------------------------------------------
+- pass: local_moisture
+  when: climate_enabled
+  stage: 8
+  name: Local Moisture
+  kind: analysis
+  requires:
+    - base_geometry
+    - atmospheric_moisture
+    - river_proximity
+    - shore_proximity
+  optional_requires:
+    authored_rivers:
+      fallback: procedural_rivers
+  parameters:
+    - climate_enabled
+    - tile_diameter
+    - river_moisture_boost
+    - shore_moisture_boost
+  produces:
+    - local_moisture
+  execute: calculate_local_moisture
+
+# ------------------------------------------------------------------------
+# 09. Climate and Land Cover
+# ------------------------------------------------------------------------
+- pass: land_cover
+  when: climate_enabled
+  stage: 9
+  name: Climate and Land Cover
+  kind: analysis
+  requires:
+    - base_biomes
+    - base_hydrology
+    - temperature
+    - local_moisture
+    - wet_tiles
+  parameters:
+    - climate_enabled
+    - temperature_cutoffs
+    - moisture_cutoffs
+    - restrict_tundra_neighbors
+  produces:
+    - land_cover
+    - snow_potential
+  execute: classify_land_cover
+
+# ------------------------------------------------------------------------
+# 10. Climate Relief
+# ------------------------------------------------------------------------
+- pass: climate_relief
+  stage: 10
+  name: Climate Relief
+  kind: transform
+  requires:
+    - base_geometry
+    - base_biomes
+    - final_hydrology
+    - final_water_classification
+    - terminal_basins
+    - wet_tiles
+    - basin_routing
+    - accumulated_runoff
+    - selected_channels
+  optional_requires:
+    authored_rivers:
+      fallback: procedural_rivers
+    land_cover:
+      fallback: unchanged_geometry
+  parameters:
+    - tile_diameter
+    - divisions
+    - river_width_scale
+    - hex_edge_rivers
+    - dune_height
+    - tundra_height
+    - dune_direction_degrees
+    - continuous_dunes
+  produces:
+    - final_geometry
+  execute: calculate_climate_relief
+
+# ------------------------------------------------------------------------
+# 11. Rendering and Vegetation
+# ------------------------------------------------------------------------
+- pass: rendering_and_vegetation
+  stage: 11
+  name: Rendering and Vegetation
+  kind: transform
+  requires:
+    - base_geometry
+    - base_biomes
+    - final_hydrology
+    - final_water_classification
+    - terminal_basins
+    - wet_tiles
+    - water_levels
+    - basin_routing
+    - accumulated_runoff
+    - local_runoff
+    - selected_channels
+    - final_geometry
+  optional_requires:
+    precipitation:
+      fallback: unit_runoff
+    authored_rivers:
+      fallback: procedural_rivers
+    temperature:
+      fallback: no_climate
+    local_moisture:
+      fallback: no_climate
+    land_cover:
+      fallback: no_climate
+    snow_potential:
+      fallback: no_climate
+  parameters:
+    - tile_diameter
+    - river_width_scale
+    - hex_edge_rivers
+    - temperature_cutoffs
+    - moisture_cutoffs
+    - smooth_normals
+    - render_rivers
+    - shore_banks_enabled
+    - climate_surface_enabled
+    - surface_blend_width
+    - vegetation_enabled
+    - vegetation_density
+    - vegetation_assets
+    - shader
+    - biome_textures
+    - surface_profiles
+  produces:
+    - water_surface_geometry
+    - river_surface_geometry
+    - terrain_surface_attributes
+    - vegetation_instances
+  # Surface attributes and vegetation are absent when disabled.
+  # Enabled vegetation with no qualifying plants yields an empty collection.
+  optional_produces:
+    - terrain_surface_attributes
+    - vegetation_instances
+  execute: prepare_rendering_and_vegetation

@@ -7,6 +7,8 @@
 namespace sota::geometry {
 
 struct Point {
+  bool operator==(const Point&) const = default;
+
   double x;
   double y;
   double z;

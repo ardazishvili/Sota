@@ -25,6 +25,29 @@ jobs:
           submodules: true
           persist-credentials: false
 
+      - &check_terrain_python
+        name: Check terrain DSL build dependency
+        id: terrain_python
+        run: |
+          if python3 -c 'import yaml; assert yaml.__version__.split(".")[0] == "6"'; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - &setup_terrain_python
+        name: Prepare isolated build Python
+        if: steps.terrain_python.outputs.ready != 'true'
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
+      - &install_terrain_python
+        name: Install terrain DSL build dependencies
+        if: steps.terrain_python.outputs.ready != 'true'
+        working-directory: Sota
+        run: python3 -m pip install 'scons>=4,<5' -r terrain/requirements.txt
+
       - &prepare_godot
         name: Prepare Godot source and desktop binaries
         id: prepare_godot
@@ -158,6 +181,9 @@ jobs:
       BUILD_SUITE: smoke
     steps:
       - *checkout
+      - *check_terrain_python
+      - *setup_terrain_python
+      - *install_terrain_python
       - *prepare_godot
       - &windows_build
         name: Windows build and runtime test
@@ -246,6 +272,9 @@ jobs:
       BUILD_SUITE: full
     steps:
       - *checkout
+      - *check_terrain_python
+      - *setup_terrain_python
+      - *install_terrain_python
       - *prepare_godot
       - *linux_build
       - *windows_build
@@ -262,9 +291,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          path: Sota
           persist-credentials: false
+      - *check_terrain_python
+      - *setup_terrain_python
+      - *install_terrain_python
+
+      - name: Run terrain DSL generator tests
+        working-directory: Sota
+        run: python3 -m unittest discover -s terrain -p 'test_*.py'
 
       - name: Build and run standalone unit tests
+        working-directory: Sota
         run: scons test
 
   godot_module_unit_tests:

@@ -1,0 +1,38 @@
+import subprocess
+import sys
+
+Import("terrain_env")
+
+
+def generate_terrain_catalog(target, source, env):
+    return subprocess.call([
+        sys.executable,
+        source[0].abspath,
+        "--directory", source[0].dir.abspath,
+        "--output-dir", target[0].dir.abspath,
+    ])
+
+
+generated_dir = Dir("../.cache/terrain/generated")
+inputs = [
+    File("generate.py"),
+    File("cpp_descriptors.py"),
+    File("requirements.txt"),
+    File("data.yaml"),
+    File("parameters.yaml"),
+    File("passes.yaml"),
+    File("profiles.yaml"),
+    File("SConscript"),
+] + sorted(Glob("adapters/*.yaml"), key=str)
+
+header = terrain_env.Command(
+    generated_dir.File("terrain_catalog.generated.h"),
+    inputs,
+    Action(generate_terrain_catalog, "Generating terrain catalog $TARGET"),
+)
+# The generator replaces changed content atomically and preserves the timestamp
+# of identical content. Keep the existing file available to that comparison.
+terrain_env.Precious(header)
+terrain_env.AppendUnique(CPPPATH=[generated_dir])
+
+Return("header")

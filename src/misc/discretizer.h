@@ -10,8 +10,7 @@
 namespace sota {
 
 using DiscreteVertex = Vector3i;
-using Distance = float;
-using DiscreteVertexToDistance = std::map<DiscreteVertex, Distance>;
+using DiscreteVertexToDistance = std::map<DiscreteVertex, float>;
 using DiscreteVertexToNormals = std::map<DiscreteVertex, std::vector<Vector3*>>;
 
 class VertexToNormalDiscretizer {

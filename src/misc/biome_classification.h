@@ -8,6 +8,8 @@
 namespace sota {
 
 struct BiomeThresholds {
+  bool operator==(const BiomeThresholds&) const = default;
+
   float water = 0.2f;
   float plain = 0.65f;
   float hill = 0.75f;
@@ -17,6 +19,8 @@ struct BiomeThresholds {
 };
 
 struct BiomeElevationRange {
+  bool operator==(const BiomeElevationRange&) const = default;
+
   float min = 0.0f;
   float max = 0.0f;
 

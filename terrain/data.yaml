@@ -1,0 +1,159 @@
+# Data IDs are stable DSL references. Types are C++ names in namespace sota
+# unless explicitly qualified. Native type definitions are summarized at the end.
+# Stage headings identify the intended producer; passes.yaml declares ownership.
+# All per-tile fields use terrain-local tile IDs, including sparse grid IDs.
+# Availability is represented separately from contents in TerrainState.
+
+# External authored inputs (supplied before generation).
+authored_biomes:
+  type: TileBiomeField
+  external: true
+  description: Explicit elevation-biome overrides by tile ID.
+
+authored_rivers:
+  type: AuthoredRiverPaths
+  external: true
+  description: Authored terrain-local river paths and widths, possibly empty.
+
+# 1. Base terrain
+base_geometry:
+  type: BaseTerrainGeometry
+  description: Tile centers, polygon corners, triangle vertices and summit heights.
+
+base_biomes:
+  type: TileBiomeField
+  description: Elevation biome of each tile after applying authored overrides.
+
+base_hydrology:
+  type: HydrologyTerrain
+  description: Stable tile IDs, adjacency, drainage elevations, initial water flags and boundary flags.
+
+topology:
+  type: TerrainTopology
+  description: Bounded grid or closed polyhedron.
+
+# 2. Initial water bodies
+initial_water_classification:
+  type: WaterFeatures
+  description: Initial lakes, oceans and shoreline edges.
+
+# 3. Temperature
+temperature:
+  type: TileTemperatureField
+  description: Normalized temperature at each tile, including cooling from base terrain.
+
+# 4. Atmospheric moisture and precipitation
+atmospheric_moisture:
+  type: TileMoistureField
+  description: Normalized atmospheric humidity before local river and lake effects.
+
+precipitation:
+  type: TileScalarField
+  description: Precipitation contribution per tile before runoff accumulation.
+
+# 5. Drainage and runoff
+initial_routing:
+  type: RiverRouting
+  description: Initial downstream links and contributing-tile counts.
+
+local_runoff:
+  type: TileScalarField
+  description: Local runoff contributions on land derived from precipitation.
+
+initial_accumulated_runoff:
+  type: TileScalarField
+  description: Accumulated runoff along initial drainage links.
+
+# 6. Lakes and basins
+terminal_basins:
+  type: std::vector<TerminalBasin>
+  description: Marshes, lakes, water levels, tile membership and overflow paths.
+
+final_hydrology:
+  type: HydrologyTerrain
+  description: Hydrology after basin processing, with updated water flags.
+
+final_water_classification:
+  type: WaterFeatures
+  description: Final lakes, oceans and shoreline edges after basin processing.
+
+wet_tiles:
+  type: TileIdSet
+  description: Final water and marsh tile membership used by channels, climate and rendering.
+
+basin_routing:
+  type: RiverRouting
+  description: Drainage links and contributing-tile counts revised by basin overflow.
+
+accumulated_runoff:
+  type: TileScalarField
+  description: Runoff accumulated over the revised drainage links.
+
+water_levels:
+  type: TileScalarField
+  description: Surface elevation for each water tile.
+
+# 7. River channel selection
+selected_channels:
+  type: RiverRouting
+  description: Revised routing with selected channel flags, including eligible overflow links.
+
+river_proximity:
+  type: TileScalarField
+  description: Normalized influence of selected river channels by tile.
+
+shore_proximity:
+  type: TileScalarField
+  description: Normalized influence of final water and marsh boundaries by tile.
+
+# 8. Local moisture
+local_moisture:
+  type: TileMoistureField
+  description: Atmospheric humidity adjusted by shoreline and river influence, including authored paths.
+
+# 9. Climate and land cover
+land_cover:
+  type: LandCoverField
+  description: Climate land-cover classification per tile, including NONE for water.
+
+snow_potential:
+  type: TileFlagField
+  description: Per-tile snow potential derived from climate and final water classification.
+
+# 10. Climate relief
+final_geometry:
+  type: TerrainGeometry
+  description: Final triangle geometry derived from base geometry with protected water and river corridors.
+
+# 11. Rendering and vegetation
+water_surface_geometry:
+  type: WaterSurfaceGeometry
+  description: Tile-local-ID-keyed water, marsh and land-side shore-bank triangles, plus terrain-local river-mouth transition triangles.
+
+river_surface_geometry:
+  type: TerrainTriangleMesh
+  description: Terrain-local native selected, overflow and authored river ribbon triangles fitted to final terrain geometry.
+
+terrain_surface_attributes:
+  type: TerrainSurfaceAttributes
+  description: Per-tile substrate cover, ordered edge-neighbor IDs, blend radii and snow attributes; absent when unsupported.
+
+vegetation_instances:
+  type: VegetationInstances
+  description: Terrain-local plant instances with tile IDs, portable asset IDs and position, rotation in radians and scale; empty when enabled but no plants qualify.
+
+# C++ type definitions in src/terrain/terrain_state.h:
+# TileScalarField = std::map<int, float>; TileTemperatureField and
+# TileMoistureField are aliases with temperature/moisture semantics.
+# TileBiomeField = std::map<int, Biome>; LandCoverField = std::map<int, LandCover>.
+# TileFlagField = std::map<int, bool>; TileIdSet = std::set<int>.
+# BaseTerrainGeometry and TerrainGeometry hold tile-ID-keyed geometry using
+# geometry::Point; the base type also records centers, corners and summits.
+# AuthoredRiverPaths holds ordered points and associated widths.
+# TerrainTriangleMesh holds engine-independent triangles.
+# WaterSurfaceGeometry distinguishes water, marsh and shore-bank triangles.
+# TerrainSurfaceAttributes and VegetationInstances contain semantic data and
+# asset identifiers suitable for engine adapters.
+#
+# Existing types: HydrologyTerrain, TerrainTopology, WaterFeatures, RiverRouting
+# and TerminalBasin are defined in src/misc.

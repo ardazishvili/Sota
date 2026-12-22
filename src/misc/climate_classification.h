@@ -50,4 +50,9 @@ struct TileClimate {
 std::optional<TileClimate> classify_climate(Biome biome, ClimateSample sample,
                                             const ClimateThresholds& thresholds = {});
 
+// Shared combined climate classification used by closed terrain and overlays.
+TileClimate classify_sampled_climate(Biome biome, std::optional<ClimateSample> sample, float summit,
+                                     float river_proximity, float river_moisture_boost, float elevation_cooling,
+                                     const ClimateThresholds& thresholds);
+
 }  // namespace sota

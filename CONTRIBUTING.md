@@ -9,8 +9,9 @@ To build Sota from sources either as GDExtension or module see [doc](docs/conten
 
 ## Standalone C++ unit tests
 
-Install SCons, a C++20 compiler, and the doctest headers (`doctest-dev` on
-Ubuntu). Run `scons test` from the repository root. The target builds and
+Install SCons, a C++20 compiler, the doctest headers (`doctest-dev` on
+Ubuntu), and PyYAML 6 (`python3-yaml` on Ubuntu or `terrain/requirements.txt`
+in the Python environment used by SCons). Run `scons test` from the repository root. The target builds and
 runs the tests in `tests/standalone` without building or launching Godot.
 
 ## Godot module C++ unit tests

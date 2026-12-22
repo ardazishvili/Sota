@@ -41,6 +41,7 @@ class RidgePolyhedron : public RidgeBasedPolyhedron {
 
  private:
   friend PolyhedronRidgeProcessor;
+  friend class Polyhedron;
   float _biomes_hill_level_ratio{0.45};
 
   PolyhedronRidgeProcessor _ridge_processor;

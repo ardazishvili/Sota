@@ -12,6 +12,12 @@ border_distance = env.Object("polygon_border_distance", "#src/core/polygon_borde
 polygon_geometry = env.Object("polygon_geometry", "#src/primitives/polygon_geometry.cpp")
 ridge_graph = env.Object("ridge_graph", "#src/ridge_impl/ridge_graph.cpp")
 grid_layout = env.Object("grid_layout", "#src/core/grid_layout.cpp")
+terrain_header = SConscript("#terrain/SConscript", exports={"terrain_env": env})
+terrain_descriptors = env.Object("terrain_descriptors_test.cpp")
+env.Depends(terrain_descriptors, terrain_header)
+terrain_executor = env.Object("terrain_executor", "#src/terrain/terrain_executor.cpp")
+terrain_executor_tests = env.Object("terrain_executor_test.cpp")
+env.Depends([terrain_executor, terrain_executor_tests], terrain_header)
 binary = env.Program("unit-tests", source=[
     "dsu_test.cpp",
     "cube_coordinates_test.cpp",
@@ -37,6 +43,16 @@ binary = env.Program("unit-tests", source=[
     ridge_graph,
     "grid_layout_test.cpp",
     grid_layout,
+    "terrain_state_test.cpp",
+    terrain_descriptors,
+    terrain_executor,
+    terrain_executor_tests,
+    "terrain_climate_test.cpp",
+    env.Object("terrain_climate", "#src/terrain/terrain_climate.cpp"),
+    "terrain_surface_test.cpp",
+    env.Object("terrain_surface", "#src/terrain/terrain_surface.cpp"),
+    "terrain_hydrology_test.cpp",
+    env.Object("terrain_hydrology", "#src/terrain/terrain_hydrology.cpp"),
 ])
 test = env.Alias("test", binary, '"$SOURCE"')
 env.AlwaysBuild(test)

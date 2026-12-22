@@ -19,19 +19,27 @@ var _centers := PackedVector2Array()
 var _neighbors: Array[PackedVector4Array] = []
 var _inner_radius: float
 var _outer_radius: float
+var _surface_attributes := {}
+var _tile_ids := PackedInt32Array()
 var _biome_proximity_texture: ImageTexture
 var _hot_proximity_texture: ImageTexture
 var _proximity_bounds: Vector4
 
 
 func _init(profiles: Dictionary, tiles: Array, overlay: Array, width: float, diameter: float,
-		hot_transition_patches: bool) -> void:
+		hot_transition_patches: bool, surface_attributes: Dictionary = {},
+		tile_ids: PackedInt32Array = PackedInt32Array()) -> void:
+	_surface_attributes = surface_attributes
+	_tile_ids = tile_ids
 	var apothem := diameter * sqrt(3.0) * 0.25
 	_inner_radius = maxf(apothem - width * diameter, 0.0)
 	# Include the three centers around each vertex, even with a narrow transition.
 	_outer_radius = maxf(apothem + width * diameter, diameter * 0.51)
 	_build_textures(profiles)
-	_build_neighbors(tiles, overlay, diameter)
+	if _surface_attributes.is_empty():
+		_build_neighbors(tiles, overlay, diameter)
+	else:
+		_build_typed_neighbors(tiles)
 	if _textures != null and not tiles.is_empty():
 		_build_proximity_fields(tiles, diameter, hot_transition_patches)
 
@@ -41,10 +49,12 @@ func has_textures() -> bool:
 
 
 func apply(material: ShaderMaterial, tile: int) -> void:
-	material.set_shader_parameter("land_blend_outer_radius", _outer_radius if _textures != null else 0.0)
+	var attributes: Dictionary = _surface_attributes.get(_tile_ids[tile], {}) if not _surface_attributes.is_empty() else {}
+	var outer_radius: float = attributes.get("blend_outer_radius", _outer_radius)
+	material.set_shader_parameter("land_blend_outer_radius", outer_radius if _textures != null else 0.0)
 	if _textures == null:
 		return
-	material.set_shader_parameter("land_blend_inner_radius", _inner_radius)
+	material.set_shader_parameter("land_blend_inner_radius", attributes.get("blend_inner_radius", _inner_radius))
 	material.set_shader_parameter("land_blend_textures", _textures)
 	material.set_shader_parameter("land_blend_settings", _settings)
 	material.set_shader_parameter("land_blend_colors", _colors)
@@ -96,19 +106,45 @@ func _build_textures(profiles: Dictionary) -> void:
 		_settings.append(Vector4(scale.x, scale.y, profile.texture_mipmap_bias if layer >= 0 else 0.0, layer))
 
 
-func _build_neighbors(tiles: Array, overlay: Array, diameter: float) -> void:
-	var unpaired := {}
-	_covers.resize(tiles.size())
+func _build_centers(tiles: Array) -> void:
 	_centers.resize(tiles.size())
-	_neighbors.resize(tiles.size())
 	for i in tiles.size():
-		_covers[i] = overlay[i].land_cover
 		var corners: PackedVector3Array = tiles[i][1]
 		var center := Vector3.ZERO
 		for corner in corners:
 			center += corner
 		center /= corners.size()
 		_centers[i] = Vector2(center.x, center.z)
+
+
+func _build_typed_neighbors(tiles: Array) -> void:
+	_build_centers(tiles)
+	_covers.resize(tiles.size())
+	_neighbors.resize(tiles.size())
+	var indices := {}
+	for i in _tile_ids.size():
+		indices[_tile_ids[i]] = i
+		_covers[i] = _surface_attributes[_tile_ids[i]].surface_cover
+	for i in _tile_ids.size():
+		var neighbors := PackedVector4Array()
+		neighbors.resize(HEX_EDGES)
+		neighbors.fill(Vector4(0.0, 0.0, 0.0, -1.0))
+		var slots: PackedInt32Array = _surface_attributes[_tile_ids[i]].blend_neighbours
+		for edge in slots.size():
+			var neighbor_id := slots[edge]
+			if indices.has(neighbor_id):
+				var index: int = indices[neighbor_id]
+				neighbors[edge] = Vector4(_centers[index].x, _centers[index].y, 0.0, _covers[index])
+		_neighbors[i] = neighbors
+
+
+func _build_neighbors(tiles: Array, overlay: Array, diameter: float) -> void:
+	var unpaired := {}
+	_build_centers(tiles)
+	_covers.resize(tiles.size())
+	_neighbors.resize(tiles.size())
+	for i in tiles.size():
+		_covers[i] = overlay[i].land_cover
 
 	for i in tiles.size():
 		var neighbors := PackedVector4Array()

@@ -1,5 +1,7 @@
 extends RefCounted
 
+const REFERENCE = preload("res://terrain_reference.gd")
+
 
 static func run(parent: Node) -> String:
 	var grid := HexagonalRidgeHexGrid.new()
@@ -72,6 +74,22 @@ static func run(parent: Node) -> String:
 		error = _check_regeneration_order(parent)
 	if error.is_empty():
 		error = _check_climate_edge_fixtures(parent)
+	if error.is_empty():
+		error = _check_snapshot_summary(parent)
+	if error.is_empty():
+		error = _check_executor_trace(parent)
+	if error.is_empty():
+		error = _check_render_geometry(parent)
+	if error.is_empty():
+		error = _check_surface_attributes(parent)
+	if error.is_empty():
+		error = _check_vegetation(parent)
+	if error.is_empty():
+		error = _check_typed_hydrology(parent)
+	if error.is_empty():
+		error = _check_typed_relief(parent)
+	if error.is_empty():
+		error = _check_polyhedron_executor(parent)
 	return error
 
 
@@ -309,17 +327,72 @@ static func _check_regeneration_order(parent: Node) -> String:
 			fresh.free()
 			return "full and incremental generation differ for identical final settings (rectangular=%s)" % rectangular
 
+		# Compare all native previews and meshes, including actual rendered surfaces.
+		var mismatch := REFERENCE.compare(REFERENCE.capture_grid(fresh), REFERENCE.capture_grid(incremental))
+		if not mismatch.is_empty():
+			incremental.free()
+			fresh.free()
+			return "full and incremental reference mismatch: %s" % mismatch
+
+		# Stage 11's additional typed outputs must also agree after different edit sequences.
+		incremental.set_shore_banks_enabled(true)
+		incremental.set_climate_surface_enabled(true)
+		incremental.set_vegetation_enabled(true)
+		incremental.set_vegetation_density(2.0)
+		incremental.set_vegetation_density(0.7)
+		fresh.set_vegetation_density(0.7)
+		fresh.set_vegetation_enabled(true)
+		fresh.set_climate_surface_enabled(true)
+		fresh.set_shore_banks_enabled(true)
+		mismatch = REFERENCE.compare(fresh.get_render_geometry(), incremental.get_render_geometry())
+		if not mismatch.is_empty():
+			incremental.free()
+			fresh.free()
+			return "full and incremental typed rendering mismatch: %s" % mismatch
+
 		# Stage targets must discard every later result while retaining authored base tiles.
+		incremental.set_render_rivers(true)
+		var rendered := REFERENCE.capture_grid(incremental)
+		var river_surfaces: Array = rendered.river_mesh
+		var river_triangles := 0
+		for vertices: PackedVector3Array in river_surfaces:
+			river_triangles += vertices.size() / 3
+		if rendered.summary.counts.river_surface_geometry != river_triangles:
+			incremental.free()
+			fresh.free()
+			return "typed river triangle count differs from rendered mesh"
+		var basin: Dictionary = rendered.basins
+		if rendered.summary.counts.water_surface_geometry != basin.water_surfaces_by_id.size() + basin.marsh_surfaces_by_id.size():
+			incremental.free()
+			fresh.free()
+			return "typed water surface tile count differs from basin preview"
+		incremental.set_render_rivers(false)
+		var hidden := REFERENCE.capture_grid(incremental)
+		if not hidden.river_mesh.is_empty() or hidden.summary.counts.river_surface_geometry != 0:
+			incremental.free()
+			fresh.free()
+			return "render toggle retained river geometry"
+		incremental.set_render_rivers(true)
 		incremental.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
 		if not incremental.get_temperature_field().is_empty() or not incremental.get_native_relief_fields().is_empty() or not incremental.get_drainage_preview().downstream.is_empty():
 			incremental.free()
 			fresh.free()
 			return "stage 1 retained later stage results"
+		var downgraded := REFERENCE.capture_grid(incremental)
+		if not downgraded.river_mesh.is_empty() or not downgraded.water_mesh.is_empty():
+			incremental.free()
+			fresh.free()
+			return "stage downgrade retained rendered water or river geometry"
 		incremental.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
 		if incremental.get_native_relief_fields() != before:
 			incremental.free()
 			fresh.free()
 			return "stage target changes did not restore identical terrain"
+		mismatch = REFERENCE.compare(rendered, REFERENCE.capture_grid(incremental))
+		if not mismatch.is_empty():
+			incremental.free()
+			fresh.free()
+			return "render geometry was not restored after downgrade: %s" % mismatch
 		incremental.free()
 		fresh.free()
 	return ""
@@ -386,4 +459,545 @@ static func _check_climate_edge_fixtures(parent: Node) -> String:
 			grid.free()
 			return "excluded-tile fixture did not omit the excluded tile"
 		grid.free()
+	return ""
+
+
+static func _check_snapshot_summary(parent: Node) -> String:
+	var grid := HexagonalRidgeHexGrid.new()
+	parent.add_child(grid)
+	grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+	grid.set_size(1)
+	grid.set_biomes("PPPWPPP", 1)
+	grid.set_climate_settings(ClimateSettings.new())
+	var stage_outputs := [
+		["base_geometry", "base_biomes", "base_hydrology", "topology"],
+		["initial_water_classification"],
+		["temperature"],
+		["atmospheric_moisture", "precipitation"],
+		["initial_routing", "local_runoff", "initial_accumulated_runoff"],
+		["terminal_basins", "final_hydrology", "final_water_classification", "wet_tiles", "basin_routing", "accumulated_runoff", "water_levels"],
+		["selected_channels", "river_proximity", "shore_proximity"],
+		["local_moisture"],
+		["land_cover", "snow_potential"],
+		["final_geometry"],
+		["water_surface_geometry", "river_surface_geometry"],
+	]
+	for stage in range(1, 12) + range(10, 0, -1):
+		grid.generate_terrain(stage)
+		var meshes := grid.get_hex_meshes()
+		var preview := grid.get_water_feature_preview()
+		var summary := grid.get_terrain_snapshot_summary()
+		if summary.tile_count != 7 or summary.counts.base_geometry != 7:
+			grid.free()
+			return "snapshot summary has incorrect tile count at stage %d" % stage
+		for index in stage_outputs.size():
+			for field in stage_outputs[index]:
+				if summary.available.has(field) != (index < stage):
+					grid.free()
+					return "snapshot availability mismatch for %s at stage %d" % [field, stage]
+		if grid.get_hex_meshes() != meshes or grid.get_water_feature_preview() != preview:
+			grid.free()
+			return "snapshot summary changed native terrain"
+	grid.free()
+	var polyhedron := PrismPolyhedron.new()
+	parent.add_child(polyhedron)
+	polyhedron.set_patch_resolution(1)
+	var summary := polyhedron.get_terrain_snapshot_summary()
+	var tile_count := polyhedron.get_biome_preview_tiles().size()
+	polyhedron.free()
+	if tile_count == 0 or summary.tile_count != tile_count or summary.available.has("precipitation"):
+		return "polyhedron snapshot summary has incorrect coverage"
+	return ""
+
+
+static func _check_render_geometry(parent: Node) -> String:
+	var grid := HexagonalRidgeHexGrid.new()
+	parent.add_child(grid)
+	grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+	grid.set_size(3)
+	grid.set_divisions(3)
+	grid.set_excluded_tile_ids(PackedInt32Array([4]))
+	var count := grid.get_hex_meshes().size()
+	var middle := count / 2
+	var noise := FastNoiseLite.new()
+	noise.seed = 137
+	noise.frequency = 0.48
+	grid.set_hex_noise(noise)
+	grid.set_biomes("P".repeat(middle) + "W" + "H".repeat(count - middle - 1), 3)
+	grid.set_climate_settings(ClimateSettings.new())
+	grid.set_render_rivers(true)
+	grid.set_shore_banks_enabled(false)
+	grid.generate_terrain(RidgeHexGrid.STAGE_CLIMATE_RELIEF)
+	if not grid.get_render_geometry().is_empty():
+		grid.free()
+		return "stage 10 exposed completed render geometry"
+	var relief := grid.get_native_relief_fields()
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	var disabled := grid.get_render_geometry()
+	if disabled.is_empty() or disabled.tile_ids.size() != count or disabled.tile_ids.has(4) \
+			or disabled.final_vertices.size() != count or disabled.water_tile_ids.is_empty():
+		grid.free()
+		return "render projection did not preserve sparse tile identifiers"
+	if not disabled.shore_banks_by_id.is_empty() or not disabled.river_mouth_vertices.is_empty():
+		grid.free()
+		return "disabled shore generation produced shore geometry"
+	var meshes := grid.get_hex_meshes()
+	for index in disabled.tile_ids.size():
+		var tile_id: int = disabled.tile_ids[index]
+		if not disabled.final_vertices.has(tile_id) or disabled.final_vertices[tile_id] != meshes[index].get_vertices():
+			grid.free()
+			return "render projection final triangles differ from native terrain"
+	for tile_id: int in disabled.water_tile_ids:
+		if not disabled.tile_ids.has(tile_id):
+			grid.free()
+			return "render projection contains water for an absent tile"
+	grid.set_shore_banks_enabled(true)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage == 11 else "reused"
+		if entry.status != expected:
+			grid.free()
+			return "shore geometry toggle invalidated unrelated pass %s" % entry["pass"]
+	var enabled := grid.get_render_geometry()
+	if not grid.get_shore_banks_enabled() or enabled.shore_banks_by_id.is_empty():
+		grid.free()
+		return "enabled shore generation did not produce shore geometry"
+	for tile_id: int in enabled.shore_banks_by_id:
+		var triangles: PackedVector3Array = enabled.shore_banks_by_id[tile_id]
+		if not enabled.tile_ids.has(tile_id) or enabled.water_tile_ids.has(tile_id) \
+				or triangles.is_empty() or triangles.size() % 3 != 0:
+			grid.free()
+			return "shore geometry is not attributed to a valid land tile"
+		for vertex: Vector3 in triangles:
+			if not vertex.is_finite():
+				grid.free()
+				return "shore geometry contains non-finite vertices"
+	if enabled.river_mouth_vertices.size() % 3 != 0:
+		grid.free()
+		return "river mouth geometry contains incomplete triangles"
+	for field in ["tile_ids", "final_vertices", "water_vertices", "marsh_vertices", "river_vertices", "water_tile_ids"]:
+		if enabled[field] != disabled[field]:
+			grid.free()
+			return "shore geometry toggle changed %s" % field
+	if grid.get_native_relief_fields() != relief or grid.get_hex_meshes() != meshes:
+		grid.free()
+		return "shore geometry toggle changed relief preview or replaced terrain meshes"
+	grid.generate_terrain(RidgeHexGrid.STAGE_CLIMATE_RELIEF)
+	if not grid.get_render_geometry().is_empty():
+		grid.free()
+		return "stage downgrade retained render projection"
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	var mismatch := REFERENCE.compare(enabled, grid.get_render_geometry())
+	grid.free()
+	return "render projection was not restored after downgrade: %s" % mismatch if not mismatch.is_empty() else ""
+
+
+static func _check_surface_attributes(parent: Node) -> String:
+	var grid := HexagonalRidgeHexGrid.new()
+	parent.add_child(grid)
+	grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+	grid.set_size(3)
+	grid.set_divisions(3)
+	grid.set_excluded_tile_ids(PackedInt32Array([4]))
+	var count := grid.get_hex_meshes().size()
+	var middle := count / 2
+	grid.set_biomes("P".repeat(middle) + "W" + "H".repeat(count - middle - 1), 3)
+	grid.set_climate_settings(ClimateSettings.new())
+	grid.set_climate_surface_enabled(true)
+	grid.set_surface_blend_width(0.16)
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	var error := _verify_surface_attributes(grid)
+	grid.free()
+	return error
+
+
+static func _verify_surface_attributes(grid: HexagonalRidgeHexGrid) -> String:
+	var geometry := grid.get_render_geometry()
+	var attributes: Dictionary = geometry.get("surface_attributes_by_id", {})
+	if not grid.get_climate_surface_enabled() or attributes.size() != geometry.tile_ids.size() or attributes.has(4):
+		return "surface attributes did not preserve sparse tile identifiers"
+	var found_boundary := false
+	var found_neighbour := false
+	for tile_id: int in geometry.tile_ids:
+		if not attributes.has(tile_id):
+			return "surface attributes missing tile"
+		var entry: Dictionary = attributes[tile_id]
+		if entry.surface_cover == ClimateSettings.LAND_COVER_NONE:
+			return "surface tile has no substrate cover"
+		if entry.blend_neighbours.size() != 6:
+			return "surface attributes did not retain the six edge slots"
+		for neighbour: int in entry.blend_neighbours:
+			if neighbour == -1:
+				found_boundary = true
+				continue
+			if neighbour == tile_id or not attributes.has(neighbour):
+				return "surface neighbor references absent or identical tile"
+			if not attributes[neighbour].blend_neighbours.has(tile_id):
+				return "surface neighbor relationship is not reciprocal"
+			found_neighbour = true
+	if not found_boundary or not found_neighbour:
+		return "surface neighbor fixture did not exercise edges and boundaries"
+	var relief := grid.get_native_relief_fields()
+	var previous := grid.get_hex_meshes()
+	grid.set_surface_blend_width(0.3)
+	if not is_equal_approx(grid.get_surface_blend_width(), 0.3):
+		return "surface blend radius setting did not update"
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage == 11 else "reused"
+		if entry.status != expected:
+			return "surface width invalidated unrelated pass %s" % entry["pass"]
+	var changed := grid.get_render_geometry()
+	for tile_id: int in geometry.tile_ids:
+		var old: Dictionary = attributes[tile_id]
+		var current: Dictionary = changed.surface_attributes_by_id[tile_id]
+		if current.blend_inner_radius >= old.blend_inner_radius or current.blend_outer_radius <= old.blend_outer_radius:
+			return "surface width did not change blend radii"
+		if current.blend_neighbours != old.blend_neighbours or current.surface_cover != old.surface_cover:
+			return "surface width changed neighbor topology or substrate cover"
+	if grid.get_native_relief_fields() != relief or grid.get_hex_meshes() != previous:
+		return "surface width replaced terrain or changed relief"
+	grid.set_climate_surface_enabled(false)
+	if grid.get_climate_surface_enabled() or grid.get_render_geometry().has("surface_attributes_by_id"):
+		return "disabled surface attributes retained typed output"
+	grid.set_climate_surface_enabled(true)
+	grid.generate_terrain(RidgeHexGrid.STAGE_CLIMATE_RELIEF)
+	if not grid.get_render_geometry().is_empty():
+		return "stage downgrade retained surface attributes"
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	var mismatch := REFERENCE.compare(changed, grid.get_render_geometry())
+	if not mismatch.is_empty():
+		return "surface attributes differed after stage restoration: %s" % mismatch
+	grid.set_climate_settings(null)
+	var fallback: Dictionary = grid.get_render_geometry().get("surface_attributes_by_id", {})
+	if fallback.size() != geometry.tile_ids.size():
+		return "missing climate lost surface fallback"
+	for tile_id: int in fallback:
+		var entry: Dictionary = fallback[tile_id]
+		if entry.surface_cover != ClimateSettings.LAND_COVER_GRASSLAND or entry.snow_coverage:
+			return "missing climate did not use snow-free grassland fallback"
+	return ""
+
+
+static func _check_vegetation(parent: Node) -> String:
+	var grid := HexagonalRidgeHexGrid.new()
+	parent.add_child(grid)
+	grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+	grid.set_size(4)
+	grid.set_divisions(3)
+	grid.set_excluded_tile_ids(PackedInt32Array([4]))
+	var count := grid.get_hex_meshes().size()
+	var middle := count / 2
+	grid.set_biomes("P".repeat(middle) + "W" + "P".repeat(count - middle - 1), 4)
+	grid.set_climate_settings(ClimateSettings.new())
+	grid.set_vegetation_enabled(true)
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	var error := _verify_vegetation(grid)
+	grid.free()
+	return error
+
+
+static func _verify_vegetation(grid: HexagonalRidgeHexGrid) -> String:
+	var geometry := grid.get_render_geometry()
+	var initial: Array = geometry.get("vegetation_instances", [])
+	if initial.is_empty():
+		return "vegetation fixture produced no plants"
+	var wet: PackedVector3Array = geometry.water_vertices.duplicate()
+	wet.append_array(geometry.marsh_vertices)
+	wet.append_array(geometry.river_vertices)
+	if wet.is_empty():
+		return "vegetation fixture did not exercise wet surfaces"
+	for plant: Dictionary in initial:
+		if plant.tile_id == 4 or not geometry.tile_ids.has(plant.tile_id):
+			return "vegetation instance references absent tile"
+		if plant.position.y < 0 or plant.scale.x <= 0 or plant.scale.y <= 0:
+			return "vegetation instance has invalid transform"
+		var vertices: PackedVector3Array = geometry.final_vertices[plant.tile_id]
+		var ground_found := false
+		for index in range(0, vertices.size(), 3):
+			var a := vertices[index]
+			var b := vertices[index + 1]
+			var c := vertices[index + 2]
+			var hit: Variant = Geometry3D.ray_intersects_triangle(plant.position + Vector3.UP, Vector3.DOWN, a, b, c)
+			if hit != null and hit.distance_to(plant.position) < 0.0001 and absf((b - a).cross(c - a).normalized().y) >= 0.65:
+				ground_found = true
+				break
+		if not ground_found:
+			return "vegetation instance has no qualifying ground triangle"
+		var point := Vector2(plant.position.x, plant.position.z)
+		for index in range(0, wet.size(), 3):
+			var triangle := PackedVector2Array()
+			for corner in 3:
+				triangle.append(Vector2(wet[index + corner].x, wet[index + corner].z))
+			if Geometry2D.is_point_in_polygon(point, triangle):
+				return "vegetation instance intersects wet footprint"
+			for corner in 3:
+				var nearest := Geometry2D.get_closest_point_to_segment(point, triangle[corner], triangle[(corner + 1) % 3])
+				if point.distance_to(nearest) + 0.0001 < grid.get_diameter() * 0.07:
+					return "vegetation instance violates wet clearance"
+	grid.set_vegetation_density(0.0)
+	if not grid.get_render_geometry().vegetation_instances.is_empty():
+		return "zero density retained vegetation"
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		if entry.status != ("executed" if entry.stage == 11 else "reused"):
+			return "vegetation density invalidated unrelated pass"
+	grid.set_vegetation_density(1.0)
+	if grid.get_render_geometry().vegetation_instances != initial:
+		return "vegetation placement changed after restoring density"
+	grid.set_vegetation_enabled(false)
+	if grid.get_render_geometry().has("vegetation_instances"):
+		return "disabled vegetation retained output"
+	grid.set_vegetation_enabled(true)
+	grid.generate_terrain(RidgeHexGrid.STAGE_CLIMATE_RELIEF)
+	if not grid.get_render_geometry().is_empty():
+		return "stage downgrade retained vegetation"
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	if grid.get_render_geometry().vegetation_instances != initial:
+		return "vegetation placement changed after stage restoration"
+	grid.set_climate_settings(null)
+	if not grid.get_render_geometry().vegetation_instances.is_empty():
+		return "missing climate retained vegetation"
+	grid.set_size(1)
+	grid.set_excluded_tile_ids(PackedInt32Array([1, 2, 3, 4, 5, 7, 8]))
+	grid.set_climate_settings(ClimateSettings.new())
+	# An empty grid completes only the base pass, so rendering is unavailable.
+	if not grid.get_render_geometry().is_empty() or grid.get_terrain_snapshot_summary().available.has("vegetation_instances"):
+		return "empty layout retained vegetation or tile geometry"
+	grid.set_excluded_tile_ids(PackedInt32Array())
+	if not grid.get_render_geometry().has("vegetation_instances"):
+		return "restoring an empty layout did not restore vegetation availability"
+	return ""
+
+
+static func _check_executor_trace(parent: Node) -> String:
+	var grid := HexagonalRidgeHexGrid.new()
+	parent.add_child(grid)
+	grid.set_size(1)
+	grid.set_biomes("PPPWPPP", 1)
+	var climate := ClimateSettings.new()
+	grid.set_climate_settings(climate)
+	grid.generate_terrain(RidgeHexGrid.STAGE_COMPLETE)
+	var trace := grid.get_terrain_execution_trace()
+	if trace.size() != 11:
+		grid.free()
+		return "executor did not report all eleven stages"
+	for entry: Dictionary in trace:
+		if entry.status != "reused":
+			grid.free()
+			return "unchanged full generation reran %s" % entry["pass"]
+	var meshes := grid.get_hex_meshes()
+	grid.set_render_rivers(true)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage == 11 else "reused"
+		if entry.status != expected:
+			grid.free()
+			return "render toggle invalidation mismatch for %s" % entry["pass"]
+	grid.set_river_width_scale(1.7)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage >= 10 else "reused"
+		if entry.status != expected:
+			grid.free()
+			return "river width invalidation mismatch for %s" % entry["pass"]
+	grid.set_river_density(2.0)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage >= 7 else "reused"
+		if entry.status != expected:
+			grid.free()
+			return "river density invalidation mismatch for %s" % entry["pass"]
+	climate.set_seed(123)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage >= 3 else "reused"
+		if entry.status != expected:
+			grid.free()
+			return "climate seed invalidation mismatch for %s" % entry["pass"]
+	var before_temperature := grid.get_temperature_field()
+	climate.set_moisture_frequency(0.37)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		var expected := "executed" if entry.stage >= 4 else "reused"
+		if entry.status != expected:
+			grid.free()
+			return "moisture frequency invalidation mismatch for %s" % entry["pass"]
+	if grid.get_temperature_field() != before_temperature:
+		grid.free()
+		return "moisture frequency changed temperature"
+	var preview := grid.get_atmospheric_fields()
+	var saved := grid.get_atmospheric_fields()
+	var changed_moisture: PackedFloat32Array = preview.moisture
+	var changed_precipitation: PackedFloat32Array = preview.precipitation
+	changed_moisture.fill(-1.0)
+	changed_precipitation.fill(-1.0)
+	preview.moisture = changed_moisture
+	preview.precipitation = changed_precipitation
+	if preview == saved or grid.get_atmospheric_fields() != saved:
+		grid.free()
+		return "editing atmospheric preview changed typed climate state"
+	grid.set_climate_settings(null)
+	for entry: Dictionary in grid.get_terrain_execution_trace():
+		if entry.stage in [3, 4, 8, 9] and entry.status != "skipped":
+			grid.free()
+			return "disabled climate pass was not skipped: %s" % entry["pass"]
+	if grid.get_hex_meshes() != meshes:
+		grid.free()
+		return "non-base invalidation replaced terrain meshes"
+	grid.free()
+	return ""
+
+
+static func _check_typed_hydrology(parent: Node) -> String:
+	for weighted in [false, true]:
+		var grid := HexagonalRidgeHexGrid.new()
+		parent.add_child(grid)
+		grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+		grid.set_size(5)
+		grid.set_excluded_tile_ids(PackedInt32Array([0]))
+		var count := grid.get_hex_meshes().size()
+		var middle := count / 2
+		grid.set_biomes("P".repeat(middle) + "W" + "H".repeat(count - middle - 1), 5)
+		if weighted:
+			grid.set_climate_settings(ClimateSettings.new())
+		grid.set_marsh_runoff_threshold(0.35)
+		grid.set_lake_runoff_threshold(3.0)
+		grid.set_river_density(2.0)
+		grid.generate_terrain(RidgeHexGrid.STAGE_DRAINAGE_AND_RUNOFF)
+		var initial := grid.get_drainage_fields()
+		var marsh := grid.get_marsh_runoff_threshold() if weighted else 24.0
+		var lake := grid.get_lake_runoff_threshold() if weighted else 80.0
+		var expected := grid.preview_terminal_basins(initial.runoff, marsh, lake)
+		expected.drainage = grid.accumulate_runoff(expected.drainage, initial.local_runoff)
+		grid.generate_terrain(RidgeHexGrid.STAGE_BASINS)
+		if grid.get_native_basin_fields() != expected:
+			grid.free()
+			return "typed basin results differ from native preview (weighted=%s)" % weighted
+		var threshold := grid.get_channel_runoff_threshold() / grid.get_river_density() if weighted else roundf(8.0 / grid.get_river_density())
+		var channels := grid.select_channels_for_basins(expected.duplicate(true), threshold, roundi(8.0 * grid.get_river_length()))
+		grid.generate_terrain(RidgeHexGrid.STAGE_CHANNELS)
+		if grid.get_native_river_fields() != channels:
+			grid.free()
+			return "typed channel results differ from native preview (weighted=%s)" % weighted
+		grid.free()
+	return ""
+
+
+static func _check_typed_relief(parent: Node) -> String:
+	var grid := HexagonalRidgeHexGrid.new()
+	parent.add_child(grid)
+	grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+	grid.set_size(3)
+	grid.set_divisions(3)
+	grid.set_biomes("P".repeat(grid.get_hex_meshes().size()), 3)
+	var base: Array = []
+	for mesh: SotaMesh in grid.get_hex_meshes():
+		base.append(mesh.get_vertices())
+	var climate := ClimateSettings.new()
+	climate.set_temperature_cutoffs(Vector2(0.01, 0.02))
+	climate.set_moisture_cutoffs(Vector2(0.95, 0.99))
+	grid.set_climate_settings(climate)
+	grid.generate_terrain(RidgeHexGrid.STAGE_LAND_COVER)
+	var expected := grid.calculate_climate_relief(grid.get_native_land_cover_fields(), 0.2, 0.1, 25.0)
+	grid.set_climate_relief(0.2, 0.1, 25.0)
+	grid.generate_terrain(RidgeHexGrid.STAGE_CLIMATE_RELIEF)
+	if grid.get_native_relief_fields() != expected:
+		grid.free()
+		return "typed relief differs from native preview"
+	grid.set_climate_relief(0.2, 0.1, 25.0, true)
+	var continuous := grid.get_native_relief_fields()
+	if continuous.relief_tiles.is_empty():
+		grid.free()
+		return "continuous dune fixture generated no relief"
+	var protected_index: int = continuous.relief_tiles[0]
+	var center := Vector3.ZERO
+	var points: PackedVector3Array = grid.get_biome_preview_tiles()[protected_index][1]
+	for point in points:
+		center += point
+	center /= points.size()
+	grid.set_river_moisture_paths([PackedVector3Array([center - Vector3(1, 0, 0), center + Vector3(1, 0, 0)])])
+	if grid.get_hex_meshes()[protected_index].get_vertices() != base[protected_index]:
+		grid.free()
+		return "authored river corridor retained continuous relief"
+	grid.clear_river_moisture_paths()
+	if grid.get_native_relief_fields() != continuous:
+		grid.free()
+		return "clearing authored corridor did not restore identical relief"
+	grid.generate_terrain(RidgeHexGrid.STAGE_BASE_TERRAIN)
+	for index in base.size():
+		if grid.get_hex_meshes()[index].get_vertices() != base[index]:
+			grid.free()
+			return "stage downgrade failed to restore base geometry"
+	grid.generate_terrain(RidgeHexGrid.STAGE_CLIMATE_RELIEF)
+	if grid.get_native_relief_fields() != continuous:
+		grid.free()
+		return "repeated continuous relief differs after stage downgrade"
+	grid.set_climate_settings(null)
+	for index in base.size():
+		if grid.get_hex_meshes()[index].get_vertices() != base[index]:
+			grid.free()
+			return "disabled climate retained relief displacement"
+	grid.free()
+	return ""
+
+
+static func _check_polyhedron_executor(parent: Node) -> String:
+	for globe: Polyhedron in [PrismPolyhedron.new(), NoisePolyhedron.new(), RidgePolyhedron.new()]:
+		parent.add_child(globe)
+		var noise := FastNoiseLite.new()
+		noise.seed = 137
+		noise.frequency = 0.97
+		if globe is RidgeBasedPolyhedron:
+			globe.set_plain_noise(noise)
+			globe.set_ridge_noise(noise)
+		globe.set_biomes_noise(noise)
+		globe.set_patch_resolution(1)
+		var stages := [1, 5, 6, 7, 9, 10, 11]
+		var trace := globe.get_terrain_execution_trace()
+		if trace.size() != stages.size():
+			globe.free()
+			return "polyhedron profile did not execute its seven passes"
+		for index in stages.size():
+			var expected := "skipped" if stages[index] == 9 else "executed"
+			if trace[index].stage != stages[index] or trace[index].status != expected:
+				globe.free()
+				return "polyhedron profile stage or status mismatch"
+		var tiles := globe.get_biome_preview_tiles()
+		var water := globe.get_water_feature_preview()
+		var summary := globe.get_terrain_snapshot_summary()
+		for field in ["base_geometry", "base_hydrology", "initial_routing", "terminal_basins", "selected_channels", "final_geometry"]:
+			if not summary.available.has(field):
+				globe.free()
+				return "polyhedron profile missing field %s" % field
+		for field in ["precipitation", "atmospheric_moisture", "local_runoff", "snow_potential"]:
+			if summary.available.has(field):
+				globe.free()
+				return "polyhedron profile invented field %s" % field
+		var climate := ClimateSettings.new()
+		globe.set_climate_settings(climate)
+		for entry: Dictionary in globe.get_terrain_execution_trace():
+			var expected := "executed" if entry.stage == 9 else "reused"
+			if entry.status != expected:
+				globe.free()
+				return "polyhedron climate edit invalidated unrelated pass %s" % entry["pass"]
+		if globe.get_climate_overlay().size() != tiles.size():
+			globe.free()
+			return "polyhedron climate overlay changed tile coverage"
+		climate.set_seed(271)
+		for entry: Dictionary in globe.get_terrain_execution_trace():
+			var expected := "executed" if entry.stage == 9 else "reused"
+			if entry.status != expected:
+				globe.free()
+				return "polyhedron climate seed invalidated unrelated pass %s" % entry["pass"]
+		globe.set_render_rivers(true)
+		for entry: Dictionary in globe.get_terrain_execution_trace():
+			var expected := "executed" if entry.stage == 11 else "reused"
+			if entry.status != expected:
+				globe.free()
+				return "polyhedron render toggle invalidated unrelated pass %s" % entry["pass"]
+		if globe.get_biome_preview_tiles() != tiles or globe.get_water_feature_preview() != water:
+			globe.free()
+			return "polyhedron climate or render edit changed geometry or hydrology"
+		globe.set_patch_resolution(1)
+		if globe.get_biome_preview_tiles() != tiles or globe.get_water_feature_preview() != water:
+			globe.free()
+			return "polyhedron repeat generation changed stable topology or routing"
+		globe.set_climate_settings(null)
+		if not globe.get_climate_overlay().is_empty() or globe.get_terrain_snapshot_summary().available.has("land_cover"):
+			globe.free()
+			return "polyhedron disabled climate retained results"
+		globe.free()
 	return ""

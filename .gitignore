@@ -15,6 +15,7 @@
 
 # Tools
 compile_commands.json
+/graphify-out/
 
 # Editors
 .vscode/

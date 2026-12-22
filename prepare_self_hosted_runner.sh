@@ -39,7 +39,7 @@ download() {
 
 sudo apt-get update
 sudo apt-get install -y build-essential ca-certificates curl doctest-dev git \
-  g++-mingw-w64-x86-64-posix openjdk-21-jre-headless pkg-config python3 scons \
+  g++-mingw-w64-x86-64-posix openjdk-21-jre-headless pkg-config python3 python3-yaml scons \
   unzip util-linux wine wine64 xvfb xauth \
   libasound2-dev libdbus-1-dev libdecor-0-dev libfontconfig1-dev \
   libgl1-mesa-dev libpulse-dev libudev-dev libx11-dev libwayland-dev \
