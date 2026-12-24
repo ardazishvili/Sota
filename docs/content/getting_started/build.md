@@ -68,6 +68,18 @@ The module cases use the custom Godot binary produced by that case. Android
 uses the NDK to compile the native libraries and requires no emulator or device.
 
 Install Python 3.9 or newer, SCons 4 or newer, and the toolchains listed below.
+Sota's builds also require PyYAML 6 to generate the terrain catalog from
+`terrain/*.yaml`. On Debian/Ubuntu, install `python3-yaml`. When using a
+Python environment managed by pip, install the DSL dependency into the same
+environment as SCons.
+
+```sh
+python3 -m pip install -r terrain/requirements.txt
+```
+
+Standalone, extension and module builds automatically generate
+`.cache/terrain/generated/terrain_catalog.generated.h` from the YAML catalogs
+and generator scripts. This file is ignored by Git.
 Initialize the pinned bindings with `git submodule update --init`. Module cases
 require a Godot source checkout and the Sota checkout directory must be named
 `Sota` for Godot's module registration.
@@ -117,8 +129,10 @@ and `--target` to narrow the selection, or `--build-only` to skip desktop
 execution locally. The script continues through the selected cases and
 returns a nonzero status if any build or runtime check fails.
 
-Windows module builds in this suite pass `d3d12=no` to Godot's SCons build,
-so the headless checks can run without the Direct3D 12 SDK dependencies.
+Windows module builds pass `d3d12=no` to Godot's SCons build so the headless
+checks can run without the Direct3D 12 SDK dependencies. They also pass
+`cppdefines=_USE_MATH_DEFINES=` so MinGW exposes `M_PI` when Godot first
+includes `<math.h>`.
 
 ### Windows module unit tests
 

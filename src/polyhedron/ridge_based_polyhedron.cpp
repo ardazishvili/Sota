@@ -37,8 +37,11 @@ void RidgeBasedPolyhedron::_bind_methods() {
 }
 
 void RidgeBasedPolyhedron::set_smooth_normals(const bool p_smooth_normals) {
-  _smooth_normals = p_smooth_normals;
-  calculate_normals();
+  if (_smooth_normals != p_smooth_normals) {
+    _smooth_normals = p_smooth_normals;
+    calculate_normals();
+    refresh_rendering();
+  }
 }
 
 void RidgeBasedPolyhedron::set_compression_factor(const float p_compression_factor) {
@@ -47,19 +50,11 @@ void RidgeBasedPolyhedron::set_compression_factor(const float p_compression_fact
 }
 
 void RidgeBasedPolyhedron::set_plain_noise(const Ref<FastNoiseLite> p_noise) {
-  _plain_noise = p_noise;
-  if (_plain_noise.ptr()) {
-    _plain_noise->connect("changed", Callable(this, "init"));
-    init();
-  }
+  set_generation_noise(_plain_noise, p_noise);
 }
 
 void RidgeBasedPolyhedron::set_ridge_noise(const Ref<FastNoiseLite> p_noise) {
-  _ridge_noise = p_noise;
-  if (_ridge_noise.ptr()) {
-    _ridge_noise->connect("changed", Callable(this, "init"));
-    init();
-  }
+  set_generation_noise(_ridge_noise, p_noise);
 }
 
 bool RidgeBasedPolyhedron::get_smooth_normals() const { return _smooth_normals; }

@@ -37,17 +37,39 @@ env_sota.Append(CPPPATH=["src/algo"])
 
 if env["tests"]:
     # Godot compiles discovered module test headers in its own test target.
+    # Those headers include Sota's C++20 terrain contracts.
+    env.AppendUnique(CXXFLAGS=CXXFLAGS)
     env.AppendUnique(CPPPATH=[Dir("src").abspath])
 
 sources = Glob("register_types.cpp")
 sources += Glob("src/*.cpp")
-sources += Glob("src/polyhedron/*.cpp")
+sources += [source for source in Glob("src/polyhedron/*.cpp") if source.name != "hex_polyhedron.cpp"]
 sources += Glob("src/primitives/*.cpp")
 sources += Glob("src/core/*.cpp")
 sources += Glob("src/prism_impl/*.cpp")
-sources += Glob("src/ridge_impl/*.cpp")
+sources += [source for source in Glob("src/ridge_impl/*.cpp") if source.name != "ridge_hex_grid.cpp"]
 sources += Glob("src/honeycomb/*.cpp")
 sources += Glob("src/misc/*.cpp")
 sources += Glob("src/algo/*.cpp")
 
 env_sota.add_source_files(env.modules_sources, sources)
+
+terrain_header = SConscript("terrain/SConscript", exports={"terrain_env": env_sota})
+terrain_catalog = env_sota.Object("src/terrain/terrain_catalog.cpp")
+env_sota.Depends(terrain_catalog, terrain_header)
+env.modules_sources.append(terrain_catalog)
+terrain_summary = env_sota.Object("src/terrain/terrain_snapshot_summary.cpp")
+env_sota.Depends(terrain_summary, terrain_header)
+env.modules_sources.append(terrain_summary)
+terrain_executor = env_sota.Object("src/terrain/terrain_executor.cpp")
+env_sota.Depends(terrain_executor, terrain_header)
+env.modules_sources.append(terrain_executor)
+env.modules_sources.append(env_sota.Object("src/terrain/terrain_climate.cpp"))
+env.modules_sources.append(env_sota.Object("src/terrain/terrain_surface.cpp"))
+env.modules_sources.append(env_sota.Object("src/terrain/terrain_hydrology.cpp"))
+terrain_grid = env_sota.Object("src/ridge_impl/ridge_hex_grid.cpp")
+env_sota.Depends(terrain_grid, terrain_header)
+env.modules_sources.append(terrain_grid)
+terrain_polyhedron = env_sota.Object("src/polyhedron/hex_polyhedron.cpp")
+env_sota.Depends(terrain_polyhedron, terrain_header)
+env.modules_sources.append(terrain_polyhedron)

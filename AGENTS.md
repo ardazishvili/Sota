@@ -13,12 +13,29 @@ When build approval is required, a request to implement, fix, or verify an
 issue does not authorize a build. Continue with code inspection and static
 checks while waiting for approval.
 
-## Planning issue work
+## Planning and executing issue work
 
-When planning work on an issue, consider whether to update:
+Read and follow [PLANS.MD](PLANS.MD) when planning or executing issue work.
 
-- Tests, including both standalone and Godot-related tests.
-- Logging, including diagnostics for the affected behavior.
+A request to work on an issue or checkpoint means implement the requested scope,
+verify it and complete the applicable workflow. Continue through completion
+unless the user requests a pause or required approval or a blocker prevents
+further progress.
+
+Obtain explicit user approval for recommended design decisions before
+implementing them.
+
+## Graphify
+
+When `graphify-out/graph.json` exists, consult the existing graph using
+Graphify for architectural questions and during issue planning, implementation,
+and code review. Use it to identify relevant components, dependencies, callers,
+and affected tests before inspecting source files. Verify important findings
+against the source code, especially inferred relationships.
+
+Refresh the graph only after completing a major milestone (for example, D1–D6
+as a whole). Obtain explicit user approval before refreshing it with
+`$graphify . --update`. Keep the graph scoped to Sota, excluding `godot-cpp/`.
 
 ## River implementation
 

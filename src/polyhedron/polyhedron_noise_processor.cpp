@@ -71,7 +71,7 @@ void PolyhedronNoiseProcessor::process_meshes(Polyhedron& polyhedron, std::vecto
   }
 
   float amplitude = global_max_y - global_min_y;
-  float compress = noise_polyhedron->_compression_factor / amplitude;
+  float compress = amplitude > 0.0f ? noise_polyhedron->_compression_factor / amplitude : 0.0f;
   for (auto& mesh : meshes) {
     PlainMesh* plain_mesh = dynamic_cast<PlainMesh*>(mesh.ptr());
     plain_mesh->set_shift_compress(-global_min_y, compress);

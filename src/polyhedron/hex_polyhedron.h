@@ -34,6 +34,9 @@
 #include "tal/vector3.h"    // for Vector3
 #include "tal/vector3i.h"   // for Vector3i
 #include "tal/wrapped.h"  // for GDCLASS
+#include "terrain/terrain_snapshot_availability.h"
+#include "terrain/terrain_state.h"
+#include "terrain/terrain_executor.h"
 
 namespace sota {
 
@@ -102,6 +105,10 @@ class Polyhedron : public Node3D {
   void set_biome_settings(const Ref<BiomeSettings>& settings);
   Ref<BiomeSettings> get_biome_settings() const;
 
+  // Copy the currently available generation results at a completed boundary.
+  TerrainState get_terrain_state_snapshot() const;
+  Dictionary get_terrain_snapshot_summary() const;
+  Array get_terrain_execution_trace() const;
   Array get_biome_preview_tiles() const;
   Dictionary get_water_feature_preview() const;
   void set_render_rivers(bool enabled);
@@ -110,9 +117,9 @@ class Polyhedron : public Node3D {
   void set_climate_settings(const Ref<ClimateSettings>& settings);
   Ref<ClimateSettings> get_climate_settings() const;
   Array get_climate_overlay() const;
-  const HydrologyTerrain& hydrology_terrain() const { return _hydrology_terrain; }
-  const WaterFeatures& water_features() const { return _water_features; }
-  const RiverRouting& river_routing() const { return _river_routing; }
+  const HydrologyTerrain& hydrology_terrain() const;
+  const WaterFeatures& water_features() const;
+  const RiverRouting& river_routing() const;
 
   void set_biome_elevation_range(Vector2 range);
   Vector2 get_biome_elevation_range() const;
@@ -141,13 +148,9 @@ class Polyhedron : public Node3D {
   BiomeElevationRange _biome_elevation_range;
   Ref<BiomeSettings> _biome_settings;
   ClimateOverlay _climate_overlay;
-  HydrologyTerrain _hydrology_terrain;
-  WaterFeatures _water_features;
-  RiverRouting _river_routing;
-  std::vector<TerminalBasin> _terminal_basins;
-  std::map<int, float> _river_proximity;
   void refresh_climate_overlay();
-  void rebuild_hydrology_terrain();
+  void refresh_rendering();
+  void set_generation_noise(Ref<FastNoiseLite>& field, const Ref<FastNoiseLite>& value);
 
   static void _bind_methods();
 
@@ -166,6 +169,20 @@ class Polyhedron : public Node3D {
   friend class PolyhedronNoiseProcessor;
   friend class PolyhedronPrismProcessor;
 
+  TerrainSnapshotAvailability _snapshot_availability;
+  TerrainExecutor _executor;
+  mutable std::optional<HydrologyTerrain> _hydrology_view;
+  mutable std::optional<WaterFeatures> _water_view;
+  mutable std::optional<RiverRouting> _routing_view;
+  void bind_terrain_passes();
+  bool execute_terrain();
+  bool generate_base_terrain(TerrainState& outputs);
+  void generate_climate(const TerrainState& inputs, TerrainState& outputs, const TerrainSettings& settings);
+  bool generate_rendering(const TerrainState& inputs, TerrainState& outputs, const TerrainSettings& settings);
+  void apply_rendering(const TerrainState& state);
+  TerrainSettings resolved_terrain_settings() const;
+  TerrainAdapterSettings resolved_adapter_settings() const;
+  void sync_hydrology_views();
   int _divisions{1};
   int _patch_resolution{1};
   mutable std::map<int, std::set<int>> _neighbours_map;
@@ -178,7 +195,6 @@ class Polyhedron : public Node3D {
                                                     std::map<Vector3i, PolygonWrapper*>& polygons) const;
 
   void clear();
-  void refresh_river_network();
 
   bool _render_rivers = false;
   RiverMesh* _river_network = nullptr;

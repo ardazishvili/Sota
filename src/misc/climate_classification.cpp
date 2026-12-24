@@ -51,4 +51,17 @@ std::optional<TileClimate> classify_climate(Biome biome, ClimateSample sample, c
   return TileClimate{land_cover_table[temperature_band][moisture_band], sample};
 }
 
+TileClimate classify_sampled_climate(Biome biome, std::optional<ClimateSample> sample, float summit,
+                                     float river_proximity, float river_moisture_boost, float elevation_cooling,
+                                     const ClimateThresholds& thresholds) {
+  if (!sample) {
+    return {};
+  }
+  sample->moisture = std::min(1.0f, sample->moisture + river_proximity * river_moisture_boost);
+  if (elevation_cooling > 0.0f) {
+    *sample = cool_at_elevation(*sample, summit, elevation_cooling);
+  }
+  return classify_climate(biome, *sample, thresholds).value_or(TileClimate{});
+}
+
 }  // namespace sota

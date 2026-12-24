@@ -1,0 +1,460 @@
+# Stable parameter IDs, grouped by the first stage that uses them.
+# Pass dependencies will be declared in passes.yaml.
+# default: native ridge-grid default; polyhedron_default and demo_default
+# override it where the existing implementations differ.
+# null means no resource/configuration is assigned. A partial noise mapping
+# overrides the defaults of the noise type. Numeric values must be finite.
+# range bounds are inclusive; null denotes an unbounded endpoint.
+# Inspector hints are not necessarily native validation constraints.
+
+types:
+  # Portable value configuration of all FastNoiseLite sampling properties.
+  # The current resource adapter reads/writes these values; the shared native
+  # sampler will eventually consume them directly.
+  noise:
+    fields:
+      algorithm:
+        type: enum
+        values: [simplex, simplex_smooth, cellular, perlin, value_cubic, value]
+        default: simplex_smooth
+      seed: {type: int, default: 0, range: [-2147483648, 2147483647]}
+      frequency: {type: float, default: 0.01}
+      offset: {type: float3, default: [0.0, 0.0, 0.0]}
+      fractal_type:
+        type: enum
+        values: [none, fbm, ridged, ping_pong]
+        default: fbm
+      fractal_octaves: {type: int, default: 5, inspector_range: [1, 10]}
+      fractal_lacunarity: {type: float, default: 2.0}
+      fractal_gain: {type: float, default: 0.5}
+      fractal_weighted_strength: {type: float, default: 0.0, inspector_range: [0.0, 1.0]}
+      fractal_ping_pong_strength: {type: float, default: 2.0}
+      cellular_distance_function:
+        type: enum
+        values: [euclidean, euclidean_squared, manhattan, hybrid]
+        default: euclidean
+      cellular_return_type:
+        type: enum
+        values: [cell_value, distance, distance2, distance2_add, distance2_sub, distance2_mul, distance2_div]
+        default: distance
+      cellular_jitter: {type: float, default: 1.0}
+      domain_warp_enabled: {type: bool, default: false}
+      domain_warp_type:
+        type: enum
+        values: [simplex, simplex_reduced, basic_grid]
+        default: simplex
+      domain_warp_amplitude: {type: float, default: 30.0}
+      domain_warp_frequency: {type: float, default: 0.05}
+      domain_warp_fractal_type:
+        type: enum
+        values: [none, progressive, independent]
+        default: progressive
+      domain_warp_fractal_octaves: {type: int, default: 5, inspector_range: [1, 10]}
+      domain_warp_fractal_lacunarity: {type: float, default: 6.0}
+      domain_warp_fractal_gain: {type: float, default: 0.5}
+
+parameters:
+  # 1. Base terrain
+  layout:
+    type: enum
+    values: [rectangular_grid, hexagonal_grid, polyhedron]
+    default: hexagonal_grid
+    polyhedron_default: polyhedron
+    description: Terrain layout selects bounded or closed topology; hexagonal grid is the catalog default.
+
+  grid_size:
+    type: int
+    default: 0
+    demo_default: 4
+    range: [0, null]
+    description: Hexagonal grid size; the native setter clamps explicit edits to at least one.
+
+  grid_height:
+    type: int
+    default: 0
+    range: [0, null]
+    description: Rectangular grid rows; the native setter clamps explicit edits to at least one.
+
+  grid_width:
+    type: int
+    default: 0
+    range: [0, null]
+    description: Rectangular grid columns; the native setter clamps explicit edits to at least one.
+
+  tile_diameter:
+    type: float
+    default: 1.0
+    range: [0.0, null]
+    description: Grid tile diameter; positive diameter is required to generate terrain.
+
+  divisions:
+    type: int
+    default: 3
+    polyhedron_default: 1
+    demo_default: 6
+    range: [1, null]
+    description: Tile mesh subdivisions.
+
+  patch_resolution:
+    type: int
+    default: 1
+    description: Polyhedron patch resolution.
+
+  # Closed-terrain mesh construction settings.
+  polyhedron_mesh_style:
+    type: enum
+    values: [prism, noise, ridge]
+    default: prism
+    description: Polyhedron tile mesh construction algorithm.
+
+  prism_water_height: {type: float, default: 0.0, description: Water prism radial height.}
+  prism_plain_height: {type: float, default: 0.02, description: Plain prism radial height.}
+  prism_hill_height: {type: float, default: 0.07, description: Hill prism radial height.}
+  prism_mountain_height: {type: float, default: 0.15, description: Mountain prism radial height.}
+
+  excluded_tile_ids:
+    type: int_list
+    default: []
+    description: Hexagonal grid tile IDs omitted from the layout.
+
+  clipped:
+    type: bool
+    default: false
+    description: Clip rectangular grid boundary tiles.
+
+  frame_enabled:
+    type: bool
+    default: false
+    description: Enable grid tile frames.
+
+  frame_offset:
+    type: float
+    default: 0.0
+    range: [0.0, null]
+    description: Tile frame offset.
+
+  biome_thresholds:
+    type: float3
+    default: [0.2, 0.65, 0.75]
+    demo_default: [0.32, 0.61, 0.8]
+    range: [0.0, 1.0]
+    order: nondecreasing
+    description: Upper normalized elevation cutoffs for water, plain and hill, in that order.
+
+  biome_elevation_range:
+    type: float2
+    default: [0.0, 0.0]
+    order: increasing_or_zero
+    description: Shared elevation normalization range; zero pair selects local elevation bounds.
+
+  biome_noise:
+    type: noise
+    default: null
+    demo_default: {algorithm: perlin, seed: 155, frequency: 0.21}
+    description: Noise used for elevation-biome assignment.
+
+  plain_hill_noise:
+    type: noise
+    default: null
+    demo_default: {algorithm: perlin, seed: 155, frequency: 0.48}
+    description: Noise for plain and hill geometry.
+
+  ridge_noise:
+    type: noise
+    default: null
+    demo_default: {algorithm: perlin, seed: 155, frequency: 0.7}
+    description: Noise for mountain and water ridge geometry.
+
+  plain_hill_gain:
+    type: float
+    default: 0.1
+    demo_default: 0.22
+    description: Ridge grid plain and hill relief gain.
+
+  hill_level_ratio:
+    type: float
+    default: 0.7
+    polyhedron_default: 0.45
+    description: Relative hill elevation used by ridge terrain.
+
+  compression_factor:
+    type: float
+    default: 0.1
+    description: Polyhedron noise compression factor.
+
+  ridge_top_offset:
+    type: float
+    default: 0.5
+    polyhedron_default: 0.1
+    demo_default: 0.85
+    description: Upper mountain ridge offset.
+
+  ridge_bottom_offset:
+    type: float
+    default: -0.07
+    polyhedron_default: -0.075
+    demo_default: -0.15
+    description: Lower water ridge offset.
+
+  ridge_variation_min:
+    type: float
+    default: 0.0
+    description: Minimum ridge height variation.
+
+  ridge_variation_max:
+    type: float
+    default: 0.1
+    polyhedron_default: 0.02
+    description: Maximum ridge height variation.
+
+  # 2. Initial water bodies use layout, base elevations and biome thresholds.
+
+  # 3. Temperature
+  climate_enabled:
+    type: bool
+    default: false
+    demo_default: true
+    description: Whether a climate settings resource is supplied.
+
+  climate_seed:
+    type: int
+    default: 0
+    demo_default: 155
+    range: [-2147483648, 2147483647]
+    description: Shared seed for temperature and atmospheric moisture sampling.
+
+  temperature_frequency:
+    type: float
+    default: 0.07
+    demo_default: 0.22
+    exclusive_min: 0.0
+    description: Temperature noise frequency.
+
+  elevation_cooling:
+    type: float
+    default: 0.0
+    demo_default: 0.4
+    range: [0.0, null]
+    description: Temperature reduction per unit of elevation above the terrain datum.
+
+  # 4. Atmospheric moisture and precipitation (also uses climate_seed).
+  moisture_frequency:
+    type: float
+    default: 0.1
+    demo_default: 0.25
+    exclusive_min: 0.0
+    description: Atmospheric moisture noise frequency.
+
+  latitude_moisture:
+    type: bool
+    default: false
+    description: Enable the grid's latitude-based atmospheric moisture gradient.
+
+  moisture_gradient_irregularity:
+    type: float
+    default: 0.0
+    range: [0.0, 1.0]
+    description: Noise variation applied to the latitude moisture gradient.
+
+  # 5. Drainage and runoff use base terrain and precipitation.
+
+  # 6. Lakes and basins
+  marsh_runoff_threshold:
+    type: float
+    default: 6.0
+    polyhedron_default: 24.0
+    demo_default: 0.35
+    range: [0.0, null]
+    description: Minimum accumulated runoff for a marsh; polyhedra currently use contributing tile counts.
+
+  lake_runoff_threshold:
+    type: float
+    default: 20.0
+    polyhedron_default: 80.0
+    demo_default: 5.0
+    range: [0.0, null]
+    description: Minimum accumulated runoff for a lake, at least the marsh threshold.
+
+  # 7. River channel selection
+  channel_runoff_threshold:
+    type: float
+    default: 2.0
+    polyhedron_default: 8.0
+    demo_default: 1.0
+    range: [0.0, null]
+    description: Minimum accumulated runoff before density scaling; the demo clamps to at least 0.05.
+
+  river_density:
+    type: float
+    default: 1.0
+    range: [0.25, 4.0]
+    description: Multiplier controlling channel selection through the runoff threshold.
+
+  river_length:
+    type: float
+    default: 1.0
+    range: [0.25, 4.0]
+    description: Multiplier of the native target length of eight channel segments.
+
+  # 8. Local moisture
+  river_moisture_boost:
+    type: float
+    default: 0.0
+    demo_default: 0.2
+    range: [0.0, 1.0]
+    description: Maximum local moisture contribution from selected or authored rivers.
+
+  shore_moisture_boost:
+    type: float
+    default: 0.0
+    demo_default: 0.16
+    range: [0.0, 1.0]
+    description: Maximum local moisture contribution from final water and marsh shorelines.
+
+  # 9. Climate and land cover
+  temperature_cutoffs:
+    type: float2
+    default: [0.25, 0.75]
+    range: [0.0, 1.0]
+    order: increasing
+    description: Cold and hot temperature cutoffs.
+
+  moisture_cutoffs:
+    type: float2
+    default: [0.3, 0.6]
+    demo_default: [0.68, 0.85]
+    range: [0.0, 1.0]
+    order: increasing
+    description: Dry and wet moisture cutoffs.
+
+  restrict_tundra_neighbors:
+    type: bool
+    default: false
+    description: Restrict tundra adjacency using the native land-cover rule.
+
+  # 10. Climate relief (river width and route style also affect stage 11).
+  river_width_scale:
+    type: float
+    default: 0.8
+    range: [0.5, 4.0]
+    description: Width multiplier for river corridors and ribbons.
+
+  hex_edge_rivers:
+    type: bool
+    default: false
+    demo_default: true
+    description: Use native hex-edge routes for procedural channels.
+
+  dune_height:
+    type: float
+    default: 0.0
+    demo_default: 0.25
+    range: [0.0, 0.3]
+    description: Dune relief height relative to tile diameter.
+
+  tundra_height:
+    type: float
+    default: 0.0
+    demo_default: 0.2
+    range: [0.0, 0.3]
+    description: Tundra relief height relative to tile diameter.
+
+  dune_direction_degrees:
+    type: float
+    default: 0.0
+    demo_default: 35.0
+    description: Dune wind direction in degrees.
+
+  continuous_dunes:
+    type: bool
+    default: false
+    description: Enable continuous dunes in the native climate relief implementation.
+
+  # 11. Rendering and vegetation
+  smooth_normals:
+    type: bool
+    default: false
+    demo_default: true
+    description: Smooth normals across shared tile boundaries.
+
+  render_rivers:
+    type: bool
+    default: false
+    demo_default: true
+    description: Enable the native river mesh display.
+
+  shore_banks_enabled:
+    type: bool
+    default: false
+    demo_default: true
+    description: Prepare shore-bank and river-mouth transition triangles.
+
+  climate_surface_enabled:
+    type: bool
+    default: false
+    demo_default: true
+    description: Prepare substrate cover, blend neighbors and snow attributes.
+
+  surface_blend_width:
+    type: float
+    default: 0.16
+    range: [0.0, null]
+    description: Surface transition width relative to tile diameter.
+
+  vegetation_enabled:
+    type: bool
+    default: false
+    demo_default: true
+    description: Prepare vegetation instances for the final terrain.
+
+  vegetation_density:
+    type: float
+    default: 1.0
+    inspector_range: [0.0, 3.0]
+    description: Multiplier for vegetation placement attempts in the rendering demo.
+
+  shader:
+    type: asset_reference
+    adapter_owned: true
+    default: null
+    description: Terrain shader resource.
+
+  biome_textures:
+    type: asset_map
+    adapter_owned: true
+    default: {plain: null, hill: null, mountain: null, water: null}
+    description: Native texture resources by elevation biome.
+
+  vegetation_assets:
+    type: asset_map
+    adapter_owned: true
+    default:
+      palm: null
+      grass: null
+      spruce: null
+      shrub: null
+      broadleaf: null
+      acacia: null
+      cactus: null
+      pine: null
+      sedge: null
+      birch: null
+    description: Portable plant identifiers mapped to engine assets.
+
+  surface_profiles:
+    type: asset_map
+    adapter_owned: true
+    default: {}
+    description: Land-cover surface asset identifiers, with concrete resource mappings supplied by an engine adapter.
+
+# Cross-parameter validation
+constraints:
+  - less_equal: [marsh_runoff_threshold, lake_runoff_threshold]
+  - less_equal: [ridge_variation_min, ridge_variation_max]
+
+# Execution controls such as generation_stage and terrain_log_level are
+# pipeline/diagnostic controls. Authored biome overrides and river paths are
+# external data declared in data.yaml. Scene placement, camera and preview
+# colors are visualization controls.
+# Native unweighted grid hydrology uses the same fixed fallback thresholds
+# as polyhedra (24 marsh, 80 lake, 8 channel before density scaling).

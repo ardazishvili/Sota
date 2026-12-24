@@ -9,10 +9,6 @@ namespace {
 // Keep the two noise fields distinct while deriving both from the same user seed.
 constexpr std::int32_t temperature_seed_mask = 0x5EED137;
 
-bool valid_frequency(float frequency) {
-  return std::isfinite(frequency) && frequency > 0.0f;
-}
-
 std::optional<ClimateSample> normalize_samples(float moisture, float temperature) {
   if (!std::isfinite(moisture) || !std::isfinite(temperature)) {
     return std::nullopt;
@@ -22,10 +18,6 @@ std::optional<ClimateSample> normalize_samples(float moisture, float temperature
 }
 
 }  // namespace
-
-bool ClimateSamplingSettings::is_valid() const {
-  return valid_frequency(moisture_frequency) && valid_frequency(temperature_frequency);
-}
 
 ClimateSampler::ClimateSampler(const ClimateSamplingSettings& settings) {
   if (!settings.is_valid()) {

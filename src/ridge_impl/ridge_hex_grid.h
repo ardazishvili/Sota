@@ -18,6 +18,9 @@
 #include "ridge_impl/ridge_set.h"
 #include "ridge_impl/terraformer.h"
 #include "ridge_mesh.h"
+#include "terrain/terrain_snapshot_availability.h"
+#include "terrain/terrain_state.h"
+#include "terrain/terrain_executor.h"
 #include "tal/arrays.h"
 #include "tal/godot_core.h"
 #include "tal/godot_string.h"
@@ -69,7 +72,12 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void set_biome_settings(const Ref<BiomeSettings>& settings);
   Ref<BiomeSettings> get_biome_settings() const;
 
-  Array get_biome_preview_tiles() const;
+  // Copy the currently available generation results at a completed boundary.
+  TerrainState get_terrain_state_snapshot() const;
+  Dictionary get_terrain_snapshot_summary() const;
+  Array get_terrain_execution_trace() const;
+  Array get_biome_preview_tiles(bool base_biomes_only = false) const;
+  Dictionary get_render_geometry() const;
   Dictionary get_water_feature_preview() const;
   Dictionary get_drainage_preview() const;
   Dictionary get_drainage_fields() const;
@@ -82,6 +90,16 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
                                     const Array& final_vertices = {}) const;
   void set_render_rivers(bool enabled);
   bool get_render_rivers() const;
+  void set_shore_banks_enabled(bool enabled);
+  bool get_shore_banks_enabled() const;
+  void set_climate_surface_enabled(bool enabled);
+  bool get_climate_surface_enabled() const;
+  void set_surface_blend_width(float width);
+  float get_surface_blend_width() const;
+  void set_vegetation_enabled(bool enabled);
+  bool get_vegetation_enabled() const;
+  void set_vegetation_density(float density);
+  float get_vegetation_density() const;
   void set_hex_edge_rivers(bool enabled);
   bool get_hex_edge_rivers() const;
   void set_river_width_scale(float scale);
@@ -102,11 +120,11 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Array get_climate_overlay() const;
   FloatArray get_temperature_field() const;
   Dictionary get_atmospheric_fields() const;
-  Dictionary get_native_basin_fields() const { return _basin_fields.duplicate(true); }
-  Dictionary get_native_river_fields() const { return _channel_fields.duplicate(true); }
-  Dictionary get_native_local_moisture_fields() const { return _local_moisture_fields.duplicate(true); }
-  Dictionary get_native_land_cover_fields() const { return _land_cover_fields.duplicate(true); }
-  Dictionary get_native_relief_fields() const { return _relief_fields.duplicate(true); }
+  Dictionary get_native_basin_fields() const;
+  Dictionary get_native_river_fields() const;
+  Dictionary get_native_local_moisture_fields() const;
+  Dictionary get_native_land_cover_fields() const;
+  Dictionary get_native_relief_fields() const;
   Dictionary calculate_local_moisture(Dictionary fields) const;
   Dictionary calculate_land_cover(Dictionary fields) const;
   Dictionary calculate_climate_relief(Dictionary fields, float dune_height, float tundra_height, float direction) const;
@@ -122,9 +140,9 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   bool get_restrict_tundra_neighbors() const;
   void set_climate_relief(float dune_height, float tundra_height, float dune_direction_degrees,
                           bool continuous_dunes = false);
-  const HydrologyTerrain& hydrology_terrain() const { return _hydrology_terrain; }
-  const WaterFeatures& water_features() const { return _water_features; }
-  const RiverRouting& river_routing() const { return _river_routing; }
+  const HydrologyTerrain& hydrology_terrain() const;
+  const WaterFeatures& water_features() const;
+  const RiverRouting& river_routing() const;
 
   void set_biome_elevation_range(Vector2 range);
   Vector2 get_biome_elevation_range() const;
@@ -186,63 +204,32 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
     }
   }
 
+  TerrainSnapshotAvailability _snapshot_availability;
   DiscreteVertexToDistance _distance_map;
 
   BiomeElevationRange _biome_elevation_range;
   Ref<BiomeSettings> _biome_settings;
   ClimateOverlay _climate_overlay;
-  HydrologyTerrain _initial_hydrology_terrain;
-  WaterFeatures _initial_water_features;
-  RiverRouting _initial_routing;
-  RiverRouting _basin_routing;
-  std::map<int, float> _local_runoff;
-  std::map<int, float> _weighted_runoff;
   float _marsh_runoff_threshold = 6.0f;
   float _lake_runoff_threshold = 20.0f;
   float _channel_runoff_threshold = 2.0f;
-  HydrologyTerrain _hydrology_terrain;
-  WaterFeatures _water_features;
-  RiverRouting _river_routing;
-  std::vector<TerminalBasin> _terminal_basins;
-  std::map<int, float> _river_proximity;
-  struct RiverMoistureSegment {
-    Vector2 start;
-    Vector2 end;
-    float start_width;
-    float end_width;
-
-    bool operator==(const RiverMoistureSegment& other) const {
-      return start == other.start && end == other.end && start_width == other.start_width && end_width == other.end_width;
-    }
-  };
-  std::optional<std::vector<RiverMoistureSegment>> _river_moisture_segments;
-  float climate_river_proximity(int id, const Vector3& center) const;
-  void refresh_climate_overlay(int first_stage = STAGE_LOCAL_MOISTURE);
-  void rebuild_hydrology_terrain(int first_stage = STAGE_INITIAL_WATER_BODIES);
-  void regenerate_from_stage(int first_stage);
+  // Preserve the existing C++ live-reference APIs only when a caller uses
+  // them. Native generation and Godot previews consume the executor state.
+  mutable std::optional<HydrologyTerrain> _hydrology_view;
+  mutable std::optional<WaterFeatures> _water_view;
+  mutable std::optional<RiverRouting> _routing_view;
+  void regenerate_terrain(bool notify = true);
   void climate_settings_changed();
-  FloatArray calculate_temperature_field() const;
-  Dictionary calculate_atmospheric_fields() const;
-  FloatArray _temperature_field;
-  Dictionary _atmospheric_fields;
-  Dictionary _basin_fields;
-  Dictionary _channel_fields;
-  Dictionary _local_moisture_fields;
-  Dictionary _land_cover_fields;
-  Dictionary _relief_fields;
-  std::optional<ClimateSamplingSettings> _previous_sampling;
-  ClimateThresholds _previous_thresholds;
-  float _previous_cooling = 0.0f;
-  float _previous_river_boost = 0.0f;
-  float _previous_shore_boost = 0.0f;
+  std::optional<Vector3Array> _relief_river_vertices;
 
   static void _bind_methods();
 
   void init() override;
-  void calculate_geometry();
+  bool calculate_geometry();
   void make_tiles() override;
 
   BiomeTile* make_biome_tile(Biome biome, int row, int col);
+  void record_authored_biome(TileId id, Biome biome);
 
  private:
   std::unordered_map<Biome, Ref<Texture>> _texture;
@@ -261,24 +248,47 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
 
   void assign_neighbours(const GroupOfRidgeMeshes& group);
   void calculate_base_geometry();
-  void capture_base_terrain();
-  void refresh_selected_channels();
-  struct BaseTile {
-    Biome biome;
-    Vector3 center;
-    float summit;
-    Vector3Array vertices;
-  };
-  std::map<int, BaseTile> _base_tiles;
+  bool capture_base_terrain(TerrainState& outputs);
+  const BaseTerrainGeometry& base_geometry() const;
+  const TileBiomeField& base_biomes() const;
+  const HydrologyTerrain& base_hydrology() const;
+  const WaterFeatures& initial_water() const;
+  Vector3Array base_vertices(TileId id) const;
+  bool capture_final_geometry(TerrainState& outputs) const;
+  TerrainExecutor _executor;
+  TerrainSettings resolved_terrain_settings() const;
+  TerrainAdapterSettings resolved_adapter_settings() const;
+  void bind_terrain_passes();
+  bool execute_terrain(bool notify = true);
+  void clear_after_stage(int stage);
+  void run_climate_relief(const TerrainState& inputs, const TerrainSettings& settings);
+  void log_hydrology_summary() const;
+  const HydrologyTerrain& generated_hydrology() const;
+  const WaterFeatures& generated_water() const;
+  RiverRouting preview_routing() const;
+  void sync_hydrology_views();
+  std::optional<TileBiomeField> _authored_biomes;
+  std::optional<AuthoredRiverPaths> _authored_rivers;
   void clear_hydrology();
   std::vector<int> terrain_tile_ids() const;
   void align_shared_edges();
-  void refresh_river_network();
-  void refresh_water_surface();
-  Dictionary basin_surface_fields(const WaterFeatures& water_features, const RiverRouting& routing,
-                                  const std::vector<TerminalBasin>& basins) const;
+  bool prepare_render_geometry(const TerrainState& inputs, TerrainState& outputs, const TerrainSettings& settings) const;
+  void apply_render_geometry(const TerrainState& state);
+  std::optional<WaterSurfaceGeometry> prepare_basin_geometry(const std::vector<TerminalBasin>& basins,
+                                                             const TileScalarField& water_levels,
+                                                             const BaseTerrainGeometry& base) const;
+  Dictionary basin_surface_fields(const std::vector<TerminalBasin>& basins, const TileScalarField& water_levels,
+                                  const BaseTerrainGeometry& base) const;
   bool restore_climate_relief();
-  void apply_climate_relief(const std::vector<std::pair<SotaMesh*, LandCover>>& candidates);
+  void apply_climate_relief(const std::vector<std::pair<SotaMesh*, LandCover>>& candidates,
+                            const TerrainState& inputs, const TerrainSettings& settings);
+  struct ReliefPreview {
+    Array vertices;
+    Vector3Array river_vertices;
+    IntArray changed_tiles;
+  };
+  ReliefPreview calculate_relief_preview(const IntArray& links, const FloatArray& runoff, const IntArray& wet,
+                                         const LandCoverField& covers, const TerrainSettings& settings) const;
 
   float _dune_height = 0.0f;
   bool _latitude_moisture = false;
@@ -287,9 +297,14 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   float _tundra_height = 0.0f;
   float _dune_direction_degrees = 0.0f;
   bool _continuous_dunes = false;
-  std::map<int, Vector3Array> _climate_relief_base;
+  TileIdSet _relief_changed_tiles;
 
   bool _render_rivers = false;
+  bool _shore_banks_enabled = false;
+  bool _climate_surface_enabled = false;
+  float _surface_blend_width = 0.16f;
+  bool _vegetation_enabled = false;
+  float _vegetation_density = 1.0f;
   bool _hex_edge_rivers = false;
   float _river_width_scale = 0.8f;
   float _river_density = 1.0f;

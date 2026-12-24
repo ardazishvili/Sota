@@ -52,16 +52,11 @@ TileClimate ClimateOverlay::classify(Biome biome, std::optional<ClimateSample> s
 
 TileClimate ClimateOverlay::classify(Biome biome, std::optional<ClimateSample> sample, float summit,
                                      float river_proximity) const {
-  TileClimate climate;
-  if (sample) {
-    sample->moisture = std::min(1.0f, sample->moisture + river_proximity * _settings->get_river_moisture_boost());
-    const float cooling = _settings->get_elevation_cooling();
-    if (cooling > 0.0f) {
-      *sample = cool_at_elevation(*sample, summit, cooling);
-    }
-    climate = classify_climate(biome, *sample, _settings->thresholds()).value_or(TileClimate{});
+  if (!sample) {
+    return {};
   }
-  return climate;
+  return classify_sampled_climate(biome, sample, summit, river_proximity, _settings->get_river_moisture_boost(),
+                                  _settings->get_elevation_cooling(), _settings->thresholds());
 }
 
 void ClimateOverlay::append(TileClimate climate) {

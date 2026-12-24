@@ -34,14 +34,34 @@ env.Append(CPPPATH=["src/misc"])
 
 sources = Glob("register_types.cpp")
 sources += Glob("src/*.cpp")
-sources += Glob("src/polyhedron/*.cpp")
+sources += [source for source in Glob("src/polyhedron/*.cpp") if source.name != "hex_polyhedron.cpp"]
 sources += Glob("src/primitives/*.cpp")
 sources += Glob("src/core/*.cpp")
 sources += Glob("src/prism_impl/*.cpp")
-sources += Glob("src/ridge_impl/*.cpp")
+sources += [source for source in Glob("src/ridge_impl/*.cpp") if source.name != "ridge_hex_grid.cpp"]
 sources += Glob("src/honeycomb/*.cpp")
 sources += Glob("src/algo/*.cpp")
 sources += Glob("src/misc/*.cpp")
+
+terrain_header = SConscript("terrain/SConscript", exports={"terrain_env": env})
+terrain_catalog = env.SharedObject("src/terrain/terrain_catalog.cpp")
+env.Depends(terrain_catalog, terrain_header)
+sources += terrain_catalog
+terrain_summary = env.SharedObject("src/terrain/terrain_snapshot_summary.cpp")
+env.Depends(terrain_summary, terrain_header)
+sources += terrain_summary
+terrain_executor = env.SharedObject("src/terrain/terrain_executor.cpp")
+env.Depends(terrain_executor, terrain_header)
+sources += terrain_executor
+sources += env.SharedObject("src/terrain/terrain_climate.cpp")
+sources += env.SharedObject("src/terrain/terrain_surface.cpp")
+sources += env.SharedObject("src/terrain/terrain_hydrology.cpp")
+terrain_grid = env.SharedObject("src/ridge_impl/ridge_hex_grid.cpp")
+env.Depends(terrain_grid, terrain_header)
+sources += terrain_grid
+terrain_polyhedron = env.SharedObject("src/polyhedron/hex_polyhedron.cpp")
+env.Depends(terrain_polyhedron, terrain_header)
+sources += terrain_polyhedron
 
 (extension_path,) = glob("project/addons/*/*.gdextension")
 

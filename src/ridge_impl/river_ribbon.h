@@ -36,11 +36,14 @@ Vector3Array project_river_ribbon(const Vector3Array& strip, const std::vector<V
 struct BasinSurfaces {
   Vector3Array lakes;
   Vector3Array marshes;
+  std::map<int, Vector3Array> lake_tiles;
+  std::map<int, Vector3Array> marsh_tiles;
 };
 
 // include_lakes is false for terrain grids, whose lake tiles are promoted to Water biome meshes.
 BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
-                                  const std::map<int, const SotaMesh*>& tiles, bool include_lakes = true);
+                                  const std::map<int, const SotaMesh*>& tiles, bool include_lakes = true,
+                                  const std::map<int, Vector3Array>& geometry = {});
 
 void update_river_mesh(Node3D& parent, RiverMesh*& instance, const Vector3Array& vertices,
                        const BasinSurfaces& basins = {}, const Ref<Texture>& water_texture = {}, bool radial = false);

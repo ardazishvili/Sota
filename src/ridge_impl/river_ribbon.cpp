@@ -202,8 +202,8 @@ void append_bow(Vector3Array& surface, const Vector3Array& terrain, const Edge& 
                     up, lift, radial, bend_samples / 2);
 }
 
-Vector3Array ribbon_terrain(const SotaMesh& mesh, const std::map<int, Vector3Array>& geometry) {
-  const auto it = geometry.find(mesh.get_id());
+Vector3Array ribbon_terrain(const SotaMesh& mesh, const std::map<int, Vector3Array>& geometry, int id) {
+  const auto it = geometry.find(id);
   return it == geometry.end() ? mesh.get_vertices() : it->second;
 }
 
@@ -660,7 +660,7 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
     const auto* tile = tiles.at(id);
     const auto center = tile->base().center();
     const auto up = radial ? center.normalized() : Vector3(0, 1, 0);
-    const auto terrain = ribbon_terrain(*tile, geometry);
+    const auto terrain = ribbon_terrain(*tile, geometry, id);
     const bool water = routing.find(id) == routing.end();
     float diameter = tile_ports.front().diameter;
     for (const auto& port : tile_ports) {
@@ -835,7 +835,7 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
       const auto reach_radius = node.position.distance_to(neighbour.position) * 0.5f + tile_diameter * 0.58f;
       for (const auto* tile : nearby_terrain(center)) {
         if (tile->base().center().distance_to(center) <= reach_radius) {
-          append_hex_river_reach(surface, ribbon_terrain(*tile, geometry), section.banks,
+          append_hex_river_reach(surface, ribbon_terrain(*tile, geometry, tile->get_id()), section.banks,
                                  {other.banks.b, other.banks.a}, tile_diameter, lift);
         }
       }
@@ -848,7 +848,7 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
     });
     for (const auto* tile : nearby_terrain(node.position)) {
       if (tile->base().center().distance_to(node.position) <= tile_diameter * 0.68f) {
-        append_hex_river_join(surface, ribbon_terrain(*tile, geometry), node, sections, lift);
+        append_hex_river_join(surface, ribbon_terrain(*tile, geometry, tile->get_id()), node, sections, lift);
       }
     }
   }
@@ -856,16 +856,19 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
 }
 
 BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
-                                  const std::map<int, const SotaMesh*>& tiles, bool include_lakes) {
+                                  const std::map<int, const SotaMesh*>& tiles, bool include_lakes,
+                                  const std::map<int, Vector3Array>& geometry) {
   BasinSurfaces surfaces;
   for (const auto& basin : basins) {
     if (basin.type == TerminalBasinType::Lake && !include_lakes) {
       continue;
     }
     auto& surface = basin.type == TerminalBasinType::Lake ? surfaces.lakes : surfaces.marshes;
+    auto& tile_surfaces = basin.type == TerminalBasinType::Lake ? surfaces.lake_tiles : surfaces.marsh_tiles;
     for (const int id : basin.tiles) {
+      Vector3Array tile_surface;
       const auto* tile = tiles.at(id);
-      const auto vertices = tile->get_vertices();
+      const auto vertices = ribbon_terrain(*tile, geometry, id);
       const bool radial = tile->get_orientation() == Orientation::Polyhedron;
       const real_t level = basin.surface_elevation + (radial ? 1.0 : 0.0);
       const real_t lift = tile->get_R() * 0.035;
@@ -894,10 +897,14 @@ BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
           }
         }
         for (std::size_t j = 1; j + 1 < wet.size(); ++j) {
-          surface.push_back(wet[0]);
-          surface.push_back(wet[j]);
-          surface.push_back(wet[j + 1]);
+          tile_surface.push_back(wet[0]);
+          tile_surface.push_back(wet[j]);
+          tile_surface.push_back(wet[j + 1]);
         }
+      }
+      surface.append_array(tile_surface);
+      if (!tile_surface.is_empty()) {
+        tile_surfaces[id].append_array(tile_surface);
       }
     }
   }

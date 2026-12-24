@@ -128,6 +128,8 @@ def run_godot(platform, mode, arch, target, binary):
     print(output.stdout, end="", flush=True)
     if output.returncode or "Sota runtime check passed" not in output.stdout.splitlines():
         raise RuntimeError(f"Godot runtime check failed (exit status {output.returncode})")
+    if "SCRIPT ERROR:" in output.stdout:
+        raise RuntimeError("Godot runtime check reported a script error")
     check_terrain_logs(output.stdout)
 
 
@@ -147,7 +149,15 @@ def check_terrain_logs(output):
             raise RuntimeError(f"Missing terrain logging smoke output for {level}")
         # Module print_line adds spaces between arguments. GDExtension print concatenates them.
         logs = [" ".join(line.split()) for line in lines[lines.index(start) + 1:lines.index(end)]]
+        conditional_phases = {
+            "temperature": "Temperature",
+            "atmospheric moisture and precipitation": "Atmospheric Moisture and Precipitation",
+            "local moisture": "Local Moisture",
+            "land cover": "Climate and Land Cover",
+        }
         for phase in phases:
+            if phase in conditional_phases and f"[Sota terrain] Skipped {conditional_phases[phase]}" in logs:
+                continue
             if f"[Sota terrain] Starting {phase}" not in logs:
                 raise RuntimeError(f"{level} scene did not log the start of {phase}")
             timing = rf"\[Sota terrain\] Finished {phase} in \d+(?:\.\d+)?(?:[eE][+-]?\d+)? ms"
@@ -252,7 +262,10 @@ def main():
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
                          f"module_{ROOT.name}_enabled=yes", "tests=yes" if with_tests else "tests=no"]
             if platform == "windows":
-                command.append("d3d12=no")
+                # Godot's input.cpp can include math.h before GamepadMotion.hpp
+                # defines _USE_MATH_DEFINES, leaving M_PI unavailable on MinGW.
+                # Match the header's empty definition to avoid a redefinition warning.
+                command += ["d3d12=no", "cppdefines=_USE_MATH_DEFINES="]
             if with_tests:
                 command.append(f"extra_suffix={TEST_EDITOR_SUFFIX}")
         else:

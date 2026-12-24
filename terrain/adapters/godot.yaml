@@ -1,0 +1,24 @@
+# Godot adapter resource defaults for the generation demo.
+# Keys refer to adapter-owned parameters declared in ../parameters.yaml.
+# Land-cover IDs are portable; resource paths are resolved by Godot.
+surface_profiles:
+  cold_desert: res://demo_terrain/resources/climate_surfaces/cold_desert.tres
+  tundra: res://demo_terrain/resources/climate_surfaces/rocky_tundra.tres
+  boreal_forest: res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres
+  desert: res://demo_terrain/resources/climate_surfaces/rocky_desert.tres
+  temperate_forest: res://demo_terrain/resources/climate_surfaces/temperate_forest_floor.tres
+  hot_desert: res://demo_terrain/resources/climate_surfaces/dune_sand.tres
+  tropical_forest: res://demo_terrain/resources/climate_surfaces/tropical_forest_floor.tres
+
+# Portable plant identifiers used by the final rendering panel.
+vegetation_assets:
+  palm: res://assets/vegetation/archipelago_palm.glb
+  grass: res://assets/vegetation/coastal_grass.glb
+  spruce: res://assets/vegetation/alpine_spruce.glb
+  shrub: res://assets/vegetation/alpine_shrub.glb
+  broadleaf: res://assets/vegetation/temperate_broadleaf.tscn
+  acacia: res://assets/vegetation/savanna_acacia.tscn
+  cactus: res://assets/vegetation/desert_cactus.tscn
+  pine: res://assets/vegetation/forest_pine.tscn
+  sedge: res://assets/vegetation/forest_sedge.tscn
+  birch: res://assets/vegetation/temperate_birch.tscn
