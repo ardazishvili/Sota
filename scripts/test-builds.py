@@ -262,7 +262,10 @@ def main():
             command += [f"custom_modules={ROOT}", "custom_modules_recursive=no",
                          f"module_{ROOT.name}_enabled=yes", "tests=yes" if with_tests else "tests=no"]
             if platform == "windows":
-                command.append("d3d12=no")
+                # Godot's input.cpp can include math.h before GamepadMotion.hpp
+                # defines _USE_MATH_DEFINES, leaving M_PI unavailable on MinGW.
+                # Match the header's empty definition to avoid a redefinition warning.
+                command += ["d3d12=no", "cppdefines=_USE_MATH_DEFINES="]
             if with_tests:
                 command.append(f"extra_suffix={TEST_EDITOR_SUFFIX}")
         else:

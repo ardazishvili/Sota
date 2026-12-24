@@ -129,8 +129,10 @@ and `--target` to narrow the selection, or `--build-only` to skip desktop
 execution locally. The script continues through the selected cases and
 returns a nonzero status if any build or runtime check fails.
 
-Windows module builds in this suite pass `d3d12=no` to Godot's SCons build,
-so the headless checks can run without the Direct3D 12 SDK dependencies.
+Windows module builds pass `d3d12=no` to Godot's SCons build so the headless
+checks can run without the Direct3D 12 SDK dependencies. They also pass
+`cppdefines=_USE_MATH_DEFINES=` so MinGW exposes `M_PI` when Godot first
+includes `<math.h>`.
 
 ### Windows module unit tests
 
