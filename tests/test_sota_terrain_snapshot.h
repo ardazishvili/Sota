@@ -12,6 +12,7 @@
 #include "ridge_impl/ridge_hex_grid.h"
 #include "scene/main/scene_tree.h"
 #include "scene/main/window.h"
+#include "terrain/terrain_validation.h"
 #include "tests/test_macros.h"
 
 namespace sota::tests {
@@ -492,6 +493,75 @@ TEST_CASE("[Sota][SceneTree] Ridge climate snapshots match native fields on spar
   CHECK(snapshot.land_cover);
 }
 
+TEST_CASE("[Sota][SceneTree] Terrain validation detects defects in a copy of generated terrain") {
+  auto* grid = memnew(HexagonalRidgeHexGrid);
+  SceneTree::get_singleton()->get_root()->add_child(grid);
+  grid->set_size(1);
+  grid->set_biomes("PPPWPPP", 1);
+  grid->generate_terrain(RidgeHexGrid::STAGE_COMPLETE);
+  auto snapshot = grid->get_terrain_state_snapshot();
+  REQUIRE(snapshot.topology);
+  REQUIRE(snapshot.final_geometry);
+  REQUIRE(snapshot.base_hydrology);
+  TerrainValidation validation(*snapshot.topology);
+  TerrainSettings settings;
+  settings.tile_diameter = grid->get_diameter();
+  settings.render_rivers = grid->get_render_rivers();
+  const auto& results = validation.validate(snapshot, settings);
+  for (const auto& result : results) {
+    if (result.rule.severity == TerrainSeverity::Error) {
+      INFO(result.rule.identifier);
+      CHECK(result.status == TerrainRuleStatus::Checked);
+      CHECK(result.findings.empty());
+    }
+  }
+  const auto id = snapshot.base_hydrology->begin()->first;
+  snapshot.base_hydrology->at(id).neighbours.push_back(id);
+  auto& triangle = snapshot.final_geometry->at(id).front();
+  triangle[1] = triangle[0];
+  validation.validate(snapshot, settings);
+  for (const auto& result : results) {
+    if (result.rule.identifier == "terrain_topology" || result.rule.identifier == "terrain_triangles") {
+      REQUIRE_FALSE(result.findings.empty());
+      CHECK(result.findings.front().tiles.front() == id);
+    }
+  }
+  const auto fresh = grid->get_terrain_state_snapshot();
+  CHECK(fresh.base_hydrology->at(id).neighbours != snapshot.base_hydrology->at(id).neighbours);
+  CHECK(fresh.final_geometry->at(id).front() != triangle);
+}
+
+TEST_CASE("[Sota][SceneTree] River diagnostics preserve the submerged tiles used by each ribbon builder") {
+  auto* grid = memnew(HexagonalRidgeHexGrid);
+  SceneTree::get_singleton()->get_root()->add_child(grid);
+  grid->set_size(1);
+  grid->set_biomes("PPPWPPP", 1);
+  grid->set_render_rivers(true);
+  grid->generate_terrain(RidgeHexGrid::STAGE_COMPLETE);
+  for (const bool hex_edges : {false, true}) {
+    grid->set_hex_edge_rivers(hex_edges);
+    const auto direct = grid->get_terrain_state_snapshot();
+    REQUIRE(direct.river_geometry_diagnostics);
+    REQUIRE(direct.final_hydrology);
+    TileIdSet water;
+    for (const auto& [id, tile] : *direct.final_hydrology) {
+      if (tile.water) {
+        water.insert(id);
+      }
+    }
+    REQUIRE_FALSE(water.empty());
+    CHECK(direct.river_geometry_diagnostics->submerged_tiles == water);
+    Ref<ClimateSettings> climate;
+    climate.instantiate();
+    grid->set_climate_settings(climate);
+    const auto relief = grid->get_terrain_state_snapshot();
+    REQUIRE(relief.river_geometry_diagnostics);
+    REQUIRE(relief.wet_tiles);
+    CHECK(relief.river_geometry_diagnostics->submerged_tiles == *relief.wet_tiles);
+    grid->set_climate_settings({});
+  }
+}
+
 TEST_CASE("[Sota][SceneTree] Final ridge geometry and summary follow completed stages") {
   auto* grid = memnew(HexagonalRidgeHexGrid);
   SceneTree::get_singleton()->get_root()->add_child(grid);
@@ -505,11 +575,13 @@ TEST_CASE("[Sota][SceneTree] Final ridge geometry and summary follow completed s
   const auto relief = grid->get_terrain_state_snapshot();
   REQUIRE(relief.final_geometry);
   CHECK_FALSE(relief.river_surface_geometry);
+  CHECK_FALSE(relief.river_geometry_diagnostics);
   CHECK_FALSE(relief.water_surface_geometry);
   grid->generate_terrain(RidgeHexGrid::STAGE_COMPLETE);
   const auto final = grid->get_terrain_state_snapshot();
   REQUIRE(final.final_geometry);
   REQUIRE(final.river_surface_geometry);
+  REQUIRE(final.river_geometry_diagnostics);
   REQUIRE(final.water_surface_geometry);
   for (int index = 0; index < grid->get_child_count(false); ++index) {
     const auto* tile = Object::cast_to<BiomeTile>(grid->get_child(index, false));

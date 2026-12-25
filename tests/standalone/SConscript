@@ -18,6 +18,9 @@ env.Depends(terrain_descriptors, terrain_header)
 terrain_executor = env.Object("terrain_executor", "#src/terrain/terrain_executor.cpp")
 terrain_executor_tests = env.Object("terrain_executor_test.cpp")
 env.Depends([terrain_executor, terrain_executor_tests], terrain_header)
+terrain_validation = env.Object("terrain_validation", "#src/terrain/terrain_validation.cpp")
+terrain_validation_tests = env.Object("terrain_validation_test.cpp")
+env.Depends([terrain_validation, terrain_validation_tests], terrain_header)
 binary = env.Program("unit-tests", source=[
     "dsu_test.cpp",
     "cube_coordinates_test.cpp",
@@ -47,6 +50,8 @@ binary = env.Program("unit-tests", source=[
     terrain_descriptors,
     terrain_executor,
     terrain_executor_tests,
+    terrain_validation,
+    terrain_validation_tests,
     "terrain_climate_test.cpp",
     env.Object("terrain_climate", "#src/terrain/terrain_climate.cpp"),
     "terrain_surface_test.cpp",

@@ -168,6 +168,7 @@ class Polyhedron : public Node3D {
   friend class PolyhedronRidgeProcessor;
   friend class PolyhedronNoiseProcessor;
   friend class PolyhedronPrismProcessor;
+  friend class TerrainValidationBridge;
 
   TerrainSnapshotAvailability _snapshot_availability;
   TerrainExecutor _executor;
@@ -175,7 +176,7 @@ class Polyhedron : public Node3D {
   mutable std::optional<WaterFeatures> _water_view;
   mutable std::optional<RiverRouting> _routing_view;
   void bind_terrain_passes();
-  bool execute_terrain();
+  bool execute_terrain(int maximum_stage = 11);
   bool generate_base_terrain(TerrainState& outputs);
   void generate_climate(const TerrainState& inputs, TerrainState& outputs, const TerrainSettings& settings);
   bool generate_rendering(const TerrainState& inputs, TerrainState& outputs, const TerrainSettings& settings);

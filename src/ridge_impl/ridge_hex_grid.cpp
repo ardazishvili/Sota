@@ -1083,7 +1083,8 @@ RidgeHexGrid::ReliefPreview RidgeHexGrid::calculate_relief_preview(const IntArra
   for (const int id : ids) {
     base_vertices_by_tile.push_back(base_vertices(id));
   }
-  const auto base_ribbons = preview_river_ribbons(links, runoff, wet, base_vertices_by_tile);
+  RiverGeometryDiagnostics diagnostics;
+  const auto base_ribbons = build_river_ribbons(links, runoff, wet, base_vertices_by_tile, &diagnostics);
   const RibbonFootprint footprint(base_ribbons, settings.tile_diameter * 0.25f);
   const float spacing = settings.tile_diameter / (2.0f * settings.divisions);
   const float clearance = spacing + settings.tile_diameter * 0.16f;
@@ -1140,8 +1141,12 @@ RidgeHexGrid::ReliefPreview RidgeHexGrid::calculate_relief_preview(const IntArra
     }
     final_vertices.push_back(vertices);
   }
-  return {final_vertices, changed_tiles.is_empty() ? base_ribbons : preview_river_ribbons(links, runoff, wet, final_vertices),
-          changed_tiles};
+  auto ribbons = base_ribbons;
+  if (!changed_tiles.is_empty()) {
+    diagnostics = {};
+    ribbons = build_river_ribbons(links, runoff, wet, final_vertices, &diagnostics);
+  }
+  return {final_vertices, ribbons, changed_tiles, std::move(diagnostics)};
 }
 
 void RidgeHexGrid::set_latitude_moisture(bool enabled) {
@@ -1313,6 +1318,7 @@ bool RidgeHexGrid::prepare_render_geometry(const TerrainState& inputs, TerrainSt
     return false;
   }
   outputs.river_surface_geometry.emplace();
+  auto& diagnostics = outputs.river_geometry_diagnostics.emplace();
   if (settings.render_rivers && !inputs.selected_channels->empty()) {
     std::map<int, const SotaMesh*> tiles;
     std::map<int, Vector3Array> geometry;
@@ -1335,9 +1341,14 @@ bool RidgeHexGrid::prepare_render_geometry(const TerrainState& inputs, TerrainSt
         flow.runoff = static_cast<std::size_t>(std::clamp(std::round(static_cast<double>(inputs.accumulated_runoff->at(id)) * 8.0), 1.0, 1000000.0));
       }
     }
-    const Vector3Array vertices = _relief_river_vertices && !settings.continuous_dunes
-        ? *_relief_river_vertices
-        : make_network(render_routing, tiles, settings.tile_diameter, submerged_tiles, settings.river_width_scale, geometry);
+    Vector3Array vertices;
+    if (_relief_river_vertices && !settings.continuous_dunes) {
+      vertices = *_relief_river_vertices;
+      diagnostics = _relief_river_diagnostics;
+    } else {
+      vertices = make_network(render_routing, tiles, settings.tile_diameter, submerged_tiles,
+                              settings.river_width_scale, geometry, &diagnostics);
+    }
     outputs.river_surface_geometry = snapshot_triangles(vertices);
     if (_terrain_log_level == LOG_VERBOSE) {
       print("[Sota terrain] ", settings.hex_edge_rivers ? "Hex-edge" : "Tile-crossing",
@@ -1936,6 +1947,12 @@ Dictionary RidgeHexGrid::preview_river_channels(const IntArray& downstream, cons
 
 Vector3Array RidgeHexGrid::preview_river_ribbons(const IntArray& links, const FloatArray& runoff,
                                                const IntArray& water_tiles, const Array& final_vertices) const {
+  return build_river_ribbons(links, runoff, water_tiles, final_vertices, nullptr);
+}
+
+Vector3Array RidgeHexGrid::build_river_ribbons(const IntArray& links, const FloatArray& runoff,
+                                              const IntArray& water_tiles, const Array& final_vertices,
+                                              RiverGeometryDiagnostics* diagnostics) const {
   ERR_FAIL_COND_V_MSG(_generation_stage < STAGE_DRAINAGE_AND_RUNOFF, Vector3Array{},
                       "River ribbon preview requires the drainage and runoff stage.");
   const auto ids = terrain_tile_ids();
@@ -1998,7 +2015,7 @@ Vector3Array RidgeHexGrid::preview_river_ribbons(const IntArray& links, const Fl
     }
   }
   const auto make_network = _hex_edge_rivers ? make_hex_edge_river_network : make_river_network;
-  return make_network(routing, tiles, _diameter, submerged, _river_width_scale, geometry);
+  return make_network(routing, tiles, _diameter, submerged, _river_width_scale, geometry, diagnostics);
 }
 
 bool RidgeHexGrid::capture_base_terrain(TerrainState& outputs) {
@@ -2171,6 +2188,7 @@ void RidgeHexGrid::run_climate_relief(const TerrainState& inputs, const TerrainS
     const auto runoff = packed_scalar_field(inputs.accumulated_runoff, ids);
     auto preview = calculate_relief_preview(links, runoff, wet, *inputs.land_cover, settings);
     _relief_river_vertices = std::move(preview.river_vertices);
+    _relief_river_diagnostics = std::move(preview.diagnostics);
     std::vector<std::pair<SotaMesh*, LandCover>> candidates;
     int index = 0;
     for (const auto& row : _tiles_layout) {

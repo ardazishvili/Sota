@@ -33,7 +33,128 @@ TerrainPassStatus status(const TerrainExecutor& executor, TerrainPassId id) {
   return found->status;
 }
 
+const TerrainRuleResult& result_for(const TerrainExecutor& executor, TerrainRuleId id) {
+  REQUIRE(executor.validation());
+  const auto& results = executor.validation()->results();
+  const auto result = std::ranges::find(results, id, [](const auto& entry) { return entry.rule.id; });
+  REQUIRE(result != results.end());
+  return *result;
+}
+
 }  // namespace
+
+TEST_CASE("Terrain validation follows publication and invalidation without rerunning reused checks") {
+  auto executor = make_executor();
+  auto settings = make_terrain_settings();
+  settings.climate_enabled = true;
+  TerrainValidation validation(TerrainExecutionProfileId::RidgeGrid);
+  int calls = 0;
+  validation.bind(TerrainRuleId::TemperatureDifference,
+                  [&](const TerrainRule&, const TerrainState& snapshot, const TerrainSettings&) {
+    ++calls;
+    CHECK(snapshot.temperature.has_value());
+    CHECK(snapshot.base_hydrology.has_value());
+    CHECK_FALSE(snapshot.atmospheric_moisture);
+    CHECK_FALSE(executor.set_validation(std::nullopt));
+    return std::vector<TerrainFinding>(1);
+  });
+  REQUIRE(executor.set_validation(std::move(validation), TerrainValidationMode::StopOnError));
+  REQUIRE(executor.execute(2, settings));
+  const auto& result = result_for(executor, TerrainRuleId::TemperatureDifference);
+  CHECK(result.status == TerrainRuleStatus::Unavailable);
+  REQUIRE(result.missing.size() == 1);
+  CHECK(result.missing.front() == TerrainDataId::TEMPERATURE);
+  CHECK(calls == 0);
+  REQUIRE(executor.execute(4, settings));
+  CHECK(calls == 1);
+  CHECK(result.status == TerrainRuleStatus::Checked);
+  CHECK(result.findings.size() == 1);
+  REQUIRE(executor.execute(4, settings));
+  CHECK(calls == 1);
+  executor.invalidate(TerrainPassId::Atmosphere);
+  REQUIRE(executor.execute(4, settings));
+  CHECK(calls == 1);
+  REQUIRE(executor.execute(2, settings));
+  CHECK(result.findings.empty());
+  CHECK(result.status == TerrainRuleStatus::Unavailable);
+  REQUIRE(executor.execute(4, settings));
+  CHECK(calls == 2);
+  settings.climate_enabled = false;
+  REQUIRE(executor.execute(4, settings));
+  CHECK(result.status == TerrainRuleStatus::Unavailable);
+  CHECK(result.findings.empty());
+  CHECK(calls == 2);
+  settings.climate_enabled = true;
+  REQUIRE(executor.execute(4, settings));
+  CHECK(calls == 3);
+}
+
+TEST_CASE("Batch validation stops at an error while report-only validation preserves generation") {
+  auto executor = make_executor();
+  auto settings = make_terrain_settings();
+  REQUIRE(executor.execute(11, settings));
+  CHECK_FALSE(executor.validation());
+  CHECK_FALSE(executor.set_validation(TerrainValidation(TerrainExecutionProfileId::Polyhedron)));
+  TerrainValidation validation(TerrainExecutionProfileId::RidgeGrid);
+  int calls = 0;
+  validation.bind(TerrainRuleId::RoutingCycle,
+                  [&](const TerrainRule&, const TerrainState& snapshot, const TerrainSettings&) {
+    ++calls;
+    CHECK(snapshot.basin_routing.has_value());
+    return std::vector<TerrainFinding>(1);
+  });
+  REQUIRE(executor.set_validation(validation, TerrainValidationMode::StopOnError));
+  CHECK_FALSE(executor.execute(11, settings));
+  CHECK(executor.trace().back().id == TerrainPassId::Basins);
+  CHECK(executor.trace().back().status == TerrainPassStatus::Reused);
+  CHECK_FALSE(executor.execute(11, settings));
+  CHECK(calls == 1);
+  executor.invalidate(TerrainPassId::Basins);
+  CHECK_FALSE(executor.execute(11, settings));
+  CHECK(calls == 2);
+  CHECK(executor.trace().back().status == TerrainPassStatus::Executed);
+  CHECK_FALSE(executor.state().selected_channels);
+  CHECK(result_for(executor, TerrainRuleId::RoutingCycle).findings.size() == 1);
+  REQUIRE(executor.set_validation(std::move(validation)));
+  REQUIRE(executor.execute(11, settings));
+  CHECK(executor.state().final_geometry.has_value());
+  CHECK(result_for(executor, TerrainRuleId::RoutingCycle).findings.size() == 1);
+  REQUIRE(executor.set_validation(std::nullopt));
+  CHECK_FALSE(executor.validation());
+}
+
+TEST_CASE("Failed passes never publish validation inputs") {
+  auto executor = make_executor();
+  std::vector<bool> progress;
+  executor.set_progress_handler([&](const TerrainPass& pass, bool completed) {
+    CHECK(pass.id == TerrainPassId::BaseTerrain);
+    progress.push_back(completed);
+  });
+  auto settings = make_terrain_settings();
+  TerrainValidation validation(TerrainExecutionProfileId::RidgeGrid);
+  int calls = 0;
+  validation.bind(TerrainRuleId::TerrainState,
+                  [&](const TerrainRule&, const TerrainState&, const TerrainSettings&) {
+    ++calls;
+    return std::vector<TerrainFinding>{};
+  });
+  REQUIRE(executor.set_validation(std::move(validation)));
+  executor.bind(TerrainExecutionId::GenerateBaseTerrain,
+                [](const TerrainPass& pass, const TerrainState& state, TerrainState& outputs,
+                   const TerrainSettings& cfg) {
+    fake_pass(pass, state, outputs, cfg);
+    return false;
+  });
+  CHECK_FALSE(executor.execute(1, settings));
+  CHECK(progress == std::vector<bool>{false});
+  CHECK(calls == 0);
+  CHECK(result_for(executor, TerrainRuleId::TerrainState).status == TerrainRuleStatus::Unavailable);
+  executor.bind(TerrainExecutionId::GenerateBaseTerrain, fake_pass);
+  REQUIRE(executor.execute(1, settings));
+  CHECK(progress == std::vector<bool>{false, false, true});
+  CHECK(calls == 1);
+  CHECK(result_for(executor, TerrainRuleId::TerrainState).status == TerrainRuleStatus::Checked);
+}
 
 TEST_CASE("Terrain executor respects stage limits and reuses completed passes") {
   auto executor = make_executor();
@@ -140,6 +261,14 @@ TEST_CASE("Terrain executor uses profile-specific bindings and optional results"
   for (const auto& pass : profile_polyhedron_passes) {
     executor.bind(pass.execution, fake_pass);
   }
+  TerrainValidation validation(TerrainExecutionProfileId::Polyhedron);
+  int calls = 0;
+  validation.bind(TerrainRuleId::TemperatureDifference,
+                  [&](const TerrainRule&, const TerrainState&, const TerrainSettings&) {
+    ++calls;
+    return std::vector<TerrainFinding>{};
+  });
+  REQUIRE(executor.set_validation(std::move(validation)));
   executor.bind(TerrainExecutionId::CalculatePolyhedronClimate,
                 [](const TerrainPass&, const TerrainState&, TerrainState& outputs, const TerrainSettings&) {
     outputs.land_cover.emplace();
@@ -151,4 +280,11 @@ TEST_CASE("Terrain executor uses profile-specific bindings and optional results"
   CHECK_FALSE(executor.state().temperature);
   CHECK(executor.state().land_cover.has_value());
   CHECK(executor.state().final_geometry.has_value());
+  CHECK(calls == 0);
+  const auto& result = result_for(executor, TerrainRuleId::TemperatureDifference);
+  CHECK(result.status == TerrainRuleStatus::Unavailable);
+  executor.bind(TerrainExecutionId::CalculatePolyhedronClimate, fake_pass);
+  REQUIRE(executor.execute(9, settings));
+  CHECK(calls == 1);
+  CHECK(result.status == TerrainRuleStatus::Checked);
 }

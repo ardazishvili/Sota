@@ -2,10 +2,12 @@
 extends EditorPlugin
 
 const TerrainPreview = preload("res://addons/sota/terrain_preview.gd")
+const ValidationPanel = preload("res://addons/sota/validation_panel.gd")
 
 var _biome_preview: TerrainPreview
 var _climate_preview: TerrainPreview
 var _water_preview: TerrainPreview
+var _validation: ValidationPanel
 
 
 func _enter_tree() -> void:
@@ -15,12 +17,16 @@ func _enter_tree() -> void:
 	add_control_to_bottom_panel(_biome_preview, "Biome Preview")
 	add_control_to_bottom_panel(_climate_preview, "Climate Preview")
 	add_control_to_bottom_panel(_water_preview, "Water Preview")
+	_validation = ValidationPanel.new()
+	add_control_to_bottom_panel(_validation, "Validation")
 	get_editor_interface().get_selection().selection_changed.connect(_selection_changed)
 	scene_changed.connect(_scene_changed)
 	_selection_changed()
 
 
 func _exit_tree() -> void:
+	remove_control_from_bottom_panel(_validation)
+	_validation.queue_free()
 	scene_changed.disconnect(_scene_changed)
 	get_editor_interface().get_selection().selection_changed.disconnect(_selection_changed)
 	for preview in [_biome_preview, _climate_preview, _water_preview]:

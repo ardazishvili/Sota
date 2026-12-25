@@ -28,7 +28,12 @@ struct RiverPort {
   float diameter;
   std::size_t runoff;
   bool upstream;
+  TerrainRiverSegment segment;
 };
+
+geometry::Point diagnostic_point(const Vector3& point) {
+  return {point.x, point.y, point.z};
+}
 
 struct RiverCrossing {
   Vector3 normal;
@@ -209,7 +214,8 @@ Vector3Array ribbon_terrain(const SotaMesh& mesh, const std::map<int, Vector3Arr
 
 
 void append_land_tile(Vector3Array& surface, const Vector3Array& terrain, const Vector3& center,
-                           const std::vector<RiverPort>& ports, int tile_id, const Vector3& up, float lift, bool radial) {
+                      const std::vector<RiverPort>& ports, int tile_id, const Vector3& up, float lift, bool radial,
+                      RiverGeometryDiagnostics* diagnostics) {
   const RiverPort* outlet = nullptr;
   const RiverPort* main_inlet = nullptr;
   float hub_radius = 0.0f;
@@ -238,7 +244,18 @@ void append_land_tile(Vector3Array& surface, const Vector3Array& terrain, const 
     return;
   }
 
+  RiverJunction* junction = nullptr;
+  if (diagnostics) {
+    junction = &diagnostics->junctions.emplace_back();
+    junction->position = diagnostic_point(center);
+    junction->tiles = {tile_id};
+  }
   if (ports.size() == 2 && outlet && main_inlet) {
+    if (junction) {
+      for (const auto& port : ports) {
+        junction->arms.push_back({diagnostic_point(port.outward), port.upstream, port.segment});
+      }
+    }
     const Edge entry{main_inlet->banks.b, main_inlet->banks.a};
     const auto start = midpoint(entry);
     const auto end = midpoint(outlet->banks);
@@ -282,6 +299,9 @@ void append_land_tile(Vector3Array& surface, const Vector3Array& terrain, const 
     append_curve(surface, terrain, {start, start + direction * handle, end - port.outward * handle, end},
                       inner_banks, port.banks, up, lift, radial, junction_samples);
     hub.push_back({inner_banks, direction});
+    if (junction) {
+      junction->arms.push_back({diagnostic_point(direction), port.upstream, port.segment});
+    }
   }
 
   for (std::size_t i = 0; i < hub.size(); ++i) {
@@ -614,7 +634,11 @@ Vector3Array project_river_ribbon(const Vector3Array& strip, const std::vector<V
 
 Vector3Array make_river_network(const RiverRouting& routing, const std::map<int, const SotaMesh*>& tiles,
                                 float tile_diameter, const std::unordered_set<int>& submerged_tiles,
-                                float width_scale, const std::map<int, Vector3Array>& geometry) {
+                                float width_scale, const std::map<int, Vector3Array>& geometry,
+                                RiverGeometryDiagnostics* diagnostics) {
+  if (diagnostics) {
+    diagnostics->submerged_tiles = TileIdSet(submerged_tiles.begin(), submerged_tiles.end());
+  }
   Vector3Array surface;
   const bool radial = tile_diameter == 0.0f;
   std::vector<RiverCrossing> crossings;
@@ -639,6 +663,10 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
     const float half_width = width_ratio * width_scale * diameter * 0.5f;
     const auto middle = (edge->a + edge->b) * 0.5;
     const auto crossing_index = crossings.size();
+    const TerrainRiverSegment segment{id, *flow.downstream};
+    if (diagnostics && (!submerged_tiles.contains(id) || !submerged_tiles.contains(*flow.downstream))) {
+      diagnostics->crossings.push_back(segment);
+    }
     if (radial) {
       crossings.push_back({edge->a.cross(edge->b).normalized(), middle.normalized(), across, {}, {}});
     }
@@ -652,7 +680,7 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
       const auto side = outward.cross(up);
       const auto bank_offset = across * (side.dot(across) < 0.0 ? -half_width : half_width);
       ports[tile_id].push_back({Edge{middle - bank_offset, middle + bank_offset}, crossing_index, outward, side,
-                                half_width, diameter, flow.runoff, tile_id == id});
+                                half_width, diameter, flow.runoff, tile_id == id, segment});
     }
   }
 
@@ -690,7 +718,7 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
       const auto& port = tile_ports.front();
       append_region(surface, terrain, {center, port.banks.a, port.banks.b}, up, lift, radial);
     } else {
-      append_land_tile(surface, terrain, center, tile_ports, id, up, lift, radial);
+      append_land_tile(surface, terrain, center, tile_ports, id, up, lift, radial, diagnostics);
     }
 
     if (radial) {
@@ -717,7 +745,11 @@ Vector3Array make_river_network(const RiverRouting& routing, const std::map<int,
 Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
                                         const std::map<int, const SotaMesh*>& tiles, float tile_diameter,
                                         const std::unordered_set<int>& submerged_tiles, float width_scale,
-                                        const std::map<int, Vector3Array>& geometry) {
+                                        const std::map<int, Vector3Array>& geometry,
+                                        RiverGeometryDiagnostics* diagnostics) {
+  if (diagnostics) {
+    diagnostics->submerged_tiles = TileIdSet(submerged_tiles.begin(), submerged_tiles.end());
+  }
   if (tile_diameter <= 0.0f) {
     return {};
   }
@@ -772,6 +804,9 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
       continue;
     }
     const auto crossing = point_id(midpoint(*edge));
+    if (diagnostics) {
+      diagnostics->crossings.push_back({id, *flow.downstream});
+    }
     if (from_land) {
       land.at(id).outlet = crossing;
     }
@@ -784,7 +819,8 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
     }
   }
 
-  build_hex_river_paths(nodes, land, routing);
+  HexRiverDirections directions;
+  build_hex_river_paths(nodes, land, routing, diagnostics ? &directions : nullptr);
   // Broader bends can enter tiles beyond the original pair of banks.
   const auto bucket = [tile_diameter](const Vector3& point) {
     return GridPoint{static_cast<long>(std::floor(point.x / tile_diameter)),
@@ -823,10 +859,16 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
   for (std::size_t id = 0; id < nodes.size(); ++id) {
     const auto& node = nodes[id];
     std::vector<HexRiverSection> sections;
+    RiverJunction junction;
     for (const auto& [neighbour_id, runoff] : node.neighbours) {
       const auto& neighbour = nodes[neighbour_id];
       const auto section = hex_river_section(node, neighbour, runoff, tile_diameter, width_scale);
       sections.push_back(section);
+      if (diagnostics && node.neighbours.size() >= 2) {
+        const auto outlet = directions.find(id);
+        junction.arms.push_back({diagnostic_point(section.direction),
+                                 outlet != directions.end() && outlet->second == neighbour_id, std::nullopt});
+      }
       if (id >= neighbour_id) {
         continue;
       }
@@ -842,6 +884,11 @@ Vector3Array make_hex_edge_river_network(const RiverRouting& routing,
     }
     if (sections.size() < 2) {
       continue;
+    }
+    if (diagnostics) {
+      junction.position = diagnostic_point(node.position);
+      junction.tiles = node.land_tiles;
+      diagnostics->junctions.push_back(std::move(junction));
     }
     std::sort(sections.begin(), sections.end(), [](const HexRiverSection& a, const HexRiverSection& b) {
       return std::atan2(a.direction.z, a.direction.x) < std::atan2(b.direction.z, b.direction.x);
@@ -871,7 +918,7 @@ BasinSurfaces make_basin_surfaces(const std::vector<TerminalBasin>& basins,
       const auto vertices = ribbon_terrain(*tile, geometry, id);
       const bool radial = tile->get_orientation() == Orientation::Polyhedron;
       const real_t level = basin.surface_elevation + (radial ? 1.0 : 0.0);
-      const real_t lift = tile->get_R() * 0.035;
+      const real_t lift = tile->get_R() * basin_surface_lift_factor;
       const auto height = [radial](const Vector3& point) { return radial ? point.length() : point.y; };
       for (int i = 0; i + 2 < vertices.size(); i += 3) {
         const Vector3 triangle[] = {vertices[i], vertices[i + 1], vertices[i + 2]};

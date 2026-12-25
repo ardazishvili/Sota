@@ -17,13 +17,31 @@ bool contains(const Values& values, Value value) {
 
 }  // namespace
 
-TerrainExecutor::TerrainExecutor(TerrainExecutionProfileId profile) {
+TerrainExecutor::TerrainExecutor(TerrainExecutionProfileId profile) : _profile(profile) {
   const auto found = std::ranges::find(terrain_execution_profiles, profile, &TerrainExecutionProfile::id);
   if (found != terrain_execution_profiles.end()) {
     _passes = found->passes;
     for (const auto& pass : _passes) {
       _completion.emplace(pass.id, Completion::Dirty);
     }
+  }
+}
+
+bool TerrainExecutor::set_validation(std::optional<TerrainValidation> validation, TerrainValidationMode mode) {
+  if (_running || (validation && validation->profile() != _profile)) {
+    return false;
+  }
+  _validation = std::move(validation);
+  _validation_mode = mode;
+  if (_validation) {
+    _validation->update_inputs(_state, nullptr);
+  }
+  return true;
+}
+
+void TerrainExecutor::set_progress_handler(Progress handler) {
+  if (!_running) {
+    _progress = std::move(handler);
   }
 }
 
@@ -104,6 +122,9 @@ void TerrainExecutor::clear_outputs(const TerrainPass& pass) {
       field.reset();
     }
   });
+  if (_validation) {
+    _validation->update_inputs(_state, &pass);
+  }
 }
 
 void TerrainExecutor::publish_outputs(const TerrainPass& pass, TerrainState& outputs) {
@@ -112,6 +133,9 @@ void TerrainExecutor::publish_outputs(const TerrainPass& pass, TerrainState& out
       _state.*member = std::move(outputs.*member);
     }
   });
+  if (_validation) {
+    _validation->update_inputs(_state, &pass);
+  }
 }
 
 bool TerrainExecutor::condition_enabled(const TerrainPass& pass, const TerrainSettings& settings) const {
@@ -149,6 +173,40 @@ void TerrainExecutor::update_settings(const TerrainSettings& settings, const Ter
   _adapter = adapter;
 }
 
+bool TerrainExecutor::execute_pass(const TerrainPass& pass, const TerrainSettings& settings) {
+  auto& completion = _completion.at(pass.id);
+  if (completion == Completion::Complete) {
+    _trace.push_back({pass.id, TerrainPassStatus::Reused});
+    return true;
+  }
+  if (!std::ranges::all_of(pass.requires_data, [&](auto input) { return has_data(input); })) {
+    _trace.push_back({pass.id, TerrainPassStatus::Blocked});
+    return false;
+  }
+  const auto handler = _handlers.find(pass.execution);
+  _trace.push_back({pass.id, TerrainPassStatus::Failed});
+  if (handler == _handlers.end() || !handler->second) {
+    return false;
+  }
+  TerrainState outputs;
+  const auto start = std::chrono::steady_clock::now();
+  const bool success = handler->second(pass, _state, outputs, settings);
+  _trace.back().milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
+  bool valid = success;
+  visit_terrain_data(outputs, [&](const auto& descriptor, const auto& field) {
+    if (contains(pass.produces, descriptor.id)) {
+      valid &= field.has_value() || contains(pass.optional_produces, descriptor.id);
+    }
+  });
+  if (!valid) {
+    return false;
+  }
+  publish_outputs(pass, outputs);
+  completion = Completion::Complete;
+  _trace.back().status = TerrainPassStatus::Executed;
+  return true;
+}
+
 bool TerrainExecutor::execute(int maximum_stage, const TerrainSettings& settings, const TerrainAdapterSettings& adapter) {
   if (_running || _passes.empty()) {
     return false;
@@ -170,41 +228,24 @@ bool TerrainExecutor::execute(int maximum_stage, const TerrainSettings& settings
     if (static_cast<int>(pass.id) > maximum_stage) {
       break;
     }
-    auto& completion = _completion.at(pass.id);
-    if (completion == Completion::Complete) {
-      _trace.push_back({pass.id, TerrainPassStatus::Reused});
-      continue;
-    }
     if (!condition_enabled(pass, settings)) {
-      completion = Completion::Skipped;
+      _completion.at(pass.id) = Completion::Skipped;
       _trace.push_back({pass.id, TerrainPassStatus::Skipped});
       continue;
     }
-    if (!std::ranges::all_of(pass.requires_data, [&](auto input) { return has_data(input); })) {
-      _trace.push_back({pass.id, TerrainPassStatus::Blocked});
+    if (_progress) {
+      _progress(pass, false);
+    }
+    if (!execute_pass(pass, settings)) {
       return false;
     }
-    const auto handler = _handlers.find(pass.execution);
-    _trace.push_back({pass.id, TerrainPassStatus::Failed});
-    if (handler == _handlers.end() || !handler->second) {
+    if (_progress) {
+      _progress(pass, true);
+    }
+    if (_validation && _validation->check_after(pass, _state, settings) &&
+        _validation_mode == TerrainValidationMode::StopOnError) {
       return false;
     }
-    TerrainState outputs;
-    const auto start = std::chrono::steady_clock::now();
-    const bool success = handler->second(pass, _state, outputs, settings);
-    _trace.back().milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
-    bool valid = success;
-    visit_terrain_data(outputs, [&](const auto& descriptor, const auto& field) {
-      if (contains(pass.produces, descriptor.id)) {
-        valid &= field.has_value() || contains(pass.optional_produces, descriptor.id);
-      }
-    });
-    if (!valid) {
-      return false;
-    }
-    publish_outputs(pass, outputs);
-    completion = Completion::Complete;
-    _trace.back().status = TerrainPassStatus::Executed;
   }
   return true;
 }

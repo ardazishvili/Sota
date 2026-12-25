@@ -8,6 +8,19 @@
 
 using namespace sota;
 
+TEST_CASE("Generated validation rules follow profile-specific producers") {
+  const auto rule = std::ranges::find(terrain_rules, TerrainRuleId::TemperatureDifference, &TerrainRule::id);
+  REQUIRE(rule != terrain_rules.end());
+  CHECK(rule->identifier == "temperature_difference");
+  CHECK(rule->severity == TerrainSeverity::Warning);
+  CHECK(rule->threshold.maximum == 0.25);
+  REQUIRE(rule->schedule.size() == 2);
+  for (const auto& entry : rule->schedule) {
+    CHECK(entry.after == (entry.profile == TerrainExecutionProfileId::RidgeGrid ? TerrainPassId::Temperature
+                                                                                : TerrainPassId::LandCover));
+  }
+}
+
 TEST_CASE("Generated terrain pass descriptors describe stable IDs and dependencies") {
   REQUIRE(terrain_passes.size() == 11);
   CHECK(static_cast<int>(TerrainPassId::BaseTerrain) == 1);
@@ -63,7 +76,7 @@ TEST_CASE("Generated execution profiles describe conditions and fallbacks") {
 }
 
 TEST_CASE("Generated data traits access typed optional state members") {
-  REQUIRE(terrain_data.size() == 31);
+  REQUIRE(terrain_data.size() == 32);
   using Routing = TerrainDataTraits<TerrainDataId::SELECTED_CHANNELS>;
   static_assert(std::is_same_v<Routing::Value, RiverRouting>);
   TerrainState state;

@@ -52,7 +52,7 @@ Stage 9 classifies dry, moderate and wet land within cold, temperate and hot tem
 
 Stage 10 applies asymmetric dune and noise-based tundra relief to plains and hills classified in stage 9. `ClimateReliefTerrain` exposes adjustable dune and tundra heights and wind direction. Relief fades to zero at tile boundaries and around the actual native river and overflow ribbon footprints. Water-classified tiles and mountains retain their base elevations. Final vertex arrays are derived from base meshes, so climate sampling and basin calculations continue to use base geometry. The stage 9 and 10 demo grids share moisture cutoffs of 0.68 and 0.85.
 
-The hidden `ClimateReliefTerrain` grid executes through stage 11 once and supplies both the separate stage 10 preview and the final rendering panel. The rendering pass publishes water, marsh, river, shore-bank and river-mouth triangles through typed state. `RenderingTerrain` uses the existing climate surface profiles and vegetation assets, with blended land-cover textures, snow patches, and deterministic vegetation placement on the final terrain triangles. Plants avoid water tiles, steep slopes and the selected river and overflow corridors. Initial and generated water tiles render as complete flat hexagons, with a common elevation for each connected water body. Shore banks join the unchanged land edges to the water surface. Generated marshes retain their stage 6 clipped surfaces. River and overflow ribbons reuse the native procedural river renderer from the editable-rivers work (#211), including hex-edge routing by default, smoothed meanders, curved joins, tapering headwaters and runoff-dependent channel widths. The ribbons are clipped to the final terrain triangles and end at the shared edges of water hexagons. The demo root exposes surface profiles, vegetation enablement and vegetation density independently of upstream generation settings.
+The hidden `ClimateReliefTerrain` grid executes through stage 11 once and supplies both the separate stage 10 preview and the final rendering panel. The rendering pass publishes water, marsh, river, shore-bank and river-mouth triangles through typed state. It also records channel crossings and junction directions alongside the river triangles. `RenderingTerrain` uses the existing climate surface profiles and vegetation assets, with blended land-cover textures, snow patches, and deterministic vegetation placement on the final terrain triangles. Plants avoid water tiles, steep slopes and the selected river and overflow corridors. Initial and generated water tiles render as complete flat hexagons, with a common elevation for each connected water body. Shore banks join the unchanged land edges to the water surface. Generated marshes retain their stage 6 clipped surfaces. River and overflow ribbons reuse the native procedural river renderer from the editable-rivers work (#211), including hex-edge routing by default, smoothed meanders, curved joins, tapering headwaters and runoff-dependent channel widths. The ribbons are clipped to the final terrain triangles and end at the shared edges of water hexagons. The demo root exposes surface profiles, vegetation enablement and vegetation density independently of upstream generation settings.
 
 The demo grid layout follows a zigzag through the eleven stages, with stage 5 directly beneath stage 4.
 
@@ -191,11 +191,11 @@ override from an explicitly empty path collection.
 
 The native types preserve initial water classification, initial routing and
 initial accumulated runoff alongside basin-adjusted water, routing and runoff.
-Selected channels own a separate routing result. This lets a future executor
+Selected channels own a separate routing result. This lets the executor
 recompute a later pass using earlier data without mutating earlier results.
 The trade-off is storage for intermediate results and copies of transformed
 data. Retaining those results allows partial generation, incremental
-regeneration, diagnostics and independent validation of each stage.
+regeneration and independent inspection of each stage.
 
 ### Dependency model
 
@@ -264,11 +264,13 @@ invalidation behavior.
 | Vegetation density | 11 | 11 |
 | Surface profiles | 11 | 11 |
 
-This dependency information is generated and tested as metadata. Scheduling,
-validity tracking during live edits, pass execution and timing instrumentation
-are the subsequent implementation work.
+The executor uses these dependencies to invalidate affected outputs and reuse
+the remaining results. Its trace records the status and execution time of each pass.
 
-### Validation and C++ generation
+[Terrain validation](terrain_validation.md) describes the optional checks that
+consume published outputs from these passes.
+
+### Catalog checks and C++ generation
 
 The standalone Python validator checks declaration shapes, duplicate keys and
 IDs, declared input and parameter references, unique data producers, missing
@@ -329,8 +331,8 @@ that identical settings produce identical terrain across engine adapters.
 The next migration steps are:
 
 1. The existing ridge grid and polyhedron generation now expose value-owned
-   `TerrainState` snapshots. These provide the input for future standalone
-   validators, including the rules proposed in issue #218.
+   `TerrainState` snapshots. These snapshots can be inspected independently
+   of the live nodes.
 2. Gradually move ownership and native operations into the state contract in
    generation order. Bind execution names to native functions and implement a
    dependency-aware executor with explicit result availability, full generation

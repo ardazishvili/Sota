@@ -24,6 +24,10 @@ int64_t field_count(const WaterSurfaceGeometry& value) {
   return static_cast<int64_t>(value.water.size() + value.marshes.size() + value.shore_banks.size());
 }
 
+int64_t field_count(const RiverGeometryDiagnostics& value) {
+  return static_cast<int64_t>(value.crossings.size());
+}
+
 }  // namespace
 
 Dictionary make_terrain_snapshot_summary(const TerrainState& state) {

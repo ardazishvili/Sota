@@ -17,6 +17,7 @@ from terrain.generate import (
     validate_parameters,
     validate_passes,
     validate_profiles,
+    validate_rules,
 )
 
 
@@ -33,11 +34,34 @@ class TerrainCatalogTests(unittest.TestCase):
 
     def test_existing_catalog(self):
         self.assertEqual(len(self.catalog.passes), 11)
-        self.assertEqual(len(self.catalog.data), 31)
+        self.assertEqual(len(self.catalog.data), 32)
         self.assertEqual(len(self.parameters), 62)
         self.assertEqual(self.catalog.dependencies["temperature"], {"base_terrain"})
         self.assertIn("atmosphere", self.catalog.dependencies["local_moisture"])
         self.assertIn("godot", self.catalog.adapters)
+
+    def test_rule_schedule_uses_effective_profile_outputs(self):
+        self.assertEqual(self.catalog.rule_schedule["temperature_difference"],
+                         {"ridge_grid": "temperature", "polyhedron": "land_cover"})
+        self.assertEqual(self.catalog.rule_schedule["lake_levels"]["polyhedron"], "rendering_and_vegetation")
+
+    def test_invalid_rules(self):
+        rule = self.catalog.rules["temperature_difference"]
+        for changes, error in [
+            ({"profiles": ["unknown"]}, "unknown profile"),
+            ({"requires": ["precipitation"]}, "unproduced inputs in polyhedron"),
+            ({"profile_requires": {"polyhedron": ["water_levels"]}}, "unproduced inputs in polyhedron"),
+            ({"profile_requires": {"other": ["water_levels"]}}, "inapplicable profile"),
+            ({"profile_requires": {"ridge_grid": ["temperature"]}}, "duplicate identifier"),
+            ({"requires": []}, "empty requires"),
+            ({"requires": ["temperature", "temperature"]}, "duplicate identifier"),
+            ({"severity": "info"}, "unknown severity"),
+            ({"minimum": 1}, "reversed"),
+            ({"maximum": float("nan")}, "finite"),
+            ({"relative_tolerance": -1}, "nonnegative"),
+        ]:
+            with self.subTest(changes=changes), self.assertRaisesRegex(ValidationError, error):
+                validate_rules({"test": {**rule, **changes}}, self.catalog.profiles)
 
     def test_optional_dependencies_and_conditions(self):
         drainage = self.catalog.passes[4]
@@ -212,7 +236,7 @@ class TerrainCatalogTests(unittest.TestCase):
     def test_core_only_and_split_pass_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for filename in ("data.yaml", "parameters.yaml", "profiles.yaml"):
+            for filename in ("data.yaml", "parameters.yaml", "profiles.yaml", "validation.yaml"):
                 (root / filename).write_text((DIRECTORY / filename).read_text(encoding="utf-8"), encoding="utf-8")
             paths = [root / "first.yaml", root / "remaining.yaml"]
             for path, entries in zip(paths, (self.catalog.passes[:1], self.catalog.passes[1:])):

@@ -9,6 +9,9 @@ namespace sota {
 
 enum class TerminalBasinType { Marsh, Lake };
 
+// Keep the rendered surface above the clipped terrain to avoid z-fighting.
+inline constexpr double basin_surface_lift_factor = 0.035;
+
 struct TerminalBasin {
   TerminalBasinType type;
   int sink;

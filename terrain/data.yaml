@@ -134,6 +134,10 @@ river_surface_geometry:
   type: TerrainTriangleMesh
   description: Terrain-local native selected, overflow and authored river ribbon triangles fitted to final terrain geometry.
 
+river_geometry_diagnostics:
+  type: RiverGeometryDiagnostics
+  description: Native channel crossings and outward junction directions recorded during ribbon generation.
+
 terrain_surface_attributes:
   type: TerrainSurfaceAttributes
   description: Per-tile substrate cover, ordered edge-neighbor IDs, blend radii and snow attributes; absent when unsupported.

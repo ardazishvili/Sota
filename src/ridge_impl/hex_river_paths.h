@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "misc/river_routing.h"
@@ -20,12 +21,19 @@ struct HexRiverTile {
   std::optional<std::size_t> outlet;
 };
 
-inline void add_perimeter_reach(PerimeterRunoff& edges, std::size_t from, std::size_t to, std::size_t runoff) {
+using HexRiverDirections = std::map<std::size_t, std::size_t>;
+using HexRiverReaches = std::vector<std::pair<std::size_t, std::size_t>>;
+
+inline void add_perimeter_reach(PerimeterRunoff& edges, std::size_t from, std::size_t to, std::size_t runoff,
+                                const HexRiverRing* ring = nullptr, HexRiverReaches* reaches = nullptr) {
   const auto forward = (to + edges.size() - from) % edges.size();
   const bool clockwise = forward <= edges.size() - forward;
   const auto step = clockwise ? 1 : edges.size() - 1;
   while (from != to) {
     const auto next = (from + step) % edges.size();
+    if (reaches && ring) {
+      reaches->emplace_back((*ring)[from], (*ring)[next]);
+    }
     edges[clockwise ? from : next] += runoff;
     from = next;
   }
@@ -60,7 +68,9 @@ void prune_crossing_spurs(std::vector<Node>& nodes) {
 
 template <typename Node>
 void build_hex_river_paths(std::vector<Node>& nodes, const std::map<int, HexRiverTile>& land,
-                           const RiverRouting& routing) {
+                           const RiverRouting& routing, HexRiverDirections* directions = nullptr) {
+  HexRiverReaches reaches;
+  auto* directed_reaches = directions ? &reaches : nullptr;
   for (const auto& [id, tile] : land) {
     if (!tile.outlet && tile.inlets.empty()) {
       continue;
@@ -79,10 +89,10 @@ void build_hex_river_paths(std::vector<Node>& nodes, const std::map<int, HexRive
     if (tile.inlets.empty()) {
       const auto source = (end + 3) % tile.ring.size();
       nodes[tile.ring[source]].terminal = true;
-      add_perimeter_reach(edges, source, end, routing.at(id).runoff);
+      add_perimeter_reach(edges, source, end, routing.at(id).runoff, &tile.ring, directed_reaches);
     }
     for (const auto& [inlet, runoff] : tile.inlets) {
-      add_perimeter_reach(edges, position(inlet), end, runoff);
+      add_perimeter_reach(edges, position(inlet), end, runoff, &tile.ring, directed_reaches);
     }
     for (std::size_t i = 0; i < edges.size(); ++i) {
       if (edges[i] == 0) {
@@ -96,6 +106,16 @@ void build_hex_river_paths(std::vector<Node>& nodes, const std::map<int, HexRive
     }
   }
   prune_crossing_spurs(nodes);
+  if (directions) {
+    // A spur and the continuing reach can leave the same corner. Only the
+    // surviving reach should determine the outgoing arm of the junction.
+    directions->clear();
+    for (const auto& [from, to] : reaches) {
+      if (nodes[from].neighbours.contains(to)) {
+        directions->try_emplace(from, to);
+      }
+    }
+  }
 }
 
 }  // namespace sota

@@ -293,6 +293,11 @@ def pass_items(entries, prefix):
 
 
 def render_header(catalog):
+    if __package__:
+        from .generate import rule_inputs
+    else:
+        from generate import rule_inputs
+
     parameters = catalog.parameter_catalog["parameters"]
     noise_fields = catalog.parameter_catalog["types"].get("noise", {}).get("fields", {})
     passes = sorted(catalog.passes, key=lambda entry: entry["stage"])
@@ -314,11 +319,29 @@ def render_header(catalog):
         enum_declaration("TerrainExecutionId", executions),
         enum_declaration("TerrainFallbackId", fallbacks),
         enum_declaration("TerrainExecutionProfileId", sorted(profiles)),
+        enum_declaration("TerrainRuleId", sorted(catalog.rules)),
         "namespace terrain_descriptor_detail {\n",
     ]
     sections.extend(pass_arrays(passes, catalog.dependencies, ""))
     for profile, (entries, dependencies) in sorted(profiles.items()):
         sections.extend(pass_arrays(entries, dependencies, f"profile_{profile}_"))
+
+    rules = []
+    for name, rule in sorted(catalog.rules.items()):
+        schedule = []
+        for profile, after in sorted(catalog.rule_schedule[name].items()):
+            inputs = f"rule_{name}_{profile}_requires"
+            sections.append(array_declaration("TerrainDataId", inputs,
+                                              [enum_value("TerrainDataId", item) for item in rule_inputs(rule, profile)]))
+            schedule.append("{" + ", ".join([enum_value("TerrainExecutionProfileId", profile),
+                                              enum_value("TerrainPassId", after), inputs]) + "}")
+        sections.append(array_declaration("TerrainRuleSchedule", f"rule_{name}_schedule", schedule))
+        rules.append("{" + ", ".join([
+            enum_value("TerrainRuleId", name), cpp_string(name), enum_value("TerrainSeverity", rule["severity"]),
+            f"terrain_descriptor_detail::rule_{name}_schedule",
+            "{" + cpp_optional_number(rule.get("minimum")) + ", " + cpp_optional_number(rule.get("maximum")) + "}",
+            cpp_optional_number(rule.get("relative_tolerance")),
+        ]) + "}")
 
     values = {}
     for prefix, declarations in (("parameter", parameters), ("noise", noise_fields)):
@@ -331,6 +354,7 @@ def render_header(catalog):
             else:
                 values[prefix, name] = "{}"
     sections.append("}  // namespace terrain_descriptor_detail\n")
+    sections.append(array_declaration("TerrainRule", "terrain_rules", rules))
 
     data_items = []
     for name, declaration in catalog.data.items():

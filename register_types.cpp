@@ -27,6 +27,7 @@
 #include "ridge_impl/terraformer.h"
 #include "ridge_impl/water_mesh.h"
 #include "src/tal/godot_core.h"
+#include "terrain/terrain_validation_bridge.h"
 #include "tile.h"
 
 /**
@@ -104,6 +105,7 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
 
   GDREGISTER_ABSTRACT_CLASS(sota::MatrixProcessor);
   GDREGISTER_CLASS(sota::Terraformer);
+  GDREGISTER_CLASS(sota::TerrainValidationBridge);
 }
 
 void uninitialize_Sota_module(ModuleInitializationLevel p_level) {

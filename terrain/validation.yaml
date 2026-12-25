@@ -1,0 +1,91 @@
+# Each key is the stable report ID and the native handler binding.
+# The generator schedules the rule after the last required producer in
+# each profile. Conditional and optional outputs are checked at runtime.
+terrain_state:
+  profiles: [ridge_grid, polyhedron]
+  requires: [base_geometry, base_biomes, base_hydrology, topology]
+  severity: error
+
+terrain_topology:
+  profiles: [ridge_grid, polyhedron]
+  requires: [base_hydrology, topology]
+  severity: error
+
+uphill_flow:
+  profiles: [ridge_grid, polyhedron]
+  requires: [base_geometry, topology, final_hydrology, basin_routing, terminal_basins, selected_channels]
+  severity: error
+  relative_tolerance: 0.0001
+
+routing_cycle:
+  profiles: [ridge_grid, polyhedron]
+  requires: [basin_routing]
+  severity: error
+
+basin_outlet:
+  profiles: [ridge_grid, polyhedron]
+  requires: [terminal_basins, final_hydrology, basin_routing]
+  severity: error
+
+channel_connectivity:
+  profiles: [ridge_grid, polyhedron]
+  requires: [selected_channels, final_hydrology, basin_routing]
+  profile_requires:
+    ridge_grid: [wet_tiles]
+  severity: error
+
+river_geometry_connectivity:
+  profiles: [ridge_grid, polyhedron]
+  requires: [selected_channels, river_surface_geometry, river_geometry_diagnostics, terminal_basins, final_hydrology]
+  severity: error
+  relative_tolerance: 0.0001
+
+river_bend:
+  profiles: [ridge_grid, polyhedron]
+  requires: [selected_channels, river_surface_geometry, river_geometry_diagnostics, topology]
+  severity: warning
+  maximum: 120
+
+river_confluence:
+  profiles: [ridge_grid, polyhedron]
+  requires: [selected_channels, river_surface_geometry, river_geometry_diagnostics, topology]
+  severity: warning
+  minimum: 30
+
+desert_adjacency:
+  profiles: [ridge_grid, polyhedron]
+  requires: [land_cover, base_hydrology]
+  severity: warning
+
+temperature_difference:
+  profiles: [ridge_grid, polyhedron]
+  requires: [temperature, base_hydrology]
+  severity: warning
+  maximum: 0.25
+
+terrain_triangles:
+  profiles: [ridge_grid, polyhedron]
+  requires: [final_geometry, base_geometry, topology]
+  severity: error
+  relative_tolerance: 0.0001
+
+shared_terrain_edges:
+  profiles: [ridge_grid, polyhedron]
+  requires: [final_geometry, base_geometry, base_hydrology, topology]
+  severity: error
+  relative_tolerance: 0.0001
+
+lake_levels:
+  profiles: [ridge_grid, polyhedron]
+  requires: [base_geometry, topology, terminal_basins, final_water_classification, water_surface_geometry]
+  profile_requires:
+    ridge_grid: [base_hydrology, water_levels]
+  severity: error
+  relative_tolerance: 0.0001
+
+water_surface_connectivity:
+  profiles: [ridge_grid, polyhedron]
+  requires: [base_geometry, base_hydrology, topology, final_geometry, final_water_classification, terminal_basins,
+             water_surface_geometry]
+  severity: error
+  relative_tolerance: 0.0001

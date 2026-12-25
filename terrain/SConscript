@@ -22,6 +22,7 @@ inputs = [
     File("parameters.yaml"),
     File("passes.yaml"),
     File("profiles.yaml"),
+    File("validation.yaml"),
     File("SConscript"),
 ] + sorted(Glob("adapters/*.yaml"), key=str)
 
