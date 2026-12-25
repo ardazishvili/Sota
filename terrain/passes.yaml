@@ -322,6 +322,7 @@
   produces:
     - water_surface_geometry
     - river_surface_geometry
+    - river_geometry_diagnostics
     - terrain_surface_attributes
     - vegetation_instances
   # Surface attributes and vegetation are absent when disabled.

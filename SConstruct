@@ -53,6 +53,15 @@ sources += terrain_summary
 terrain_executor = env.SharedObject("src/terrain/terrain_executor.cpp")
 env.Depends(terrain_executor, terrain_header)
 sources += terrain_executor
+terrain_validation = env.SharedObject("src/terrain/terrain_validation.cpp")
+env.Depends(terrain_validation, terrain_header)
+sources += terrain_validation
+terrain_bridge = env.SharedObject("src/terrain/terrain_validation_bridge.cpp")
+env.Depends(terrain_bridge, terrain_header)
+sources += terrain_bridge
+terrain_snapshot_data = env.SharedObject("src/terrain/terrain_snapshot_data.cpp")
+env.Depends(terrain_snapshot_data, terrain_header)
+sources += terrain_snapshot_data
 sources += env.SharedObject("src/terrain/terrain_climate.cpp")
 sources += env.SharedObject("src/terrain/terrain_surface.cpp")
 sources += env.SharedObject("src/terrain/terrain_hydrology.cpp")

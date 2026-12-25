@@ -221,6 +221,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void regenerate_terrain(bool notify = true);
   void climate_settings_changed();
   std::optional<Vector3Array> _relief_river_vertices;
+  RiverGeometryDiagnostics _relief_river_diagnostics;
 
   static void _bind_methods();
 
@@ -232,6 +233,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   void record_authored_biome(TileId id, Biome biome);
 
  private:
+  friend class TerrainValidationBridge;
   std::unordered_map<Biome, Ref<Texture>> _texture;
 
   Ref<FastNoiseLite> _biomes_noise;
@@ -286,7 +288,10 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
     Array vertices;
     Vector3Array river_vertices;
     IntArray changed_tiles;
+    RiverGeometryDiagnostics diagnostics;
   };
+  Vector3Array build_river_ribbons(const IntArray& links, const FloatArray& runoff, const IntArray& water_tiles,
+                                   const Array& final_vertices, RiverGeometryDiagnostics* diagnostics) const;
   ReliefPreview calculate_relief_preview(const IntArray& links, const FloatArray& runoff, const IntArray& wet,
                                          const LandCoverField& covers, const TerrainSettings& settings) const;
 

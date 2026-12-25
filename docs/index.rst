@@ -38,6 +38,8 @@ See Getting Started section in left sidebar
 
    content/arch/tal.md
    content/arch/terrain_generation_order.md
+   content/arch/terrain_validation.md
+   content/arch/terrain_triage.md
 
 .. toctree::
    :maxdepth: 1

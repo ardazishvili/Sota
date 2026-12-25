@@ -32,6 +32,33 @@ using TerrainTriangle = std::array<geometry::Point, 3>;
 using TerrainTriangleMesh = std::vector<TerrainTriangle>;
 using TerrainGeometry = std::map<TileId, TerrainTriangleMesh>;
 
+struct TerrainRiverSegment {
+  TileId upstream;
+  TileId downstream;
+  bool operator==(const TerrainRiverSegment&) const = default;
+};
+
+struct RiverJunctionArm {
+  geometry::Point outward;
+  bool outgoing;
+  std::optional<TerrainRiverSegment> segment;
+};
+
+struct RiverJunction {
+  geometry::Point position;
+  std::vector<TileId> tiles;
+  std::vector<RiverJunctionArm> arms;
+};
+
+// Captured while building the ribbon. Directions point away from the node,
+// including the arms that carry water into it.
+struct RiverGeometryDiagnostics {
+  std::vector<TerrainRiverSegment> crossings;
+  std::vector<RiverJunction> junctions;
+  // Relief ribbons include marshes here. Direct grid ribbons use water tiles.
+  TileIdSet submerged_tiles;
+};
+
 struct BaseTerrainTile {
   geometry::Point center{};
   std::vector<geometry::Point> corners;
@@ -140,6 +167,7 @@ struct TerrainState {
   // 11. Rendering and vegetation
   std::optional<WaterSurfaceGeometry> water_surface_geometry;
   std::optional<TerrainTriangleMesh> river_surface_geometry;
+  std::optional<RiverGeometryDiagnostics> river_geometry_diagnostics;
   std::optional<TerrainSurfaceAttributes> terrain_surface_attributes;
   std::optional<VegetationInstances> vegetation_instances;
 };

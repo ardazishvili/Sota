@@ -53,5 +53,5 @@ polyhedron:
       requires: [final_geometry, terminal_basins, selected_channels]
       optional_requires: {}
       parameters: [render_rivers, smooth_normals, shader, biome_textures]
-      produces: [water_surface_geometry, river_surface_geometry]
+      produces: [water_surface_geometry, river_surface_geometry, river_geometry_diagnostics]
       optional_produces: []

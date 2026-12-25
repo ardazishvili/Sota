@@ -223,6 +223,7 @@ void Polyhedron::refresh_rendering() {
 
 bool Polyhedron::generate_rendering(const TerrainState& inputs, TerrainState& outputs, const TerrainSettings& settings) {
   auto& river = outputs.river_surface_geometry.emplace();
+  auto& diagnostics = outputs.river_geometry_diagnostics.emplace();
   auto& water = outputs.water_surface_geometry.emplace();
   if (!settings.render_rivers || inputs.selected_channels->empty()) {
     return true;
@@ -238,7 +239,7 @@ bool Polyhedron::generate_rendering(const TerrainState& inputs, TerrainState& ou
   for (const auto& [tile_id, triangles] : *inputs.final_geometry) {
     geometry.emplace(tile_id, packed_triangles(triangles));
   }
-  const auto vertices = make_river_network(*inputs.selected_channels, tiles, 0.0f, {}, 1.0f, geometry);
+  const auto vertices = make_river_network(*inputs.selected_channels, tiles, 0.0f, {}, 1.0f, geometry, &diagnostics);
   const auto surfaces = make_basin_surfaces(*inputs.terminal_basins, tiles, true, geometry);
   auto triangles = snapshot_triangles(vertices);
   if (!triangles) {
@@ -465,12 +466,12 @@ void Polyhedron::bind_terrain_passes() {
   });
 }
 
-bool Polyhedron::execute_terrain() {
+bool Polyhedron::execute_terrain(int maximum_stage) {
   const auto settings = resolved_terrain_settings();
   if (!settings.climate_enabled) {
     _climate_overlay.clear();
   }
-  const bool success = _executor.execute(11, settings, resolved_adapter_settings());
+  const bool success = _executor.execute(maximum_stage, settings, resolved_adapter_settings());
   sync_hydrology_views();
   if (!success) {
     update_river_mesh(*this, _river_network, {});

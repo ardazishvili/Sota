@@ -344,6 +344,48 @@ def validate_adapter(adapter, parameters, types, location):
             require(not unknown, location, f"unknown asset identifiers for '{name}': {sorted(unknown)}")
 
 
+def rule_inputs(rule, profile):
+    return rule["requires"] + rule.get("profile_requires", {}).get(profile, [])
+
+
+def validate_rules(rules, profiles):
+    """Resolve the last required producer using each profile's effective passes."""
+    producers = {
+        profile: {output: entry for entry in entries for output in entry["produces"]}
+        for profile, (entries, _) in profiles.items()
+    }
+    schedule = {}
+    for name, rule in mapping(rules, "validation.yaml").items():
+        location = f"validation.{name}"
+        identifier(name, location)
+        fields(rule, location, ("profiles", "requires", "severity"),
+               ("minimum", "maximum", "relative_tolerance", "profile_requires"))
+        for field in ("profiles", "requires"):
+            identifier_list(rule[field], f"{location}.{field}")
+            require(rule[field], location, f"empty {field}")
+        require(rule["severity"] in ("error", "warning"), location, "unknown severity")
+        extra = mapping(rule.get("profile_requires", {}), location)
+        require(extra.keys() <= set(rule["profiles"]), location, "extra inputs for an inapplicable profile")
+        for profile, inputs in extra.items():
+            identifier_list(inputs, f"{location}.profile_requires.{profile}")
+        for field in ("minimum", "maximum", "relative_tolerance"):
+            if field in rule:
+                require(finite_number(rule[field]) and rule[field] >= 0, location,
+                        f"{field} must be finite and nonnegative")
+        validate_range([rule.get("minimum"), rule.get("maximum")], location)
+        schedule[name] = {}
+        for profile in rule["profiles"]:
+            require(profile in producers, location, f"unknown profile '{profile}'")
+            outputs = producers[profile]
+            inputs = rule_inputs(rule, profile)
+            identifier_list(inputs, location)
+            missing = set(inputs) - outputs.keys()
+            require(not missing, location, f"unproduced inputs in {profile}: {sorted(missing)}")
+            last = max((outputs[item] for item in inputs), key=lambda entry: entry["stage"])
+            schedule[name][profile] = last["pass"]
+    return schedule
+
+
 @dataclass
 class TerrainCatalog:
     data: dict
@@ -352,6 +394,8 @@ class TerrainCatalog:
     adapters: dict
     dependencies: dict
     profiles: dict
+    rules: dict
+    rule_schedule: dict
 
 
 def load_catalog(directory, pass_files=None):
@@ -368,12 +412,14 @@ def load_catalog(directory, pass_files=None):
     parameters = parameter_catalog["parameters"]
     dependencies = validate_passes(passes, data, parameters)
     profiles = validate_profiles(read_yaml(directory / "profiles.yaml"), passes, data, parameters)
+    rules = read_yaml(directory / "validation.yaml")
+    rule_schedule = validate_rules(rules, profiles)
     adapters = {}
     for path in sorted((directory / "adapters").glob("*.yaml")):
         adapter = read_yaml(path)
         validate_adapter(adapter, parameters, parameter_catalog["types"], str(path))
         adapters[path.stem] = adapter
-    return TerrainCatalog(data, parameter_catalog, passes, adapters, dependencies, profiles)
+    return TerrainCatalog(data, parameter_catalog, passes, adapters, dependencies, profiles, rules, rule_schedule)
 
 
 def main():

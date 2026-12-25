@@ -480,7 +480,7 @@ static func _check_snapshot_summary(parent: Node) -> String:
 		["local_moisture"],
 		["land_cover", "snow_potential"],
 		["final_geometry"],
-		["water_surface_geometry", "river_surface_geometry"],
+		["water_surface_geometry", "river_surface_geometry", "river_geometry_diagnostics"],
 	]
 	for stage in range(1, 12) + range(10, 0, -1):
 		grid.generate_terrain(stage)

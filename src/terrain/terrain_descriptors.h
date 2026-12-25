@@ -13,6 +13,7 @@ enum class TerrainParameterId;
 enum class TerrainExecutionId;
 enum class TerrainFallbackId;
 enum class TerrainExecutionProfileId;
+enum class TerrainRuleId;
 
 enum class TerrainPassKind { Analysis, Transform };
 enum class TerrainSettingsProfile { Native, Polyhedron, Demo };
@@ -75,6 +76,23 @@ struct TerrainExecutionProfile {
   TerrainExecutionProfileId id;
   std::string_view name;
   std::span<const TerrainPass> passes;
+};
+
+enum class TerrainSeverity { Warning, Error };
+
+struct TerrainRuleSchedule {
+  TerrainExecutionProfileId profile;
+  TerrainPassId after;
+  std::span<const TerrainDataId> requires_data;
+};
+
+struct TerrainRule {
+  TerrainRuleId id;
+  std::string_view identifier;
+  TerrainSeverity severity;
+  std::span<const TerrainRuleSchedule> schedule;
+  TerrainNumericRange threshold;
+  std::optional<double> relative_tolerance;
 };
 
 struct TerrainParameterConstraint {
