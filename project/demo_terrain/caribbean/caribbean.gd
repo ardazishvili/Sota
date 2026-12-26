@@ -200,8 +200,7 @@ enum Layout { AUTHORED, PROCEDURAL }
 	set(value):
 		value = clampf(value, 0.15, 1.0)
 		if is_node_ready():
-			for tree: MeshInstance3D in _palms.get_children():
-				tree.scale *= value / palm_scale
+			_instances.scale_palms(_palms, value / palm_scale)
 		palm_scale = value
 
 
@@ -213,6 +212,7 @@ enum Layout { AUTHORED, PROCEDURAL }
 
 
 var _surface := CoastalSurface.new()
+var _instances := CoastalInstances.new()
 var _vegetation := Vegetation.new()
 var _palms := Node3D.new()
 var _palm_meshes: Array[ArrayMesh] = []
@@ -398,15 +398,7 @@ func _preview() -> void:
 	if layout == Layout.PROCEDURAL:
 		heights = Vector2(minimum_cliff_height, maximum_cliff_height)
 	var meshes := _surface.land(originals, targets, _profile, level, land_seed, _diameter, heights)
-	var surfaces := {}
-	for i in tiles.size():
-		var tile: MeshInstance3D = tiles[i]
-		var arrays: Array = meshes[i]
-		surfaces[tile] = arrays
-		var preview := ArrayMesh.new()
-		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		preview.surface_set_material(0, banks.material_override)
-		tile.mesh = preview
+	var surfaces := _instances.replace_land(tiles, meshes, banks.material_override)
 	banks.mesh = _surface.bank(_profile.slopes(), _profile)
 	_update_ocean()
 	_moor_boat()
@@ -455,13 +447,7 @@ func _refresh_segments() -> void:
 
 
 func _place_palms(surfaces: Dictionary, land_seed: int) -> void:
-	for child in _palms.get_children():
-		child.free()
 	var centers := PackedVector2Array([Vector2(3.2, 4.95), Vector2(5.85, 3.95), Vector2(8.7, 5.85)])
 	var transforms := CoastalPlacement.new().palms(
 		surfaces, land_seed, centers, PALM_GROUP_RADIUS, palm_scale, terrain.scale)
-	for i in transforms.size():
-		var tree := MeshInstance3D.new()
-		tree.mesh = _palm_meshes[i % _palm_meshes.size()]
-		tree.transform = transforms[i]
-		_palms.add_child(tree)
+	_instances.palms(_palms, transforms, _palm_meshes)

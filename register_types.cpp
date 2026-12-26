@@ -22,6 +22,7 @@
 #include "ridge_impl/coastal_segments.h"
 #include "ridge_impl/coastal_profile.h"
 #include "ridge_impl/coastal_water.h"
+#include "ridge_impl/coastal_instances.h"
 #include "ridge_impl/hill_mesh.h"
 #include "ridge_impl/mountain_mesh.h"
 #include "ridge_impl/mountain_chain_grid.h"
@@ -79,6 +80,7 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
   GDREGISTER_CLASS(sota::CoastalSegments);
   GDREGISTER_CLASS(sota::CoastalProfile);
   GDREGISTER_CLASS(sota::CoastalWater);
+  GDREGISTER_CLASS(sota::CoastalInstances);
 
   // Wrappers for "real" meshes - ones which contains vertices, normals, etc.
   GDREGISTER_ABSTRACT_CLASS(sota::TileMesh);
