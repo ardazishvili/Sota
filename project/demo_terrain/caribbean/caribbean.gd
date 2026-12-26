@@ -36,6 +36,7 @@ enum Profile { SAND, ROCK, MIXED }
 		if is_node_ready():
 			_preview()
 
+## Reference elevation for the varying authored cliff crest.
 @export_range(0.55, 1.0, 0.01) var cliff_height := 0.70:
 	set(value):
 		cliff_height = value
@@ -53,29 +54,69 @@ enum Layout { AUTHORED, PROCEDURAL }
 			_preview()
 
 @export_group("Procedural shoreline")
-## Minimum (x) and maximum (y) in tile diameters.
-@export var playa_length := Vector2(2.0, 8.0):
+@export_range(1, 16, 1, "or_greater", "suffix:tiles") var minimum_playa_length := 2:
 	set(value):
-		playa_length = _ordered_range(value)
-		_refresh_segments()
+		minimum_playa_length = maxi(1, value)
+		if minimum_playa_length > maximum_playa_length:
+			maximum_playa_length = minimum_playa_length
+		else:
+			_refresh_segments()
 
-## Minimum (x) and maximum (y) in tile diameters.
-@export var cliff_length := Vector2(1.0, 3.0):
+@export_range(1, 16, 1, "or_greater", "suffix:tiles") var maximum_playa_length := 8:
 	set(value):
-		cliff_length = _ordered_range(value)
-		_refresh_segments()
+		maximum_playa_length = maxi(1, value)
+		if maximum_playa_length < minimum_playa_length:
+			minimum_playa_length = maximum_playa_length
+		else:
+			_refresh_segments()
 
-## Minimum (x) and maximum (y) in tile diameters.
-@export var playa_width := Vector2(0.3, 1.0):
+@export_range(1, 16, 1, "or_greater", "suffix:tiles") var minimum_cliff_length := 1:
 	set(value):
-		playa_width = _ordered_range(value)
-		_refresh_segments()
+		minimum_cliff_length = maxi(1, value)
+		if minimum_cliff_length > maximum_cliff_length:
+			maximum_cliff_length = minimum_cliff_length
+		else:
+			_refresh_segments()
 
-## Minimum (x) and maximum (y) in terrain units.
-@export var cliff_height_range := Vector2(0.4, 0.9):
+@export_range(1, 16, 1, "or_greater", "suffix:tiles") var maximum_cliff_length := 3:
 	set(value):
-		cliff_height_range = _ordered_range(value)
-		_refresh_segments()
+		maximum_cliff_length = maxi(1, value)
+		if maximum_cliff_length < minimum_cliff_length:
+			minimum_cliff_length = maximum_cliff_length
+		else:
+			_refresh_segments()
+
+@export_range(0.01, 2.0, 0.01, "or_greater", "suffix:tiles") var minimum_playa_width := 0.3:
+	set(value):
+		minimum_playa_width = maxf(0.01, value)
+		if minimum_playa_width > maximum_playa_width:
+			maximum_playa_width = minimum_playa_width
+		else:
+			_refresh_segments()
+
+@export_range(0.01, 2.0, 0.01, "or_greater", "suffix:tiles") var maximum_playa_width := 1.0:
+	set(value):
+		maximum_playa_width = maxf(0.01, value)
+		if maximum_playa_width < minimum_playa_width:
+			minimum_playa_width = maximum_playa_width
+		else:
+			_refresh_segments()
+
+@export_range(0.01, 2.0, 0.01, "or_greater") var minimum_cliff_height := 0.4:
+	set(value):
+		minimum_cliff_height = maxf(0.01, value)
+		if minimum_cliff_height > maximum_cliff_height:
+			maximum_cliff_height = minimum_cliff_height
+		else:
+			_refresh_segments()
+
+@export_range(0.01, 2.0, 0.01, "or_greater") var maximum_cliff_height := 0.9:
+	set(value):
+		maximum_cliff_height = maxf(0.01, value)
+		if maximum_cliff_height < minimum_cliff_height:
+			minimum_cliff_height = maximum_cliff_height
+		else:
+			_refresh_segments()
 
 ## Total length of each blend in tile diameters.
 @export_range(0.0, 2.0, 0.01) var transition_length := 0.3:
@@ -160,7 +201,11 @@ func _preview() -> void:
 	_prepare_segments()
 	var coordinates := {}
 	var relief := FastNoiseLite.new()
-	relief.seed = 202
+	relief.seed = shoreline_seed if layout == Layout.PROCEDURAL else 202
+	var crest := FastNoiseLite.new()
+	crest.seed = relief.seed + 17
+	crest.frequency = 1.15 / _diameter
+	crest.fractal_octaves = 2
 	relief.frequency = 4.5
 	relief.fractal_octaves = 3
 	var level := _water[0].y
@@ -181,16 +226,20 @@ func _preview() -> void:
 				var distance := point.distance_to(_coast.get_closest_point(point))
 				var section := _section(point, distance)
 				var roughness := relief.get_noise_2dv(point)
-				var top := section.z + roughness * 0.19
+				# Combine broad rises along the coast with smaller ledges.
+				var rise := crest.get_noise_2dv(point) + 0.27 * roughness
+				var fraction := smoothstep(-0.56, 0.56, rise)
+				var top := section.z * lerpf(0.65, 1.35, fraction)
 				if layout == Layout.PROCEDURAL:
-					top = clampf(top, cliff_height_range.x, cliff_height_range.y)
+					var height := lerpf(minimum_cliff_height, maximum_cliff_height, fraction)
+					top = lerpf(section.z, height, 0.8)
 				coordinates[id] = [Vector4(distance, section.x, section.y, roughness), top]
 			var uv: Vector4 = coordinates[id][0]
 			beach.append(Vector2(uv.x, uv.y))
 			rock.append(Vector2(uv.z, uv.w))
 			var sand := Shoreline.height(uv.x, uv.y, level, vertex.y)
-			var ledge: float = level + coordinates[id][1] * smoothstep(0.0, 0.14, uv.x)
-			var cliff := lerpf(ledge, vertex.y, smoothstep(0.26, 0.94, uv.x))
+			var ledge: float = level + coordinates[id][1] * smoothstep(0.0, 0.14 + 0.055 * uv.w, uv.x)
+			var cliff := lerpf(ledge, vertex.y, smoothstep(0.28 + 0.08 * uv.w, 0.94, uv.x))
 			vertices[i].y = lerpf(sand, cliff, uv.z)
 		arrays[Mesh.ARRAY_TEX_UV2] = rock
 		arrays[Mesh.ARRAY_TEX_UV] = beach
@@ -255,15 +304,18 @@ func _validate_property(property: Dictionary) -> void:
 	var authored := layout == Layout.AUTHORED
 	if property.name in ["profile", "cliff_height"] and not authored:
 		property.usage &= ~PROPERTY_USAGE_EDITOR
-	if property.name in ["playa_length", "cliff_length", "playa_width", "cliff_height_range",
-			"transition_length", "shoreline_seed"] and authored:
+	if authored and (property.name.begins_with("minimum_") or property.name.begins_with("maximum_")
+			or property.name in ["transition_length", "shoreline_seed"]):
 		property.usage &= ~PROPERTY_USAGE_EDITOR
 
 
 func _prepare_segments() -> void:
 	if layout == Layout.PROCEDURAL:
 		segments.generate(_coast.get_baked_length() / _diameter, false, shoreline_seed,
-				playa_length, cliff_length, playa_width, cliff_height_range,
+				Vector2(minimum_playa_length, maximum_playa_length),
+				Vector2(minimum_cliff_length, maximum_cliff_length),
+				Vector2(minimum_playa_width, maximum_playa_width),
+				Vector2(minimum_cliff_height, maximum_cliff_height),
 				transition_length, _exposure)
 		_samples.clear()
 		_sections.clear()
@@ -278,10 +330,6 @@ func _prepare_segments() -> void:
 		segments = Segments.new()
 
 
-static func _ordered_range(value: Vector2) -> Vector2:
-	return Vector2(maxf(0.01, minf(value.x, value.y)), maxf(0.01, maxf(value.x, value.y)))
-
-
 func _refresh_segments() -> void:
 	if is_node_ready() and layout == Layout.PROCEDURAL:
 		_preview()
@@ -293,7 +341,7 @@ func _section(point: Vector2, distance := 0.0) -> Vector3:
 	var sample := segments.sample(_coast.get_closest_offset(point) / _diameter)
 	# Inside a headland the closest point can jump between opposite banks.
 	# Broaden the blend inland without moving the shoreline boundaries.
-	if distance > 0.0 and distance < maxf(0.94, playa_width.y * _diameter + 0.36):
+	if distance > 0.0 and distance < maxf(0.94, maximum_playa_width * _diameter + 0.36):
 		var radius := 1.65 * distance + 0.12 * _diameter
 		var weighted := Vector3.ZERO
 		var total := 0.0

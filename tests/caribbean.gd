@@ -222,9 +222,17 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	var water := grid.get_water_feature_preview()
 	var drainage := grid.get_drainage_preview()
 	var surface: PackedVector3Array = grid.get_render_geometry().water_vertices
+	_check_controls(scene, false)
 	var authored := _land_vertices(scene)
+	var authored_heights := _crest_heights(scene)
+	assert(authored_heights.max() - authored_heights.min() > 0.2)
 	assert(scene.layout == scene.Layout.AUTHORED)
 	scene.layout = scene.Layout.PROCEDURAL
+	_check_controls(scene, true)
+	var heights := _crest_heights(scene)
+	assert(heights.min() >= scene.minimum_cliff_height - 0.00001)
+	assert(heights.max() <= scene.maximum_cliff_height + 0.00001)
+	assert(heights.max() - heights.min() > 0.15)
 	var generated := _land_vertices(scene)
 	assert(generated != authored)
 	var length := 0.0
@@ -236,14 +244,23 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(generated != _land_vertices(scene))
 	scene.shoreline_seed = 202
 	assert(generated == _land_vertices(scene))
-	scene.playa_length = Vector2(3.0, 2.0)
-	scene.cliff_length = Vector2(0.75, 1.5)
-	scene.playa_width = Vector2(0.45, 0.45)
-	scene.cliff_height_range = Vector2(0.6, 0.6)
+	# Crossing the other limit moves it to the new value.
+	scene.minimum_cliff_height = 0.95
+	assert(scene.maximum_cliff_height == 0.95)
+	for y in _crest_heights(scene):
+		assert(is_equal_approx(y, 0.95))
+	scene.maximum_cliff_height = 0.6
+	assert(scene.minimum_cliff_height == 0.6)
+	for y in _crest_heights(scene):
+		assert(is_equal_approx(y, 0.6))
+	scene.maximum_playa_length = 3
+	scene.maximum_cliff_length = 1
+	scene.minimum_playa_width = 0.45
+	scene.maximum_playa_width = 0.45
 	scene.transition_length = 1.5
 	assert(not scene.segments.fallback)
 	for run in scene.segments.runs:
-		var bounds: Vector2 = scene.cliff_length if run.rock else scene.playa_length
+		var bounds := Vector2(1, 1) if run.rock else Vector2(2, 3)
 		assert(run.length >= bounds.x - 0.00001 and run.length <= bounds.y + 0.00001)
 		assert(is_equal_approx(run.width, 0.45) and is_equal_approx(run.height, 0.6))
 	_check_geometry(scene, grid, coast, grid.get_divisions())
@@ -260,3 +277,29 @@ func _land_vertices(scene) -> PackedVector3Array:
 	for tile: MeshInstance3D in scene._land:
 		vertices.append_array(tile.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
 	return vertices
+
+
+func _check_controls(scene, procedural: bool) -> void:
+	var properties := {}
+	for property in scene.get_property_list():
+		properties[property.name] = property
+	for prefix in ["minimum_", "maximum_"]:
+		for field in ["playa_length", "cliff_length", "playa_width", "cliff_height"]:
+			var control: Dictionary = properties[prefix + field]
+			assert(control.type == (TYPE_INT if field.ends_with("_length") else TYPE_FLOAT))
+			assert(bool(control.usage & PROPERTY_USAGE_EDITOR) == procedural)
+
+
+func _crest_heights(scene) -> Array[float]:
+	var heights: Array[float] = []
+	for tile: MeshInstance3D in scene._land:
+		var surface := tile.mesh.surface_get_arrays(0)
+		var rock: PackedVector2Array = surface[Mesh.ARRAY_TEX_UV2]
+		for i in rock.size():
+			# Only measure full rock above the face, before the inland blend.
+			var d: float = surface[Mesh.ARRAY_TEX_UV][i].x
+			var roughness := rock[i].y
+			if rock[i].x > 0.99999 and d >= 0.14 + 0.055 * roughness and d <= 0.28 + 0.08 * roughness:
+				heights.append(surface[Mesh.ARRAY_VERTEX][i].y)
+	assert(not heights.is_empty())
+	return heights
