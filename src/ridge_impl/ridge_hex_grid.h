@@ -79,6 +79,7 @@ class RidgeHexGrid : public HexGrid, public RidgeBased {
   Array get_biome_preview_tiles(bool base_biomes_only = false) const;
   Dictionary get_render_geometry() const;
   Dictionary get_water_feature_preview() const;
+  Array get_shoreline_paths() const;
   Dictionary get_drainage_preview() const;
   Dictionary get_drainage_fields() const;
   Dictionary select_channels_for_basins(Dictionary fields, float threshold, int target_length) const;
