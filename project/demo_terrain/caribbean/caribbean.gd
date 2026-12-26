@@ -175,12 +175,14 @@ enum Layout { AUTHORED, PROCEDURAL }
 			_update_water()
 
 var _ocean_material: ShaderMaterial
+var _seafloor := MeshInstance3D.new()
 var _spray := MeshInstance3D.new()
 var _spray_material := ShaderMaterial.new()
 var _water_time := 0.0
 
 
 func _update_water() -> void:
+	_seafloor.visible = seabed
 	_ocean_material.set_shader_parameter("seabed", seabed)
 	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
 		material.set_shader_parameter("effects", water_effects)
@@ -241,6 +243,11 @@ func _ready() -> void:
 	_ocean_material = preload("res://demo_terrain/caribbean/ocean.tres").duplicate()
 	_ocean_material.set_shader_parameter("to_sun", $Sun.global_basis.z.normalized())
 	ocean.material_override = _ocean_material
+	var bottom := ShaderMaterial.new()
+	bottom.shader = preload("seafloor.gdshader")
+	_seafloor.material_override = bottom
+	_seafloor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	ocean.add_child(_seafloor, false, Node.INTERNAL_MODE_BACK)
 	_spray_material.shader = preload("cliff_spray.gdshader")
 	_spray.material_override = _spray_material
 	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -450,6 +457,15 @@ func _update_ocean() -> void:
 		_water_arrays[Mesh.ARRAY_TEX_UV] = depths
 		_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles
 		_water_arrays[Mesh.ARRAY_COLOR] = cover
+		# Profile changes and moving swells leave the ocean floor fixed.
+		var floor_arrays := _water_arrays.duplicate()
+		var floor_vertices := vertices.duplicate()
+		for i in floor_vertices.size():
+			floor_vertices[i].y -= profiles[i].y
+		floor_arrays[Mesh.ARRAY_VERTEX] = floor_vertices
+		var bottom := ArrayMesh.new()
+		bottom.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, floor_arrays)
+		_seafloor.mesh = bottom
 		ocean.extra_cull_margin = 0.2
 	var profiles_with_rock: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV2].duplicate()
 	for shore: Vector2 in _nearshore:

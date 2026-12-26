@@ -33,6 +33,7 @@ func _check() -> void:
 
 	assert(scene._land.size() == 86)
 	_check_seabed(grid.get_node("WaterSurface").mesh, true)
+	_check_seafloor(scene)
 	_check_sea_fixture(scene)
 	_check_segments()
 	_check_previews(scene, grid, coast)
@@ -204,6 +205,28 @@ func _check_seabed(mesh: Mesh, expect_relief: bool) -> void:
 	if expect_relief:
 		assert(shallowest_offset < -0.10 and deepest_offset > 0.10)
 		assert(reef > 0.35 and sandbank > 0.35)
+
+
+func _check_seafloor(scene) -> void:
+	var ocean: MeshInstance3D = scene.terrain.get_node("WaterSurface")
+	var floor_node: MeshInstance3D = scene._seafloor
+	assert(floor_node.is_visible_in_tree())
+	assert(floor_node.global_transform.is_equal_approx(ocean.global_transform))
+	var mesh: ArrayMesh = floor_node.mesh
+	assert(mesh.get_surface_count() == 1)
+	assert(mesh.surface_get_primitive_type(0) == Mesh.PRIMITIVE_TRIANGLES)
+	var water := ocean.mesh.surface_get_arrays(0)
+	var bed := mesh.surface_get_arrays(0)
+	var sea: PackedVector3Array = water[Mesh.ARRAY_VERTEX]
+	var vertices: PackedVector3Array = bed[Mesh.ARRAY_VERTEX]
+	var profiles: PackedVector2Array = water[Mesh.ARRAY_TEX_UV2]
+	assert(vertices.size() == sea.size())
+	assert(bed[Mesh.ARRAY_INDEX] == water[Mesh.ARRAY_INDEX])
+	assert(bed[Mesh.ARRAY_COLOR] == water[Mesh.ARRAY_COLOR])
+	# Matching triangle footprints preserve the inlet and the holes around land.
+	for i in sea.size():
+		assert(vertices[i].x == sea[i].x and vertices[i].z == sea[i].z)
+		assert(is_equal_approx(vertices[i].y, sea[i].y - profiles[i].y))
 
 
 func _edge_key(a: Vector3, b: Vector3) -> Vector4i:
@@ -450,17 +473,20 @@ func _check_sea_fixture(main) -> void:
 	var banks: ShaderMaterial = scene.banks.material_override
 	assert(material != main.terrain.get_node("WaterSurface").material_override)
 	var original_mesh := ocean.mesh
+	var original_floor: Mesh = scene._seafloor.mesh
 	var original_banks: Mesh = scene.banks.mesh
 	scene.water_effects = false
 	scene.seabed = false
 	assert(not scene.is_processing() and not material.get_shader_parameter("effects"))
 	assert(not scene._spray.visible)
 	assert(not material.get_shader_parameter("seabed"))
+	assert(not scene._seafloor.visible and scene._seafloor.mesh == original_floor)
 	assert(ocean.mesh == original_mesh)
 	scene.water_effects = true
 	scene.seabed = true
 	assert(scene.is_processing() and material.get_shader_parameter("effects"))
 	assert(material.get_shader_parameter("seabed"))
+	assert(scene._seafloor.visible and scene._seafloor.mesh == original_floor)
 	assert(ocean.mesh == original_mesh)
 	scene._process(0.5)
 	assert(is_equal_approx(material.get_shader_parameter("wave_time"), 0.5))
@@ -500,6 +526,7 @@ func _check_sea_fixture(main) -> void:
 	scene.displacement = 0.035
 	for mode in [scene.Layout.AUTHORED, scene.Layout.PROCEDURAL]:
 		scene.layout = mode
+		_check_seafloor(scene)
 		for path in scene.outlines:
 			_check_geometry(scene, grid, path, grid.get_divisions())
 		var sea: PackedVector3Array = grid.get_node("WaterSurface").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
