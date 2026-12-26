@@ -311,7 +311,7 @@ func _check_palms(scene) -> void:
 	var shapes := {}
 	for palm: MeshInstance3D in palms.get_children():
 		assert(palm.is_visible_in_tree() and palm.position.y > level)
-		assert(_palm_grounded(scene, palm.position), str(palm.position))
+		assert(_grounded(scene, palm.position, 0.65), str(palm.position))
 		var size := palm.mesh.get_aabb().size
 		assert(size.y > 0.0)
 		heights[size.y] = true
@@ -341,7 +341,7 @@ func _palm_transforms(palms: Node3D) -> Array[Transform3D]:
 	return transforms
 
 
-func _palm_grounded(scene, base: Vector3) -> bool:
+func _grounded(scene, base: Vector3, minimum_normal_y := 0.0) -> bool:
 	for tile: MeshInstance3D in scene._land:
 		if not tile.mesh.get_aabb().grow(0.001).has_point(base):
 			continue
@@ -352,9 +352,40 @@ func _palm_grounded(scene, base: Vector3) -> bool:
 			var c := vertices[i + 2]
 			var hit: Variant = Geometry3D.ray_intersects_triangle(base + Vector3.UP, Vector3.DOWN, a, b, c)
 			if hit != null and hit.distance_to(base) < 0.0001:
-				if absf((b - a).cross(c - a).normalized().y) >= 0.65:
+				if absf((b - a).cross(c - a).normalized().y) >= minimum_normal_y:
 					return true
 	return false
+
+
+func _vegetation_transforms(scene, check_ground := false) -> Dictionary:
+	var batches := {}
+	var counts := {}
+	var scales := {}
+	var level: float = scene._water[0].y
+	for batch: MultiMeshInstance3D in scene._vegetation.get_children():
+		var instances := batch.multimesh
+		assert(batch.is_visible_in_tree() and instances.mesh != null)
+		var species := String(batch.name)
+		while species.right(1).is_valid_int():
+			species = species.left(-1)
+		counts[species] = counts.get(species, 0) + instances.instance_count
+		var transforms: Array[Transform3D] = []
+		for i in instances.instance_count:
+			var transform: Transform3D = scene._vegetation.placements[batch.name][i]
+			transforms.append(transform)
+			if species == "Tree":
+				scales[transform.basis.get_scale().y] = true
+			if check_ground and i % maxi(1, instances.instance_count / 12) == 0:
+				var base := transform.origin
+				assert(base.y > level and _grounded(scene, base), str(base))
+				if species == "Mangrove":
+					assert(scene._sheltered(Vector2(base.x, base.z)))
+		batches[batch.name] = transforms
+	assert(counts.get("Tree", 0) > 10 and counts.get("Shrub", 0) > 0)
+	assert(scales.size() > 1 and counts.get("Banana", 0) > 0)
+	if scene.layout == scene.Layout.AUTHORED:
+		assert(counts.get("Mangrove", 0) > 0)
+	return batches
 
 
 func _check_segments() -> void:
@@ -421,6 +452,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_wave_phase(scene) == Vector3.ZERO)
 	assert(_ground_offset(scene) == Vector2.ZERO)
 	var authored := _land_vertices(scene)
+	var authored_plants := _vegetation_transforms(scene, true)
 	var authored_heights := _crest_heights(scene)
 	assert(authored_heights.max() - authored_heights.min() > 0.2)
 	assert(scene.layout == scene.Layout.AUTHORED)
@@ -432,6 +464,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(heights.max() <= scene.maximum_cliff_height + 0.00001)
 	assert(heights.max() - heights.min() > 0.15)
 	var generated := _land_vertices(scene)
+	var generated_plants := _vegetation_transforms(scene, true)
 	assert(generated != authored)
 	var length := 0.0
 	for run in scene.coasts[0].segments.runs:
@@ -441,6 +474,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(scene._seafloor.mesh == floor_202)
 	scene.shoreline_seed = 203
 	assert(generated != _land_vertices(scene))
+	assert(generated_plants != _vegetation_transforms(scene))
 	var floor_203: Mesh = scene._seafloor.mesh
 	var bed_203 := floor_203.surface_get_arrays(0)
 	assert(bed_203[Mesh.ARRAY_VERTEX] != bed_202[Mesh.ARRAY_VERTEX])
@@ -452,6 +486,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	_check_seafloor(scene)
 	scene.shoreline_seed = 202
 	assert(generated == _land_vertices(scene))
+	assert(generated_plants == _vegetation_transforms(scene))
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
 	assert(_ground_offset(scene) == Vector2.ZERO)
@@ -481,10 +516,12 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(grid.get_drainage_preview() == drainage)
 
 	generated = _land_vertices(scene)
+	generated_plants = _vegetation_transforms(scene)
 	scene.use_shoreline_seed = false
 	_check_controls(scene, true)
 	scene.water_seed = 203
 	assert(_land_vertices(scene) == generated)
+	assert(generated_plants == _vegetation_transforms(scene))
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_203)
 	assert(_wave_phase(scene) == phase_203)
 	assert(_ground_offset(scene) == Vector2.ZERO)
@@ -504,6 +541,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_wave_phase(scene) == phase_203)
 	scene.layout = scene.Layout.AUTHORED
 	assert(_land_vertices(scene) == authored)
+	assert(authored_plants == _vegetation_transforms(scene))
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
 	assert(_ground_offset(scene) == Vector2.ZERO)

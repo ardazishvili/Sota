@@ -4,6 +4,7 @@ extends Node3D
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
 const Palm := preload("palm.gd")
+const Vegetation := preload("vegetation.gd")
 const Shoreline := preload("shoreline.gd")
 const Segments := preload("segments.gd")
 const RINGS := 6
@@ -206,6 +207,14 @@ enum Layout { AUTHORED, PROCEDURAL }
 		palm_scale = value
 
 
+@export var vegetation_enabled := true:
+	set(value):
+		vegetation_enabled = value
+		if is_node_ready():
+			_vegetation.visible = value
+
+
+var _vegetation := Vegetation.new()
 var _palms := Node3D.new()
 var _palm_meshes: Array[ArrayMesh] = []
 var _ocean_material: ShaderMaterial
@@ -267,7 +276,12 @@ var outlines: Array[PackedVector2Array]
 
 
 func _ready() -> void:
+	# Let bounced light show through the overlapping canopy shadows.
+	$Sun.shadow_opacity = 0.66
 	terrain.set_biomes("".join(rows), RINGS)
+	_vegetation.name = "Vegetation"
+	terrain.add_child(_vegetation, false, Node.INTERNAL_MODE_BACK)
+	_vegetation.visible = vegetation_enabled
 	_palms.name = "Palms"
 	terrain.add_child(_palms, false, Node.INTERNAL_MODE_BACK)
 	_palms.visible = palms_enabled
@@ -418,6 +432,12 @@ func _preview() -> void:
 	_update_ocean()
 	_update_spray(level)
 	_place_palms(surfaces, relief.seed)
+	_vegetation.populate(surfaces, relief.seed, level, _palms, _sheltered)
+
+
+func _sheltered(point: Vector2) -> bool:
+	var coast := _nearest_coast(point)
+	return _exposure(coast.curve.get_closest_offset(point) / _diameter, coast) < -0.22
 
 
 func _bank_surface(vertices: PackedVector3Array) -> ArrayMesh:
