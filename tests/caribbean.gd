@@ -36,6 +36,7 @@ func _check() -> void:
 	assert(scene._land.size() == 86)
 	_check_seabed(grid.get_node("WaterSurface").mesh, true)
 	_check_seafloor(scene)
+	_check_mooring(scene)
 	_check_sea_fixture(scene)
 	_check_segments()
 	_check_previews(scene, grid, coast)
@@ -501,6 +502,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(heights.max() <= scene.maximum_cliff_height + 0.00001)
 	assert(heights.max() - heights.min() > 0.15)
 	var generated := _land_vertices(scene)
+	_check_mooring(scene)
+	var original_mooring: Vector3 = scene._boat.position
 	var generated_plants := _vegetation_transforms(scene, true)
 	_check_beach_vegetation(scene)
 	assert(generated != authored)
@@ -513,6 +516,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	scene.shoreline_seed = 203
 	assert(generated != _land_vertices(scene))
 	assert(generated_plants != _vegetation_transforms(scene))
+	_check_mooring(scene)
+	assert(scene._boat.position != original_mooring)
 	var floor_203: Mesh = scene._seafloor.mesh
 	var bed_203 := floor_203.surface_get_arrays(0)
 	assert(bed_203[Mesh.ARRAY_VERTEX] != bed_202[Mesh.ARRAY_VERTEX])
@@ -525,6 +530,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	scene.shoreline_seed = 202
 	assert(generated == _land_vertices(scene))
 	assert(generated_plants == _vegetation_transforms(scene))
+	assert(scene._boat.position == original_mooring)
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
 	assert(_ground_offset(scene) == Vector2.ZERO)
@@ -599,11 +605,34 @@ func _ground_offset(scene) -> Vector2:
 	return offset
 
 
+func _check_mooring(scene) -> void:
+	var boat: MeshInstance3D = scene._boat
+	var hull: ShaderMaterial = boat.material_override
+	var ocean: ShaderMaterial = scene._ocean_material
+	var center := Vector2(boat.position.x, boat.position.z)
+	var bow := Vector2(boat.basis.x.x, boat.basis.x.z)
+	assert(boat.position.y == scene._water[0].y and boat.global_basis.get_scale().is_equal_approx(Vector3.ONE))
+	assert(boat.mesh.get_aabb().size.x > 0.45)
+	for material in [hull, ocean]:
+		assert(center.is_equal_approx(material.get_shader_parameter("mooring")))
+		assert(bow.is_equal_approx(material.get_shader_parameter("bow")))
+	# The boat shader samples open swells beyond the 0.76 breaker fade.
+	var shore: Vector2 = scene._nearest_coast(center).curve.get_closest_point(center)
+	assert(center.distance_to(shore) >= 0.76)
+	if scene.layout == scene.Layout.AUTHORED:
+		assert(absf(shore.x - 8.67) < 0.6)
+	else:
+		assert(scene._section(scene._nearest_coast(center), shore).y < 0.5)
+	var vertices: PackedVector3Array = scene._water_arrays[Mesh.ARRAY_VERTEX]
+	for x in [-0.26, 0.0, 0.26]:
+		assert(_covered(center + bow * x, vertices))
+
+
 func _wave_phase(scene) -> Vector3:
 	var ocean: MeshInstance3D = scene.terrain.get_node("WaterSurface")
 	var phase: Vector3 = ocean.material_override.get_shader_parameter("wave_phase")
 	assert(phase.is_finite())
-	for material: ShaderMaterial in [scene.banks.material_override, scene._spray.material_override]:
+	for material: ShaderMaterial in [scene.banks.material_override, scene._spray.material_override, scene._boat.material_override]:
 		assert(material.get_shader_parameter("wave_phase") == phase)
 	return phase
 
@@ -682,6 +711,7 @@ func _check_sea_fixture(main) -> void:
 	scene.seabed = false
 	assert(not scene.is_processing() and not material.get_shader_parameter("effects"))
 	assert(not scene._spray.visible)
+	assert(not scene._boat.material_override.get_shader_parameter("effects"))
 	assert(not material.get_shader_parameter("seabed"))
 	assert(not scene._seafloor.visible and scene._seafloor.mesh == original_floor)
 	assert(ocean.mesh == original_mesh)
@@ -704,7 +734,7 @@ func _check_sea_fixture(main) -> void:
 	scene.foam_intensity = 0.5
 	scene._process(0.25)
 	assert(scene._spray.visible)
-	for surface in [material, banks, scene._spray.material_override]:
+	for surface in [material, banks, scene._spray.material_override, scene._boat.material_override]:
 		assert(is_equal_approx(surface.get_shader_parameter("foam_intensity"), 0.5))
 		assert(is_equal_approx(surface.get_shader_parameter("wave_time"), 0.75))
 	scene.foam_intensity = 0.0
@@ -716,7 +746,7 @@ func _check_sea_fixture(main) -> void:
 	assert(is_equal_approx(material.get_shader_parameter("wave_height"), 0.04))
 	assert(is_equal_approx(material.get_shader_parameter("wavelength"), 1.5))
 	assert(is_equal_approx(material.get_shader_parameter("wave_speed"), 0.75))
-	for surface in [material, banks, scene._spray.material_override]:
+	for surface in [material, banks, scene._spray.material_override, scene._boat.material_override]:
 		var direction: Vector2 = surface.get_shader_parameter("wave_direction")
 		assert(direction.is_equal_approx(Vector2(0.5, -sqrt(3.0) / 2.0)))
 	assert(ocean.mesh == original_mesh and scene.banks.mesh == original_banks)
@@ -728,6 +758,7 @@ func _check_sea_fixture(main) -> void:
 	var tiles := grid.get_biome_preview_tiles()
 	var inlet := [50, 63, 75, 87, 97] # Inlet tip to open sea.
 	scene.displacement = 0.035
+	_check_mooring(scene)
 	for mode in [scene.Layout.AUTHORED, scene.Layout.PROCEDURAL]:
 		scene.layout = mode
 		_check_seafloor(scene)

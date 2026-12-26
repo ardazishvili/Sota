@@ -15,21 +15,11 @@ varying vec3 swell_normal;
 varying float column_height;
 varying float exposure;
 
-vec3 swells(vec2 p, float travel) {
-	vec2 d = wave_direction;
-	vec2 side = vec2(-d.y, d.x);
-	float k = TAU / wavelength;
-	float main = k * (dot(p, d) - travel);
-	float cross_wave = k * (dot(p, d * 1.27 + side * 0.71) - 1.21 * travel);
-	float long_wave = k * (dot(p, d * 0.62 - side * 0.29) - 0.83 * travel);
-	// Height and its two partial derivatives share the same phases.
-	vec3 weights = vec3(0.58, 0.26, 0.32);
-	vec3 phases = vec3(main, cross_wave, long_wave) + wave_phase;
-	vec3 slopes = k * weights * cos(phases);
-	vec2 gradient = slopes.x * d + slopes.y * (d * 1.27 + side * 0.71)
-			+ slopes.z * (d * 0.62 - side * 0.29);
-	return vec3(dot(weights, sin(phases)), gradient);
-}
+#include "swells.gdshaderinc"
+
+// The mooring stays fixed while the hull follows the water vertically.
+uniform vec2 mooring;
+uniform vec2 bow;
 
 void vertex() {
 	float level = VERTEX.y;
@@ -54,7 +44,10 @@ void vertex() {
 // A refracted sample must be on screen and behind the water surface.
 // Keep the original depth tint where the screen has no submerged geometry.
 vec3 transmitted(vec3 tint, vec3 ray, vec3 surface, mat4 projection, mat4 inverse_projection, float travel) {
-	vec4 projected = projection * vec4(surface + ray * travel, 1.0);
+	// Taper screen-space refraction near the hull so a ray aimed at
+	// the seabed cannot pick up the above-water paint instead.
+	float refraction = smoothstep(0.35, 0.78, distance(position_xz, mooring));
+	vec4 projected = projection * vec4(surface + ray * travel * refraction, 1.0);
 	vec2 uv = projected.xy / projected.w * 0.5 + 0.5;
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
 		return tint;
@@ -150,6 +143,20 @@ void fragment() {
 			foam += 0.60 * smoothstep(0.56, 0.77, churn) * (1.0 - froth);
 			wash = mix(wash, foam_intensity * foam, cliff);
 			water = mix(water, vec3(0.94, 1.0, 0.99), clamp(max(wash, surf * foam_intensity), 0.0, 1.0));
+		}
+	}
+	vec2 offset = p - mooring;
+	if (dot(offset, offset) < 0.30) {
+		vec2 local = vec2(dot(offset, bow), dot(offset, vec2(-bow.y, bow.x)));
+		// Narrow toward the bow and leave a softer shadow below the keel.
+		float width = 0.085 - 0.037 * smoothstep(0.06, 0.26, local.x);
+		float edge = length(vec2(max(abs(local.x) - 0.155, 0.0), local.y)) - width;
+		water *= 0.56 + 0.44 * smoothstep(-0.02, 0.095, edge);
+		if (effects) {
+			float front = edge * 83.0 - t * 3.8 + 0.7 * sin(local.x * 32.0 + t);
+			float rings = smoothstep(0.73, 1.0, cos(front)) * smoothstep(-0.01, 0.02, edge)
+					* (1.0 - smoothstep(0.02, 0.16, edge));
+			water += vec3(0.105, 0.15, 0.13) * (0.32 + 0.68 * field(p * 21.0 + t)) * rings * smoothstep(0.0, 0.06, wave_height);
 		}
 	}
 	ALBEDO = water;

@@ -3,6 +3,7 @@ extends Node3D
 
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
+const Skiff := preload("skiff.gd")
 const Palm := preload("palm.gd")
 const Vegetation := preload("vegetation.gd")
 const Shoreline := preload("shoreline.gd")
@@ -221,6 +222,8 @@ var _ocean_material: ShaderMaterial
 var _seafloor := MeshInstance3D.new()
 var _spray := MeshInstance3D.new()
 var _spray_material := ShaderMaterial.new()
+var _boat := MeshInstance3D.new()
+var _boat_material := ShaderMaterial.new()
 var _water_time := 0.0
 
 
@@ -228,7 +231,7 @@ func _update_water() -> void:
 	_seafloor.visible = seabed
 	_ocean_material.set_shader_parameter("seabed", seabed)
 	var angle := deg_to_rad(wave_direction)
-	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
+	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material, _boat_material]:
 		material.set_shader_parameter("wave_direction", Vector2(sin(angle), -cos(angle)))
 		material.set_shader_parameter("effects", water_effects)
 		material.set_shader_parameter("wave_height", wave_height)
@@ -241,6 +244,7 @@ func _update_water() -> void:
 
 func _process(delta: float) -> void:
 	_water_time += delta
+	_boat_material.set_shader_parameter("wave_time", _water_time)
 	_spray_material.set_shader_parameter("wave_time", _water_time)
 	_ocean_material.set_shader_parameter("wave_time", _water_time)
 	banks.material_override.set_shader_parameter("wave_time", _water_time)
@@ -309,9 +313,9 @@ func _ready() -> void:
 	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_spray.extra_cull_margin = 1.0
 	banks.add_child(_spray, false, Node.INTERNAL_MODE_BACK)
-	_update_water()
-
 	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
+	_build_boat()
+	_update_water()
 	_diameter = terrain.get_diameter()
 	var tops := {}
 	for triangles: PackedVector3Array in geometry.shore_banks_by_id.values():
@@ -330,6 +334,59 @@ func _ready() -> void:
 		if land_meshes.has(tile.mesh):
 			_land[tile] = tile.mesh
 	_preview()
+
+
+func _build_boat() -> void:
+	var heading := 0.53
+	var bow := Vector2(cos(heading), -sin(heading))
+	_boat.name = "FishingBoat"
+	_boat.mesh = Skiff.build()
+	_boat.rotation.y = heading
+	_boat.scale = Vector3.ONE / terrain.scale
+	_boat.extra_cull_margin = 0.2
+	_boat_material.shader = preload("skiff.gdshader")
+	_boat.material_override = _boat_material
+	terrain.add_child(_boat, false, Node.INTERNAL_MODE_BACK)
+	for material: ShaderMaterial in [_boat_material, _ocean_material]:
+		material.set_shader_parameter("bow", bow)
+	_boat_material.set_shader_parameter("vertical_scale", terrain.scale.y)
+
+
+func _moor_boat() -> void:
+	var mooring := Vector2(8.31, 7.26)
+	if layout == Layout.PROCEDURAL:
+		# The mainland is open, so segment offsets start at the first point.
+		var coast := coasts[0]
+		var shortest := INF
+		var target := mooring
+		for run: Dictionary in coast.segments.runs:
+			if not run.rock and run.length < shortest:
+				shortest = run.length
+				target = coast.curve.sample_baked((run.start + 0.5 * run.length) * _diameter)
+		# Stay outside the breaker band and leave room for the hull at
+		# the edge of the map. Prefer water facing sand in a narrow cove.
+		var best := INF
+		var vertices: PackedVector3Array = _water_arrays[Mesh.ARRAY_VERTEX]
+		var depths: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV]
+		for i in vertices.size():
+			if _water_sources[i] != i or depths[i].y < 0.78 or depths[i].y > 1.15:
+				continue
+			var point := Vector2(vertices[i].x, vertices[i].z)
+			var score := point.distance_squared_to(target)
+			if score >= best:
+				continue
+			var r := point.y / 0.75 - RINGS
+			var q := point.x / (sqrt(3.0) * 0.5) - RINGS - 0.5 * r
+			if maxf(absf(q), maxf(absf(r), absf(q + r))) > RINGS - 0.25:
+				continue
+			var shore := coast.curve.get_closest_point(point)
+			score += 2.0 * _section(coast, shore).y
+			if score < best:
+				best = score
+				mooring = point
+	_boat.position = Vector3(mooring.x, _water[0].y, mooring.y)
+	for material: ShaderMaterial in [_boat_material, _ocean_material]:
+		material.set_shader_parameter("mooring", mooring)
 
 
 func _preview() -> void:
@@ -430,6 +487,7 @@ func _preview() -> void:
 		tile.mesh = preview
 	banks.mesh = _bank_surface(slopes)
 	_update_ocean()
+	_moor_boat()
 	_update_spray(level)
 	_place_palms(surfaces, relief.seed)
 	_vegetation.populate(surfaces, relief.seed, level, _palms, _sheltered)
@@ -539,7 +597,7 @@ func _cache_water_outline() -> void:
 func _rebuild_seafloor(selected: int) -> void:
 	_active_water_seed = selected
 	var pattern := WaterPattern.new(selected)
-	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
+	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material, _boat_material]:
 		material.set_shader_parameter("wave_phase", pattern.phase)
 	_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(pattern.phase.x, pattern.phase.y))
 
