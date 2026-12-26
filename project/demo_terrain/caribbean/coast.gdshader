@@ -5,6 +5,9 @@ uniform vec3 sand : source_color = vec3(1.0, 0.93, 0.76);
 uniform vec3 grass : source_color = vec3(0.54, 0.75, 0.32);
 uniform vec3 hill : source_color = vec3(0.15, 0.49, 0.28);
 uniform vec3 limestone : source_color = vec3(0.75, 0.68, 0.55);
+uniform sampler2D ground_noise : repeat_enable, filter_linear_mipmap_anisotropic;
+uniform vec3 new_growth : source_color = vec3(0.69, 0.82, 0.30);
+uniform vec3 dry_grass : source_color = vec3(0.86, 0.74, 0.39);
 varying vec3 terrain;
 
 void vertex() {
@@ -16,7 +19,15 @@ void fragment() {
 	float d = UV.x;
 	float cover = smoothstep(UV.y - 0.08, UV.y + 0.12, d);
 	float relief = smoothstep(0.07, 0.55, terrain.y);
-	vec3 ground = mix(grass, hill, relief);
+	// Sample in terrain space so patches continue across tile boundaries.
+	vec2 p = terrain.xz;
+	float patches = texture(ground_noise, p * 0.105).r;
+	float flecks = texture(ground_noise, p * 0.67).r - 0.5;
+	float moisture = patches + 0.26 * flecks + 0.14 * (relief - 0.5);
+	vec3 ground = mix(new_growth, grass, smoothstep(0.31, 0.53, moisture));
+	ground = mix(ground, hill, smoothstep(0.47, 0.78, moisture));
+	ground = mix(ground, dry_grass, 0.82 * (1.0 - smoothstep(0.17, 0.34, moisture)));
+	ground *= 1.0 + 0.16 * flecks;
 	float dry = smoothstep(0.01, 0.14, d);
 	vec3 beach = mix(sand * vec3(0.60, 0.54, 0.46), sand, dry);
 	// Vary limestone bedding with the same relief samples as the cliff mesh.

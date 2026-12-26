@@ -253,6 +253,7 @@ func _ready() -> void:
 	var geometry := terrain.get_render_geometry()
 	var meshes := terrain.get_hex_meshes()
 	var ground := banks.material_override as ShaderMaterial
+	ground.set_shader_parameter("ground_noise", preload("ground_noise.tres"))
 	for mesh: SotaMesh in meshes:
 		mesh.material = ground
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
