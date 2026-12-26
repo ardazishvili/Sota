@@ -1,9 +1,9 @@
 shader_type spatial;
 render_mode unshaded;
 
-uniform vec3 shallows : source_color = vec3(0.65, 0.94, 0.84);
-uniform vec3 lagoon : source_color = vec3(0.035, 0.78, 0.80);
-uniform vec3 offshore : source_color = vec3(0.035, 0.29, 0.60);
+uniform vec3 shallows : source_color = vec3(0.63, 0.94, 0.83);
+uniform vec3 lagoon : source_color = vec3(0.027, 0.76, 0.77);
+uniform vec3 offshore : source_color = vec3(0.028, 0.32, 0.57);
 
 uniform bool seabed = true;
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
@@ -83,27 +83,33 @@ void fragment() {
 	float distance_to_shore = UV.y;
 	float rock = UV2.x;
 	float t = wave_time * wave_speed * 2.0;
-	// Advect the ripple pattern along the incoming current. Cross-flow
-	// bends the highlights around the headland without stretching over time.
-	vec2 side = vec2(-wave_direction.y, wave_direction.x);
-	vec2 local = vec2(dot(p, side), -dot(p, wave_direction));
-	vec2 drift = local + vec2(0.045, 0.17) * t;
-	float swell = field(drift * 2.4 + wave_phase.yz);
-	float chop = field(drift * vec2(5.0, 17.0) + swell * 2.0);
-	vec2 flow = drift + vec2(0.13 * swell, 0.052 * chop);
-	vec2 fine = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * flow;
-	vec2 ripple = vec2(field(fine * 29.0 - vec2(0.34, 0.92) * t),
-			field(flow * vec2(13.0, 37.0))) - 0.5;
-	ripple = exposure * (side * ripple.x - wave_direction * ripple.y);
+	vec3 n = vec3(0.0, 1.0, 0.0);
+	float swell = 0.0;
+	float chop = 0.0;
+	float impact = 0.0;
 	float cliff = rock * (1.0 - smoothstep(0.06, 0.48, distance_to_shore)) * smoothstep(0.0, 0.035, wave_height);
-	float impact = cliff_impact(p);
-	if (effects && cliff > 0.0) {
-		// Backwash moves offshore against the incoming waves.
-		float backwash = sin(37.0 * distance_to_shore - t * 5.0 + 5.0 * chop);
-		ripple += cliff * (0.65 + impact) * vec2(backwash, 2.0 * chop - 1.0);
-		water = mix(water, vec3(0.016, 0.25, 0.26), cliff * 0.76);
+	if (effects) {
+		// Advect the ripple pattern along the incoming current. Cross-flow
+		// bends the highlights around the headland without stretching over time.
+		vec2 side = vec2(-wave_direction.y, wave_direction.x);
+		vec2 local = vec2(dot(p, side), -dot(p, wave_direction));
+		vec2 drift = local + vec2(0.033, 0.135) * t;
+		swell = field(drift * 2.4 + wave_phase.yz);
+		chop = field(drift * vec2(5.0, 17.0) + swell * 2.0);
+		vec2 flow = drift + vec2(0.13 * swell, 0.052 * chop);
+		vec2 fine = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * flow;
+		vec2 ripple = vec2(field(fine * 29.0 - vec2(0.34, 0.92) * t),
+				field(flow * vec2(13.0, 37.0))) - 0.5;
+		ripple = exposure * (side * ripple.x - wave_direction * ripple.y);
+		if (cliff > 0.0) {
+			impact = cliff_impact(p);
+			// Backwash moves offshore against the incoming waves.
+			float backwash = sin(37.0 * distance_to_shore - t * 5.0 + 5.0 * chop);
+			ripple += cliff * (0.65 + impact) * vec2(backwash, 2.0 * chop - 1.0);
+			water = mix(water, vec3(0.016, 0.25, 0.26), cliff * 0.76);
+		}
+		n = normalize(swell_normal + vec3(ripple.x, 0.0, ripple.y) * 0.20);
 	}
-	vec3 n = effects ? normalize(swell_normal + vec3(ripple.x, 0.0, ripple.y) * 0.23) : vec3(0.0, 1.0, 0.0);
 	if (seabed) {
 		vec3 ray = refract(-eye, n, 1.0 / 1.333);
 		float travel = column_height / max(0.28, -ray.y);
@@ -115,17 +121,17 @@ void fragment() {
 		vec3 reflected = reflect(-eye, n);
 		vec3 sky = mix(vec3(0.86, 0.96, 1.0), vec3(0.14, 0.48, 0.83), smoothstep(0.0, 0.85, reflected.y));
 		float light = dot(n, to_sun);
-		water *= clamp(1.0 + 1.45 * (light - to_sun.y), 0.52, 1.48);
+		water *= clamp(1.0 + 1.22 * (light - to_sun.y), 0.52, 1.48);
 		water = mix(water, sky, fresnel);
 		float spec = max(dot(n, normalize(to_sun + mat3(INV_VIEW_MATRIX) * VIEW)), 0.0);
-		water += vec3(1.0, 0.93, 0.79) * (0.13 * pow(spec, 32.0) + 1.05 * pow(spec, 205.0));
+		water += vec3(1.0, 0.93, 0.79) * (0.075 * pow(spec, 34.0) + 0.78 * pow(spec, 230.0));
 
 		// Refracted light fades as the bottom drops away.
 		vec2 warp = vec2(swell, field(p * 3.1 - vec2(0.13, 0.06) * t));
 		vec2 q = p * 19.0 + 5.2 * warp + 0.55 * sin(p.yx * 12.0 + t);
 		vec2 bend = sin(q.yx + vec2(0.62, -0.81) * t + 1.4 * sin(q + 0.44 * t));
 		float caustic = 1.0 - smoothstep(0.0, 0.33, abs(bend.x + bend.y * 0.83));
-		water += vec3(0.042, 0.066, 0.054) * caustic * (1.0 - smoothstep(0.09, 0.58, depth));
+		water += vec3(0.032, 0.052, 0.046) * caustic * (1.0 - smoothstep(0.09, 0.58, depth));
 
 		if (distance_to_shore < 0.86) {
 			float phase = surf_phase(p, distance_to_shore);

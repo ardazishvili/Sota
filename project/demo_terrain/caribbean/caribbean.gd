@@ -238,6 +238,7 @@ var _water := PackedVector3Array()
 var _water_displacement := -1.0
 var _active_water_seed := 202
 var _water_arrays := []
+var _water_sources := PackedInt32Array()
 var _nearshore := {}
 var outlines: Array[PackedVector2Array]
 
@@ -447,68 +448,84 @@ static func _seabed_sample(p: Vector2, distance: float, base: float, pattern: Wa
 	return Vector3(maxf(depth, minf(base, 0.17)), reef, bank)
 
 
+# Index the repeated fan vertices once per outline. A seed edit changes
+# the relief and waves, but the distance to the beach remains the same.
+func _cache_water_outline() -> void:
+	_water_displacement = displacement
+	var fan := Shoreline.deform(_water, targets)
+	var vertices := Shoreline.water_rings(fan, terrain.get_divisions())
+	var depths := PackedVector2Array()
+	var samples := {}
+	var near_points := {}
+	_nearshore.clear()
+	_water_sources.resize(vertices.size())
+	for i in vertices.size():
+		var vertex := vertices[i]
+		var point := Vector2(vertex.x, vertex.z)
+		if not samples.has(point):
+			samples[point] = i
+			var shore := _nearest_coast(point).curve.get_closest_point(point)
+			var distance := point.distance_to(shore)
+			var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
+			depths.append(Vector2(depth, distance))
+			if distance <= 0.6:
+				near_points[point] = shore
+				if not _nearshore.has(shore):
+					_nearshore[shore] = []
+		else:
+			depths.append(depths[samples[point]])
+		_water_sources[i] = samples[point]
+		if near_points.has(point):
+			_nearshore[near_points[point]].append(i)
+	_water_arrays.resize(Mesh.ARRAY_MAX)
+	_water_arrays[Mesh.ARRAY_VERTEX] = vertices
+	_water_arrays[Mesh.ARRAY_TEX_UV] = depths
+
+
+func _rebuild_seafloor(selected: int) -> void:
+	_active_water_seed = selected
+	var pattern := WaterPattern.new(selected)
+	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
+		material.set_shader_parameter("wave_phase", pattern.phase)
+	_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(pattern.phase.x, pattern.phase.y))
+
+	var vertices: PackedVector3Array = _water_arrays[Mesh.ARRAY_VERTEX]
+	var depths: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV]
+	var profiles := PackedVector2Array()
+	var cover := PackedColorArray()
+	var floor_vertices := vertices.duplicate()
+	for i in vertices.size():
+		var source := _water_sources[i]
+		if source == i:
+			var point := Vector2(vertices[i].x, vertices[i].z)
+			var bed := _seabed_sample(point, depths[i].y, depths[i].x, pattern)
+			profiles.append(Vector2(0.0, bed.x))
+			cover.append(Color(bed.y, bed.z, 0.0))
+		else:
+			profiles.append(profiles[source])
+			cover.append(cover[source])
+		floor_vertices[i].y -= profiles[i].y
+	_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles
+	_water_arrays[Mesh.ARRAY_COLOR] = cover
+	var floor_arrays := _water_arrays.duplicate()
+	floor_arrays[Mesh.ARRAY_VERTEX] = floor_vertices
+	var bottom := ArrayMesh.new()
+	bottom.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, floor_arrays)
+	_seafloor.mesh = bottom
+
+
 func _update_ocean() -> void:
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
-	# Cache the depth and the vertices served by each nearby shore point.
-	# Profile changes only need to refresh the rock weights.
 	var selected := water_seed
 	if use_shoreline_seed:
 		selected = shoreline_seed if layout == Layout.PROCEDURAL else 202
-	var rebuild := _water_displacement != displacement or _active_water_seed != selected
-	if rebuild:
-		_active_water_seed = selected
-		var pattern := WaterPattern.new(selected)
-		for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
-			material.set_shader_parameter("wave_phase", pattern.phase)
-		_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(pattern.phase.x, pattern.phase.y))
-		_water_displacement = displacement
-		var fan := Shoreline.deform(_water, targets)
-		var vertices := Shoreline.water_rings(fan, terrain.get_divisions())
-		var depths := PackedVector2Array()
-		var profiles := PackedVector2Array()
-		var cover := PackedColorArray()
-		var samples := {}
-		var near_points := {}
-		_nearshore.clear()
-		for i in vertices.size():
-			var vertex := vertices[i]
-			var point := Vector2(vertex.x, vertex.z)
-			if samples.has(point):
-				var source: int = samples[point]
-				depths.append(depths[source])
-				profiles.append(profiles[source])
-				cover.append(cover[source])
-			else:
-				samples[point] = i
-				var shore := _nearest_coast(point).curve.get_closest_point(point)
-				var distance := point.distance_to(shore)
-				var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
-				var bed := _seabed_sample(point, distance, depth, pattern)
-				depths.append(Vector2(depth, distance))
-				profiles.append(Vector2(0.0, bed.x))
-				cover.append(Color(bed.y, bed.z, 0.0))
-				if distance <= 0.6:
-					near_points[point] = shore
-			if near_points.has(point):
-				var shore: Vector2 = near_points[point]
-				if not _nearshore.has(shore):
-					_nearshore[shore] = []
-				_nearshore[shore].append(i)
-		_water_arrays.resize(Mesh.ARRAY_MAX)
-		_water_arrays[Mesh.ARRAY_VERTEX] = vertices
-		_water_arrays[Mesh.ARRAY_TEX_UV] = depths
-		_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles
-		_water_arrays[Mesh.ARRAY_COLOR] = cover
-		# Profile changes and moving swells leave the ocean floor fixed.
-		var floor_arrays := _water_arrays.duplicate()
-		var floor_vertices := vertices.duplicate()
-		for i in floor_vertices.size():
-			floor_vertices[i].y -= profiles[i].y
-		floor_arrays[Mesh.ARRAY_VERTEX] = floor_vertices
-		var bottom := ArrayMesh.new()
-		bottom.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, floor_arrays)
-		_seafloor.mesh = bottom
+	var moved := _water_displacement != displacement
+	if moved:
+		_cache_water_outline()
 		ocean.extra_cull_margin = 0.2
+	var rebuild := moved or _active_water_seed != selected
+	if rebuild:
+		_rebuild_seafloor(selected)
 	var profiles_with_rock: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV2].duplicate()
 	for shore: Vector2 in _nearshore:
 		var weight := _section(_nearest_coast(shore), shore).y
