@@ -176,3 +176,69 @@ static func catmull_rom(path: PackedVector2Array, divisions: int) -> PackedVecto
 			samples.append(point)
 	samples.append(path[-1])
 	return samples
+
+
+# Convolve the signed distance with a circular kernel. Its support, including
+# the contour displacement, fits inside the three neighboring hex edges.
+static func smooth_field(path: PackedVector2Array, divisions: int) -> PackedVector2Array:
+	var edges := path.size() - 1
+	var closed := path[0] == path[-1]
+	var normals := PackedVector2Array()
+	for i in edges:
+		normals.append((path[i + 1] - path[i]).orthogonal().normalized())
+
+	var kernel := PackedVector2Array()
+	for k in 12:
+		kernel.append(Vector2.from_angle(k * TAU / 12.0) * 0.16)
+
+	var result := PackedVector2Array()
+	for i in edges:
+		var previous := posmod(i - 1, edges)
+		var following := (i + 1) % edges
+		var first := -1 if closed or i > 0 else 0
+		var last := 1 if closed or i + 1 < edges else 0
+		var start_normal := (normals[previous] + normals[i]).normalized() if first < 0 else normals[i]
+		var end_normal := (normals[i] + normals[following]).normalized() if last > 0 else normals[i]
+		for j in divisions:
+			var source := path[i].lerp(path[i + 1], float(j) / divisions)
+			if not closed and i == 0 and j == 0:
+				result.append(source)
+				continue
+
+			var direction := start_normal if j == 0 else normals[i]
+			var shift := 0.0
+			# Project onto the zero contour using the mean directional derivative.
+			for iteration in 3:
+				var value := 0.0
+				var slope := 0.0
+				for offset in kernel:
+					var point := source + direction * shift + offset
+					var nearest := Vector2.ZERO
+					var distance_squared := INF
+					var normal := Vector2.ZERO
+					for neighbor in range(first, last + 1):
+						var edge := posmod(i + neighbor, edges)
+						var a := path[edge]
+						var b := path[edge + 1]
+						var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
+						var delta := point - closest
+						var candidate := delta.length_squared()
+						if candidate < distance_squared:
+							distance_squared = candidate
+							nearest = delta
+							normal = normals[edge]
+							# At a shared vertex the bisector determines the sign.
+							if closest == path[i]:
+								normal = start_normal
+							elif closest == path[i + 1]:
+								normal = end_normal
+					var distance := sqrt(distance_squared)
+					var side := -1.0 if nearest.dot(normal) < 0.0 else 1.0
+					value += side * distance
+					slope += side * nearest.dot(direction) / distance if distance > 0.0 else normal.dot(direction)
+				if absf(value) < 0.00001 or slope <= 0.0:
+					break
+				shift = clampf(shift - value / slope, -0.06, 0.06)
+			result.append(source + direction * shift)
+	result.append(result[0] if closed else path[-1])
+	return result

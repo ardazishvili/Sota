@@ -21,7 +21,7 @@ const ROWS := [
 	"WWWWWWW",
 ]
 
-@export_enum("B1 Native", "B2 Arcs", "B3 Chaikin ×1", "B3 Chaikin ×2", "B4 Catmull–Rom") var shoreline_mode := 4:
+@export_enum("B1 Native", "B2 Arcs", "B3 Chaikin ×1", "B3 Chaikin ×2", "B4 Catmull–Rom", "B5 Smoothed SDF") var shoreline_mode := 5:
 	set(value):
 		shoreline_mode = value
 		if is_node_ready():
@@ -85,6 +85,8 @@ func preview_targets() -> Dictionary:
 			return Shoreline.sample_targets(outlines, divisions, sampler)
 		4:
 			return Shoreline.sample_targets(outlines, divisions, Shoreline.catmull_rom)
+		5:
+			return Shoreline.sample_targets(outlines, divisions, Shoreline.smooth_field)
 	return {}
 
 

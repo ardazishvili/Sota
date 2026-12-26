@@ -40,6 +40,7 @@ func _check() -> void:
 	assert(paths[1].size() == 7 and paths[1][0] == paths[1][-1])
 	_check_shrinkage(paths[1])
 	_check_spline(coast, paths[1])
+	_check_field(coast, paths[1])
 	print("Caribbean B1 passed: 26 open edges, 6 closed lake edges")
 	quit()
 
@@ -49,7 +50,7 @@ func _check_previews(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var drainage := grid.get_drainage_preview()
 	var original: Mesh = grid.get_node("WaterSurface").mesh
 	var divisions := grid.get_divisions()
-	for mode in [1, 2, 3, 4]:
+	for mode in [1, 2, 3, 4, 5]:
 		scene.shoreline_mode = mode
 		for trim in [0.25, 0.33, 0.40] if mode == 1 else [0.33]:
 			scene.corner_trim = trim
@@ -156,3 +157,22 @@ func _check_spline(coast: PackedVector2Array, lake: PackedVector2Array) -> void:
 				maximum = maxf(maximum, p.distance_to(closest))
 	assert(maximum > 0 and maximum < 0.06)
 	print("B4 maximum sampled deviation from a native edge: %.5f" % maximum)
+
+
+func _check_field(coast: PackedVector2Array, lake: PackedVector2Array) -> void:
+	for path: PackedVector2Array in [coast, lake]:
+		var curve := Shoreline.smooth_field(path, 6)
+		var reversed := path.duplicate()
+		reversed.reverse()
+		var backwards := Shoreline.smooth_field(reversed, 6)
+		var maximum := 0.0
+		for i in curve.size():
+			assert(curve[i].distance_to(backwards[-1 - i]) < 0.00001)
+			if i % 6 == 0:
+				maximum = maxf(maximum, curve[i].distance_to(path[i / 6]))
+		assert(maximum > 0.01 and maximum <= 0.06001)
+		if path[0] == path[-1]:
+			assert(curve[0] == curve[-1])
+		else:
+			assert(curve[0] == path[0] and curve[-1] == path[-1])
+		print("B5 maximum corner displacement: %.5f" % maximum)
