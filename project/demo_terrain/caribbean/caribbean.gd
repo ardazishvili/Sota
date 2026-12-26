@@ -224,6 +224,7 @@ func _ready() -> void:
 		mesh.material = ground
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	_ocean_material = preload("res://demo_terrain/caribbean/ocean.tres").duplicate()
+	_ocean_material.set_shader_parameter("to_sun", $Sun.global_basis.z.normalized())
 	ocean.material_override = _ocean_material
 	_update_water()
 

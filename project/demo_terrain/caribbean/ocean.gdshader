@@ -12,23 +12,34 @@ uniform float wave_height = 0.065;
 uniform float wavelength = 1.45;
 uniform float wave_speed = 0.55;
 uniform vec2 wave_direction = vec2(0.0, -1.0);
+uniform vec3 to_sun;
 varying vec2 position_xz;
+varying vec3 swell_normal;
 
-float swells(vec2 p, float travel) {
+vec3 swells(vec2 p, float travel) {
 	vec2 d = wave_direction;
 	vec2 side = vec2(-d.y, d.x);
 	float k = TAU / wavelength;
 	float main = k * (dot(p, d) - travel);
 	float cross_wave = k * (dot(p, d * 1.27 + side * 0.71) - 1.21 * travel);
 	float long_wave = k * (dot(p, d * 0.62 - side * 0.29) - 0.83 * travel);
-	return 0.58 * sin(main) + 0.26 * sin(cross_wave) + 0.32 * sin(long_wave);
+	// Height and its two partial derivatives share the same phases.
+	vec3 weights = vec3(0.58, 0.26, 0.32);
+	vec3 phases = vec3(main, cross_wave, long_wave);
+	vec3 slopes = k * weights * cos(phases);
+	vec2 gradient = slopes.x * d + slopes.y * (d * 1.27 + side * 0.71)
+			+ slopes.z * (d * 0.62 - side * 0.29);
+	return vec3(dot(weights, sin(phases)), gradient);
 }
 
 void vertex() {
 	position_xz = VERTEX.xz;
+	swell_normal = vec3(0.0, 1.0, 0.0);
 	if (effects) {
 		float fade = smoothstep(0.0, 0.76, UV.y);
-		VERTEX.y += wave_height * fade * swells(position_xz, wave_time * wave_speed);
+		vec3 wave = wave_height * fade * swells(position_xz, wave_time * wave_speed);
+		VERTEX.y += wave.x;
+		swell_normal = normalize(MODEL_NORMAL_MATRIX * vec3(-wave.y, 1.0, -wave.z));
 	}
 }
 
@@ -65,14 +76,25 @@ vec3 bottom_color(vec3 water, vec2 p, float depth) {
 	return mix(water, stone, rock * clusters * shelf * 0.65);
 }
 
-vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore) {
+vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, vec3 eye) {
 	float t = wave_time * wave_speed * 2.0;
 	float swell = field(p * 2.4 + vec2(0.06, 0.17) * t);
 	float chop = field(p * vec2(5.0, 17.0) + vec2(-0.4, 0.8) * t + swell * 2.0);
-	float wave = sin(32.0 * p.y + 3.0 * p.x + 1.65 * t + 6.0 * swell + 2.0 * chop);
-	water *= 1.0 + 0.036 * wave + 0.12 * (chop - 0.5);
-	float glint = smoothstep(0.80, 0.98, 0.72 * chop + 0.28 * wave);
-	water += vec3(0.15, 0.21, 0.24) * glint;
+	// Fine ripples break the reflected sky into glints on the swell faces.
+	vec2 flow = p + vec2(0.13 * swell, 0.052 * chop);
+	vec2 fine = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * flow;
+	vec2 ripple = vec2(field(fine * 29.0 - vec2(0.34, 0.92) * t),
+			field(flow * vec2(13.0, 37.0) + vec2(0.4, 1.53) * t)) - 0.5;
+	vec3 n = normalize(swell_normal + vec3(ripple.x, 0.0, ripple.y) * 0.23);
+	float facing = clamp(dot(n, eye), 0.0, 1.0);
+	float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
+	vec3 reflected = reflect(-eye, n);
+	vec3 sky = mix(vec3(0.86, 0.96, 1.0), vec3(0.14, 0.48, 0.83), smoothstep(0.0, 0.85, reflected.y));
+	float light = dot(n, to_sun);
+	water *= clamp(1.0 + 1.45 * (light - to_sun.y), 0.52, 1.48);
+	water = mix(water, sky, fresnel);
+	float spec = max(dot(n, normalize(to_sun + eye)), 0.0);
+	water += vec3(1.0, 0.93, 0.79) * (0.13 * pow(spec, 32.0) + 1.05 * pow(spec, 205.0));
 
 	// Refracted light fades as the bottom drops away.
 	vec2 warp = vec2(swell, field(p * 3.1 - vec2(0.13, 0.06) * t));
@@ -99,7 +121,7 @@ void fragment() {
 		water = bottom_color(water, position_xz, depth);
 	}
 	if (effects) {
-		water = surface_color(water, position_xz, depth, UV.y);
+		water = surface_color(water, position_xz, depth, UV.y, mat3(INV_VIEW_MATRIX) * VIEW);
 	}
 	ALBEDO = water;
 }
