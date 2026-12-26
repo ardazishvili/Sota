@@ -6,6 +6,8 @@ uniform vec3 lagoon : source_color = vec3(0.035, 0.78, 0.80);
 uniform vec3 offshore : source_color = vec3(0.035, 0.29, 0.60);
 
 uniform bool seabed = true;
+uniform bool effects = true;
+uniform float wave_time = 0.0;
 varying vec2 position_xz;
 
 void vertex() {
@@ -45,10 +47,41 @@ vec3 bottom_color(vec3 water, vec2 p, float depth) {
 	return mix(water, stone, rock * clusters * shelf * 0.65);
 }
 
+vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore) {
+	float t = wave_time;
+	float swell = field(p * 2.4 + vec2(0.06, 0.17) * t);
+	float chop = field(p * vec2(5.0, 17.0) + vec2(-0.4, 0.8) * t + swell * 2.0);
+	float wave = sin(32.0 * p.y + 3.0 * p.x + 1.65 * t + 6.0 * swell + 2.0 * chop);
+	water *= 1.0 + 0.036 * wave + 0.12 * (chop - 0.5);
+	float glint = smoothstep(0.80, 0.98, 0.72 * chop + 0.28 * wave);
+	water += vec3(0.15, 0.21, 0.24) * glint;
+
+	// Refracted light fades as the bottom drops away.
+	vec2 warp = vec2(swell, field(p * 3.1 - vec2(0.13, 0.06) * t));
+	vec2 q = p * 19.0 + 5.2 * warp + 0.55 * sin(p.yx * 12.0 + t);
+	vec2 bend = sin(q.yx + vec2(0.62, -0.81) * t + 1.4 * sin(q + 0.44 * t));
+	float caustic = 1.0 - smoothstep(0.0, 0.33, abs(bend.x + bend.y * 0.83));
+	water += vec3(0.042, 0.066, 0.054) * caustic * (1.0 - smoothstep(0.09, 0.58, depth));
+
+	// The phase moves toward the shoreline. Leave gaps along the crest.
+	float wash = distance_to_shore + 0.035 * (chop - 0.5);
+	float crest = cos(33.0 * wash + 1.85 * t + 4.0 * swell);
+	float foam = smoothstep(0.40, 0.94, crest) * (1.0 - smoothstep(0.05, 0.28, wash));
+	float gaps = field(p * 10.0 + vec2(0.0, 0.35 * t));
+	foam *= smoothstep(0.22, 0.67, gaps + 0.2 * (chop - 0.5));
+	return mix(water, vec3(0.94, 1.0, 0.99), 0.82 * foam);
+}
+
 void fragment() {
 	// Depth is measured from the submerged beach profile in terrain units.
 	float depth = UV.x;
 	vec3 water = mix(shallows, lagoon, smoothstep(0.0, 0.25, depth));
 	water = mix(water, offshore, smoothstep(0.19, 0.94, depth));
-	ALBEDO = seabed ? bottom_color(water, position_xz, depth) : water;
+	if (seabed) {
+		water = bottom_color(water, position_xz, depth);
+	}
+	if (effects) {
+		water = surface_color(water, position_xz, depth, UV.y);
+	}
+	ALBEDO = water;
 }

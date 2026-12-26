@@ -129,6 +129,35 @@ enum Layout { AUTHORED, PROCEDURAL }
 		shoreline_seed = value
 		_refresh_segments()
 
+@export_group("Tropical water")
+@export var seabed := true:
+	set(value):
+		seabed = value
+		if is_node_ready():
+			_update_water()
+
+## Waves, broken foam and caustics. The editor displays a still frame.
+@export var water_effects := true:
+	set(value):
+		water_effects = value
+		if is_node_ready():
+			_update_water()
+
+var _ocean_material: ShaderMaterial
+var _water_time := 0.0
+
+
+func _update_water() -> void:
+	_ocean_material.set_shader_parameter("seabed", seabed)
+	_ocean_material.set_shader_parameter("effects", water_effects)
+	set_process(water_effects and not Engine.is_editor_hint())
+
+
+func _process(delta: float) -> void:
+	_water_time += delta
+	_ocean_material.set_shader_parameter("wave_time", _water_time)
+
+
 # Every disconnected coastline has its own distance origin and wet side.
 class Coast:
 	var curve := Curve2D.new()
@@ -163,7 +192,9 @@ func _ready() -> void:
 	for mesh: SotaMesh in meshes:
 		mesh.material = ground
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
-	ocean.material_override = preload("res://demo_terrain/caribbean/ocean.tres")
+	_ocean_material = preload("res://demo_terrain/caribbean/ocean.tres").duplicate()
+	ocean.material_override = _ocean_material
+	_update_water()
 
 	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
 	_diameter = terrain.get_diameter()

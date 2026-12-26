@@ -32,7 +32,7 @@ func _check() -> void:
 		assert(count == 2) # The third incident tile lies outside the map.
 
 	assert(scene._land.size() == 86)
-	_check_sea_fixture()
+	_check_sea_fixture(scene)
 	_check_segments()
 	_check_previews(scene, grid, coast)
 	_check_profiles(scene, grid, coast)
@@ -359,7 +359,7 @@ func _covered(point: Vector2, triangles: PackedVector3Array) -> bool:
 	return false
 
 
-func _check_sea_fixture() -> void:
+func _check_sea_fixture(main) -> void:
 	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
 	# Extend the sea inland by two tiles and surround one offshore tile with water.
 	scene.rows[5] = "PPPPPWPPPPPP"
@@ -370,6 +370,21 @@ func _check_sea_fixture() -> void:
 	var water := grid.get_water_feature_preview()
 	var drainage := grid.get_drainage_preview()
 	var geometry := grid.get_render_geometry()
+	var ocean: MeshInstance3D = grid.get_node("WaterSurface")
+	var material: ShaderMaterial = ocean.material_override
+	assert(material != main.terrain.get_node("WaterSurface").material_override)
+	var original_mesh := ocean.mesh
+	scene.water_effects = false
+	scene.seabed = false
+	assert(not scene.is_processing() and not material.get_shader_parameter("effects"))
+	assert(not material.get_shader_parameter("seabed"))
+	scene.water_effects = true
+	scene.seabed = true
+	assert(scene.is_processing() and material.get_shader_parameter("effects"))
+	assert(material.get_shader_parameter("seabed"))
+	scene._process(0.5)
+	assert(is_equal_approx(material.get_shader_parameter("wave_time"), 0.5))
+	assert(ocean.mesh == original_mesh)
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 42)
 	assert(scene.coasts.size() == 2 and scene.coasts[1].closed)
