@@ -43,8 +43,8 @@ func _check() -> void:
 	_check_previews(scene, grid, coast)
 	_check_profiles(scene, grid, coast)
 	_check_generated(scene, grid, coast)
-	assert(scene.beach_width(5.2) > scene.beach_width(8.7))
-	assert(scene.beach_width(7.3) < 0.05 and scene.beach_width(8.7) > 0.5)
+	assert(scene._profile.shore(Vector2(5.2, 5.0)).x > scene._profile.shore(Vector2(8.7, 5.0)).x)
+	assert(scene._profile.shore(Vector2(7.3, 5.0)).x < 0.05 and scene._profile.shore(Vector2(8.7, 5.0)).x > 0.5)
 
 	# Add a single isolated inland tile only to the fixture.
 	var rows: Array = scene.ROWS.duplicate()
@@ -207,8 +207,8 @@ func _check_depth(scene, water: Array, banks: Array) -> void:
 		var p := Vector2(sea[i].x, sea[i].z)
 		if not distances.has(p):
 			var nearest := INF
-			for coast in scene.coasts:
-				nearest = minf(nearest, p.distance_to(coast.curve.get_closest_point(p)))
+			for curve: Curve2D in scene._profile.curves():
+				nearest = minf(nearest, p.distance_to(curve.get_closest_point(p)))
 			distances[p] = nearest
 		var distance: float = distances[p]
 		assert(absf(uv[i].y - distance) < 0.001)
@@ -229,7 +229,7 @@ func _check_depth(scene, water: Array, banks: Array) -> void:
 				assert(weight == 0.0)
 		deepest = maxf(deepest, uv[i].x)
 	assert(not waterline.is_empty() and matched.size() == waterline.size())
-	if scene.coasts.size() == 1:
+	if scene._profile.curves().size() == 1:
 		assert(deepest > 0.94) # The island fixture shortens the offshore reach.
 
 
@@ -359,8 +359,8 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		assert(grid.get_water_feature_preview() == water)
 		assert(grid.get_drainage_preview() == drainage)
 	assert(peaks[2] > peaks[0] + 0.35 and peaks[1] >= peaks[2])
-	assert(scene.rock_weight(Vector2(5.2, 5.0)) == 0.0)
-	assert(scene.rock_weight(Vector2(8.7, 6.5)) == 0.0)
+	assert(scene._profile.shore(Vector2(5.2, 5.0)).y == 0.0)
+	assert(scene._profile.shore(Vector2(8.7, 6.5)).y == 0.0)
 	print("B9 profile peaks near headland (sand, rock, mixed): ", peaks)
 
 
@@ -440,7 +440,7 @@ func _vegetation_transforms(scene, check_ground := false) -> Dictionary:
 				var base := transform.origin
 				assert(base.y > level and _grounded(scene, base), str(base))
 				if species == "Mangrove":
-					assert(scene._sheltered(Vector2(base.x, base.z)))
+					assert(scene._profile.sheltered(Vector2(base.x, base.z)))
 		batches[batch.name] = transforms
 	assert(counts.get("Tree", 0) > 10 and counts.get("Shrub", 0) > 0)
 	assert(scales.size() > 1 and counts.get("Banana", 0) > 0)
@@ -572,9 +572,9 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	_check_beach_vegetation(scene)
 	assert(generated != authored)
 	var length := 0.0
-	for run in scene.coasts[0].segments.runs:
+	for run in scene._profile.segments(0).runs:
 		length += run.length
-	assert(is_equal_approx(length * grid.get_diameter(), scene.coasts[0].curve.get_baked_length()))
+	assert(is_equal_approx(length * grid.get_diameter(), scene._profile.curves()[0].get_baked_length()))
 	_check_geometry(scene, grid, coast, grid.get_divisions())
 	assert(scene._seafloor.mesh == floor_202)
 	scene.shoreline_seed = 203
@@ -616,8 +616,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	scene.minimum_playa_width = 0.45
 	scene.maximum_playa_width = 0.45
 	scene.transition_length = 1.5
-	assert(not scene.coasts[0].segments.fallback)
-	for run in scene.coasts[0].segments.runs:
+	assert(not scene._profile.segments(0).fallback)
+	for run in scene._profile.segments(0).runs:
 		var bounds := Vector2(1, 1) if run.rock else Vector2(2, 3)
 		assert(run.length >= bounds.x - 0.00001 and run.length <= bounds.y + 0.00001)
 		assert(is_equal_approx(run.width, 0.45) and is_equal_approx(run.height, 0.6))
@@ -684,9 +684,8 @@ func _check_landing(scene) -> void:
 	var bow := Vector2(boat.basis.x.x, boat.basis.x.z).normalized()
 	assert(center.is_equal_approx(Vector2(landing.x, landing.y)))
 	assert(bow.is_equal_approx(Vector2(landing.z, landing.w)))
-	var coast = scene._nearest_coast(center)
-	assert(coast.curve.get_closest_point(center).distance_to(center) < 0.001)
-	assert(scene._section(coast, center).y < 0.06)
+	assert(scene._profile.closest(center).distance_to(center) < 0.001)
+	assert(scene._profile.shore(center).y < 0.06)
 	assert(_covered(center + bow * 0.20, _land_vertices(scene)))
 	assert(_covered(center - bow * 0.24, scene._water_arrays[Mesh.ARRAY_VERTEX]))
 	assert(boat.global_basis.x.y > 0.0)
@@ -706,12 +705,12 @@ func _check_mooring(scene) -> void:
 		assert(center.is_equal_approx(material.get_shader_parameter("mooring")))
 		assert(bow.is_equal_approx(material.get_shader_parameter("bow")))
 	# The boat shader samples open swells beyond the 0.76 breaker fade.
-	var shore: Vector2 = scene._nearest_coast(center).curve.get_closest_point(center)
+	var shore: Vector2 = scene._profile.closest(center)
 	assert(center.distance_to(shore) >= 0.76)
 	if scene.layout == scene.Layout.AUTHORED:
 		assert(absf(shore.x - 8.67) < 0.6)
 	else:
-		assert(scene._section(scene._nearest_coast(center), shore).y < 0.5)
+		assert(scene._profile.shore(shore).y < 0.5)
 	var vertices: PackedVector3Array = scene._water_arrays[Mesh.ARRAY_VERTEX]
 	for x in [-0.26, 0.0, 0.26]:
 		assert(_covered(center + bow * x, vertices))
@@ -841,7 +840,7 @@ func _check_sea_fixture(main) -> void:
 	assert(ocean.mesh == original_mesh and scene.banks.mesh == original_banks)
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 42)
-	assert(scene.coasts.size() == 2 and scene.coasts[1].closed)
+	assert(scene._profile.curves().size() == 2 and scene.outlines[1][0] == scene.outlines[1][-1])
 	_check_seabed(ocean.mesh, false)
 	assert(scene.outlines[1].size() == 7)
 	var tiles := grid.get_biome_preview_tiles()
@@ -864,8 +863,8 @@ func _check_sea_fixture(main) -> void:
 			for step in 7:
 				var point := start.lerp(end, step / 6.0)
 				assert(_covered(point, sea))
-				for coast in scene.coasts:
-					assert(point.distance_to(coast.curve.get_closest_point(point)) > 0.24)
+				for curve: Curve2D in scene._profile.curves():
+					assert(point.distance_to(curve.get_closest_point(point)) > 0.24)
 		var strip: PackedVector3Array = scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		assert(strip.size() == water.shorelines.size() / 2 * grid.get_divisions() * 6)
 		assert(grid.get_water_feature_preview() == water)

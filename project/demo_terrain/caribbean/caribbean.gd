@@ -249,22 +249,10 @@ func _process(delta: float) -> void:
 	banks.material_override.set_shader_parameter("wave_time", _water_time)
 
 
-# Every disconnected coastline has its own distance origin and wet side.
-class Coast:
-	var curve := Curve2D.new()
-	var segments := CoastalSegments.new()
-	var samples := PackedVector2Array()
-	var sections := PackedVector3Array()
-	var water_side: Vector2
-	var closed: bool
-
-
+var _profile := CoastalProfile.new()
 var targets := {}
 var rows := ROWS.duplicate()
-var coasts: Array[Coast] = []
-var _water_centers := PackedVector2Array()
 var _diameter: float
-var _bank_tops := PackedVector3Array()
 var _land := {}
 var _water := PackedVector3Array()
 var _water_displacement := -1.0
@@ -314,22 +302,19 @@ func _ready() -> void:
 	_build_boats()
 	_update_water()
 	_diameter = terrain.get_diameter()
-	var tops := {}
-	for triangles: PackedVector3Array in geometry.shore_banks_by_id.values():
-		for vertex in triangles:
-			if vertex.y > _water[0].y:
-				tops[SotaShoreline.key(vertex)] = vertex
-	_bank_tops = PackedVector3Array(tops.values())
+	var water_centers := PackedVector2Array()
 	var land_meshes := {}
 	for i in meshes.size():
 		if features.bodies[0].tiles.has(i):
 			var center: Vector3 = meshes[i].get_aabb().get_center()
-			_water_centers.append(Vector2(center.x, center.z))
+			water_centers.append(Vector2(center.x, center.z))
 		else:
 			land_meshes[meshes[i]] = true
 	for tile: MeshInstance3D in terrain.find_children("*", "MeshInstance3D", true, false):
 		if land_meshes.has(tile.mesh):
 			_land[tile] = tile.mesh
+	_profile.setup(outlines, geometry.shore_banks_by_id, water_centers, _water[0].y,
+			_diameter, terrain.get_divisions())
 	_preview()
 
 
@@ -360,21 +345,17 @@ func _build_boats() -> void:
 func _moor_boat() -> void:
 	var mooring := Vector2(8.31, 7.26)
 	if layout == Layout.PROCEDURAL:
-		var coast := coasts[0]
-		var section := func(point: Vector2) -> Vector3: return _section(coast, point)
-		mooring = CoastalPlacement.new().moor_boat(
-			mooring, coast.curve, coast.segments.runs, _diameter, RINGS, _water_arrays, _water_sources, section)
+		mooring = CoastalPlacement.new().moor_boat(mooring, _profile.curves()[0],
+				_profile.segments(0).runs, _diameter, RINGS, _water_arrays, _water_sources, _profile.mainland)
 	_boat.position = Vector3(mooring.x, _water[0].y, mooring.y)
 	for material: ShaderMaterial in [_boat_material, _ocean_material]:
 		material.set_shader_parameter("mooring", mooring)
 
 
 func _beach_boat(surfaces: Dictionary) -> void:
-	var coast := coasts[0]
 	var mooring := Vector2(_boat.position.x, _boat.position.z)
-	var section := func(point: Vector2) -> Vector3: return _section(coast, point)
-	var result := CoastalPlacement.new().beach_boat(
-		surfaces, coast.curve, coast.water_side, mooring, _water[0].y, terrain.scale, section)
+	var result := CoastalPlacement.new().beach_boat(surfaces, _profile.curves()[0],
+			_profile.sides()[0], mooring, _water[0].y, terrain.scale, _profile.mainland)
 	_beached.visible = not result.is_empty()
 	_ocean_material.set_shader_parameter("has_landing", _beached.visible)
 	if _beached.visible:
@@ -388,26 +369,20 @@ func _preview() -> void:
 	if terrain.get_divisions() != 6 or _land.is_empty() or not is_instance_valid(_land.keys()[0]):
 		push_warning("Reload the Caribbean scene after changing the native grid layout.")
 		return
-	targets = {}
-	var slopes := PackedVector3Array()
 	var level := _water[0].y
-	coasts.clear()
-	for path in outlines:
-		var coast := Coast.new()
-		coast.closed = path[0] == path[-1]
-		var points := SotaShoreline.sample_coast(path, terrain.get_divisions(), displacement, targets)
-		for point in points:
-			coast.curve.add_point(point)
-		var midpoint := (path[0] + path[1]) * 0.5
-		var nearest := INF
-		for center in _water_centers:
-			var distance := midpoint.distance_squared_to(center)
-			if distance < nearest:
-				nearest = distance
-				coast.water_side = center
-		_prepare_segments(coast)
-		coasts.append(coast)
-		slopes.append_array(SotaShoreline.slope(points, level, coast.water_side))
+	if layout == Layout.PROCEDURAL:
+		_profile.procedural(shoreline_seed, Vector2(minimum_playa_length, maximum_playa_length),
+				Vector2(minimum_cliff_length, maximum_cliff_length),
+				Vector2(minimum_playa_width, maximum_playa_width),
+				Vector2(minimum_cliff_height, maximum_cliff_height), transition_length)
+	else:
+		# Two beach envelopes and the axis of the limestone spur, in grid coordinates.
+		_profile.authored(profile, cliff_height,
+				PackedVector4Array([Vector4(1.3, 4.7, 5.85, 7.12), Vector4(7.5, 8.25, 9.3, 10.1)]),
+				Vector3(0.045, 0.83, 0.48), Vector3(7.24, 5.5, 0.32), Vector2(0.32, 0.93))
+	if _profile.rebuild(displacement):
+		push_warning("Shoreline length cannot fit the specified ranges. Using one continuous profile.")
+	targets = _profile.targets()
 	var land_seed := shoreline_seed if layout == Layout.PROCEDURAL else 202
 	# Shift every ground layer together, independent of the water controls.
 	var offset := Vector2.ZERO
@@ -423,7 +398,7 @@ func _preview() -> void:
 	var heights := Vector2.ZERO
 	if layout == Layout.PROCEDURAL:
 		heights = Vector2(minimum_cliff_height, maximum_cliff_height)
-	var meshes := _surface.land(originals, targets, _land_profile, level, land_seed, _diameter, heights)
+	var meshes := _surface.land(originals, targets, _profile.land, level, land_seed, _diameter, heights)
 	var surfaces := {}
 	for i in tiles.size():
 		var tile: MeshInstance3D = tiles[i]
@@ -433,43 +408,20 @@ func _preview() -> void:
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _surface.bank(slopes, _shore_profile)
+	banks.mesh = _surface.bank(_profile.slopes(), _profile.shore)
 	_update_ocean()
 	_moor_boat()
 	_beach_boat(surfaces)
 	_update_spray(level)
 	_place_palms(surfaces, land_seed)
-	_vegetation.populate(surfaces, land_seed, level, _palms, _sheltered)
-
-
-func _sheltered(point: Vector2) -> bool:
-	var coast := _nearest_coast(point)
-	return _exposure(coast.curve.get_closest_offset(point) / _diameter, coast) < -0.22
-
-
-func _shore_profile(point: Vector2) -> Vector3:
-	return _section(_nearest_coast(point), point)
-
-
-func _land_profile(point: Vector2) -> Vector4:
-	var coast := _nearest_coast(point)
-	var distance := point.distance_to(coast.curve.get_closest_point(point))
-	var section := _section(coast, point, distance)
-	return Vector4(section.x, section.y, section.z, distance)
-
-
-func _curves() -> Array[Curve2D]:
-	var curves: Array[Curve2D] = []
-	for coast in coasts:
-		curves.append(coast.curve)
-	return curves
+	_vegetation.populate(surfaces, land_seed, level, _palms, _profile.sheltered)
 
 
 func _cache_water_outline() -> void:
 	_water_displacement = displacement
 	var fan := SotaShoreline.deform(_water, targets)
 	var vertices := SotaShoreline.water_rings(fan, terrain.get_divisions())
-	var outline := _surface.water(vertices, _curves())
+	var outline := _surface.water(vertices, _profile.curves())
 	_water_arrays = outline.arrays
 	_water_sources = outline.sources
 	_nearshore = outline.nearshore
@@ -513,7 +465,7 @@ func _update_ocean() -> void:
 		_rebuild_seafloor(selected)
 	var profiles_with_rock: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV2].duplicate()
 	for shore: Vector2 in _nearshore:
-		var weight := _section(_nearest_coast(shore), shore).y
+		var weight := _profile.shore(shore).y
 		for i in _nearshore[shore]:
 			profiles_with_rock[i].x = weight
 	if rebuild or profiles_with_rock != _water_arrays[Mesh.ARRAY_TEX_UV2]:
@@ -524,28 +476,7 @@ func _update_ocean() -> void:
 
 
 func _update_spray(level: float) -> void:
-	var sides := PackedVector2Array()
-	for coast in coasts:
-		sides.append(coast.water_side)
-	_spray.mesh = _surface.spray(_curves(), sides, level, _shore_profile)
-
-
-# Authored widths in terrain space. The eastern spur separates the two beaches.
-static func beach_width(x: float) -> float:
-	var main := smoothstep(1.3, 4.7, x) * (1.0 - smoothstep(5.85, 7.12, x))
-	var east := smoothstep(7.5, 8.25, x) * (1.0 - smoothstep(9.3, 10.1, x))
-	return 0.045 + 0.83 * main + 0.48 * east
-
-
-func rock_weight(point: Vector2) -> float:
-	match profile:
-		Profile.ROCK:
-			return 1.0
-		Profile.SAND:
-			return 0.0
-	# Follow the bend of the eastern spur, tapering into both beaches.
-	var axis := 7.24 + 0.32 * (point.y - 5.5)
-	return 1.0 - smoothstep(0.32, 0.93, absf(point.x - axis))
+	_spray.mesh = _surface.spray(_profile.curves(), _profile.sides(), level, _profile.shore)
 
 
 func _validate_property(property: Dictionary) -> void:
@@ -559,89 +490,9 @@ func _validate_property(property: Dictionary) -> void:
 		property.usage &= ~PROPERTY_USAGE_EDITOR
 
 
-func _nearest_coast(point: Vector2) -> Coast:
-	var closest := coasts[0]
-	var best := INF
-	for coast in coasts:
-		var distance := point.distance_squared_to(coast.curve.get_closest_point(point))
-		if distance < best:
-			closest = coast
-			best = distance
-	return closest
-
-
-func _prepare_segments(coast: Coast) -> void:
-	if layout == Layout.PROCEDURAL:
-		var length := coast.curve.get_baked_length() / _diameter
-		var scores := PackedFloat32Array()
-		var samples := maxi(1, ceili(length * 6.0))
-		for i in samples:
-			scores.append(_exposure((i + 0.5) * length / samples, coast))
-		coast.segments.generate(length, coast.closed, shoreline_seed,
-				Vector2(minimum_playa_length, maximum_playa_length),
-				Vector2(minimum_cliff_length, maximum_cliff_length),
-				Vector2(minimum_playa_width, maximum_playa_width),
-				Vector2(minimum_cliff_height, maximum_cliff_height),
-				transition_length, scores, _exposure(length * 0.5, coast))
-		var count := ceili(coast.curve.get_baked_length() * 12.0 / _diameter)
-		# A closed loop already includes the seam at offset zero.
-		for i in (count if coast.closed else count + 1):
-			var offset := i * coast.curve.get_baked_length() / count
-			coast.samples.append(coast.curve.sample_baked(offset))
-			coast.sections.append(coast.segments.sample(offset / _diameter))
-		if coast.segments.fallback:
-			push_warning("Shoreline length cannot fit the specified ranges. Using one continuous profile.")
-
-
 func _refresh_segments() -> void:
 	if is_node_ready() and layout == Layout.PROCEDURAL:
 		_preview()
-
-
-func _section(coast: Coast, point: Vector2, distance := 0.0) -> Vector3:
-	if layout == Layout.AUTHORED:
-		return Vector3(beach_width(point.x), rock_weight(point), cliff_height)
-	var sample := coast.segments.sample(coast.curve.get_closest_offset(point) / _diameter)
-	# Inside a headland the closest point can jump between opposite banks.
-	# Broaden the blend inland without moving the shoreline boundaries.
-	if distance > 0.0 and distance < maxf(0.94, maximum_playa_width * _diameter + 0.36):
-		var radius := 1.65 * distance + 0.12 * _diameter
-		var weighted := Vector3.ZERO
-		var total := 0.0
-		for i in coast.samples.size():
-			var d2 := point.distance_squared_to(coast.samples[i])
-			if d2 < radius * radius:
-				var weight := 1.0 - d2 / (radius * radius)
-				weighted += coast.sections[i] * weight * weight
-				total += weight * weight
-		if total > 0.0:
-			sample = sample.lerp(weighted / total, smoothstep(0.0, 0.22 * _diameter, distance))
-	sample.x *= _diameter
-	return sample
-
-
-# Compare the coast to a chord spanning two tiles. A protrusion toward
-# water favors rock, as does a high native bank above the water surface.
-func _exposure(offset: float, coast: Coast) -> float:
-	var t := offset * _diameter
-	var length := coast.curve.get_baked_length()
-	var radius := minf(_diameter, length * 0.25) if coast.closed else minf(_diameter, minf(t, length - t))
-	var point := coast.curve.sample_baked(t)
-	var a := coast.curve.sample_baked(fposmod(t - radius, length) if coast.closed else t - radius)
-	var b := coast.curve.sample_baked(fposmod(t + radius, length) if coast.closed else t + radius)
-	var first := coast.curve.get_point_position(0)
-	var normal := (coast.curve.get_point_position(1) - first).orthogonal()
-	var side := signf(normal.dot(coast.water_side - first))
-	var outward := (b - a).normalized().orthogonal() * side
-	var bend := (point - (a + b) * 0.5).dot(outward) / _diameter
-	var nearest := INF
-	var rise := 0.0
-	for top in _bank_tops:
-		var distance := point.distance_squared_to(Vector2(top.x, top.z))
-		if distance < nearest:
-			nearest = distance
-			rise = (top.y - _water[0].y) / _diameter
-	return clampf(bend * 2.5 + rise - 0.36, -1.0, 1.0)
 
 
 func _place_palms(surfaces: Dictionary, land_seed: int) -> void:
