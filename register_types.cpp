@@ -17,6 +17,8 @@
 #include "prism_impl/prism_hex_mesh.h"
 #include "prism_pent_mesh.h"
 #include "ridge_based_polyhedron.h"
+#include "ridge_impl/coastal_placement.h"
+#include "ridge_impl/coastal_surface.h"
 #include "ridge_impl/hill_mesh.h"
 #include "ridge_impl/mountain_mesh.h"
 #include "ridge_impl/mountain_chain_grid.h"
@@ -69,6 +71,8 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
   GDREGISTER_CLASS(sota::TerrainScatter);
   GDREGISTER_CLASS(sota::TerrainSites);
   GDREGISTER_CLASS(sota::SotaShoreline);
+  GDREGISTER_CLASS(sota::CoastalPlacement);
+  GDREGISTER_CLASS(sota::CoastalSurface);
 
   // Wrappers for "real" meshes - ones which contains vertices, normals, etc.
   GDREGISTER_ABSTRACT_CLASS(sota::TileMesh);

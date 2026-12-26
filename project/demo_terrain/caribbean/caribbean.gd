@@ -214,6 +214,7 @@ enum Layout { AUTHORED, PROCEDURAL }
 			_vegetation.visible = value
 
 
+var _surface := CoastalSurface.new()
 var _vegetation := Vegetation.new()
 var _palms := Node3D.new()
 var _palm_meshes: Array[ArrayMesh] = []
@@ -361,35 +362,10 @@ func _build_boats() -> void:
 func _moor_boat() -> void:
 	var mooring := Vector2(8.31, 7.26)
 	if layout == Layout.PROCEDURAL:
-		# The mainland is open, so segment offsets start at the first point.
 		var coast := coasts[0]
-		var shortest := INF
-		var target := mooring
-		for run: Dictionary in coast.segments.runs:
-			if not run.rock and run.length < shortest:
-				shortest = run.length
-				target = coast.curve.sample_baked((run.start + 0.5 * run.length) * _diameter)
-		# Stay outside the breaker band and leave room for the hull at
-		# the edge of the map. Prefer water facing sand in a narrow cove.
-		var best := INF
-		var vertices: PackedVector3Array = _water_arrays[Mesh.ARRAY_VERTEX]
-		var depths: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV]
-		for i in vertices.size():
-			if _water_sources[i] != i or depths[i].y < 0.78 or depths[i].y > 1.15:
-				continue
-			var point := Vector2(vertices[i].x, vertices[i].z)
-			var score := point.distance_squared_to(target)
-			if score >= best:
-				continue
-			var r := point.y / 0.75 - RINGS
-			var q := point.x / (sqrt(3.0) * 0.5) - RINGS - 0.5 * r
-			if maxf(absf(q), maxf(absf(r), absf(q + r))) > RINGS - 0.25:
-				continue
-			var shore := coast.curve.get_closest_point(point)
-			score += 2.0 * _section(coast, shore).y
-			if score < best:
-				best = score
-				mooring = point
+		var section := func(point: Vector2) -> Vector3: return _section(coast, point)
+		mooring = CoastalPlacement.new().moor_boat(
+			mooring, coast.curve, coast.segments.runs, _diameter, RINGS, _water_arrays, _water_sources, section)
 	_boat.position = Vector3(mooring.x, _water[0].y, mooring.y)
 	for material: ShaderMaterial in [_boat_material, _ocean_material]:
 		material.set_shader_parameter("mooring", mooring)
@@ -397,66 +373,15 @@ func _moor_boat() -> void:
 
 func _beach_boat(surfaces: Dictionary) -> void:
 	var coast := coasts[0]
-	var curve := coast.curve
-	var length := curve.get_baked_length()
-	var first := curve.get_point_position(0)
-	var normal := (curve.get_point_position(1) - first).orthogonal()
-	var inland := -signf(normal.dot(coast.water_side - first))
 	var mooring := Vector2(_boat.position.x, _boat.position.z)
-	var best := -INF
-	var landing := Vector2.ZERO
-	var bow := Vector2.ZERO
-	# Favor broad, straight sand away from the mooring and the map edges.
-	for i in range(5, floori(length / 0.1) - 5):
-		var t := i * 0.1
-		var point := curve.sample_baked(t)
-		var section := _section(coast, point)
-		if section.x < 0.23 or section.y > 0.05 or point.distance_to(mooring) < 1.0:
-			continue
-		# Allow room for the bow and its angled approach on either side
-		# of the landing, including the blend from sand to rock.
-		if _section(coast, curve.sample_baked(t - 0.44)).y > 0.06 or _section(coast, curve.sample_baked(t + 0.44)).y > 0.06:
-			continue
-		var chord := curve.sample_baked(t + 0.33) - curve.sample_baked(t - 0.33)
-		if chord.length() < 0.60:
-			continue
-		var score := section.x + 2.0 * chord.length() + 0.12 * minf(point.distance_to(mooring), 4.5)
-		if score > best:
-			best = score
-			landing = point
-			bow = (chord.normalized().orthogonal() * inland).rotated(-0.54)
-
-	_beached.visible = false
-	_ocean_material.set_shader_parameter("has_landing", false)
-	if best == -INF:
-		return # A rock-only profile has nowhere to pull a boat ashore.
-
-	# Rest the forward keel on a rendered triangle, compensating for the
-	# grid's vertical scale so the hull keeps its original proportions.
-	var contact := landing + bow * 0.16
-	var ray := Vector3(contact.x, 3.0, contact.y)
-	for tile: MeshInstance3D in surfaces:
-		if tile.mesh.get_aabb().intersects_segment(ray, ray + Vector3.DOWN * 5.0) == null:
-			continue
-		var v: PackedVector3Array = surfaces[tile][Mesh.ARRAY_VERTEX]
-		for i in range(0, v.size(), 3):
-			var hit: Variant = Geometry3D.ray_intersects_triangle(ray, Vector3.DOWN, v[i], v[i + 1], v[i + 2])
-			if hit == null:
-				continue
-			var rise: float = (hit.y - _water[0].y) * terrain.scale.y
-			# The keel sits 0.028 below the centerline at the contact.
-			# Hold the stern 0.014 above still water as the bow rises.
-			var pitch := (rise + 0.028 - 0.014) / (0.16 + 0.25)
-			var forward := Vector3(bow.x, pitch, bow.y).normalized()
-			var side := forward.cross(Vector3.UP).normalized()
-			var basis_on_sand := Basis(forward, side.cross(forward), side)
-			_beached.basis = basis_on_sand.scaled(Vector3.ONE / terrain.scale)
-			var height := 0.014 + 0.25 * forward.y
-			_beached.position = Vector3(landing.x, _water[0].y + height / terrain.scale.y, landing.y)
-			_beached.visible = true
-			_ocean_material.set_shader_parameter("has_landing", true)
-			_ocean_material.set_shader_parameter("landing", Vector4(landing.x, landing.y, bow.x, bow.y))
-			return
+	var section := func(point: Vector2) -> Vector3: return _section(coast, point)
+	var result := CoastalPlacement.new().beach_boat(
+		surfaces, coast.curve, coast.water_side, mooring, _water[0].y, terrain.scale, section)
+	_beached.visible = not result.is_empty()
+	_ocean_material.set_shader_parameter("has_landing", _beached.visible)
+	if _beached.visible:
+		_beached.transform = result.transform
+		_ocean_material.set_shader_parameter("landing", result.landing)
 
 
 func _preview() -> void:
@@ -485,83 +410,38 @@ func _preview() -> void:
 		_prepare_segments(coast)
 		coasts.append(coast)
 		slopes.append_array(SotaShoreline.slope(points, level, coast.water_side))
-	var coordinates := {}
-	var relief := FastNoiseLite.new()
-	relief.seed = shoreline_seed if layout == Layout.PROCEDURAL else 202
+	var land_seed := shoreline_seed if layout == Layout.PROCEDURAL else 202
 	# Shift every ground layer together, independent of the water controls.
 	var offset := Vector2.ZERO
-	if relief.seed != 202:
+	if land_seed != 202:
 		var rng := RandomNumberGenerator.new()
-		rng.seed = relief.seed
+		rng.seed = land_seed
 		offset = Vector2(rng.randf(), rng.randf()) * 32.0
 	banks.material_override.set_shader_parameter("ground_offset", offset)
-	var crest := FastNoiseLite.new()
-	crest.seed = relief.seed + 17
-	crest.frequency = 1.15 / _diameter
-	crest.fractal_octaves = 2
-	relief.frequency = 4.5
-	relief.fractal_octaves = 3
+	var tiles := _land.keys()
+	var originals := []
+	for tile in tiles:
+		originals.append(_land[tile].get_vertices())
+	var heights := Vector2.ZERO
+	if layout == Layout.PROCEDURAL:
+		heights = Vector2(minimum_cliff_height, maximum_cliff_height)
+	var meshes := _surface.land(originals, targets, _land_profile, level, land_seed, _diameter, heights)
 	var surfaces := {}
-	var normals := {}
-	for tile: MeshInstance3D in _land:
-		var original: SotaMesh = _land[tile]
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		var vertices := SotaShoreline.deform(original.get_vertices(), targets)
-		var beach := PackedVector2Array()
-		var rock := PackedVector2Array()
-		for i in vertices.size():
-			var vertex := vertices[i]
-			var id := SotaShoreline.key(vertex)
-			if not coordinates.has(id):
-				var point := Vector2(vertex.x, vertex.z)
-				var coast := _nearest_coast(point)
-				var distance := point.distance_to(coast.curve.get_closest_point(point))
-				var section := _section(coast, point, distance)
-				var roughness := relief.get_noise_2dv(point)
-				# Combine broad rises along the coast with smaller ledges.
-				var rise := crest.get_noise_2dv(point) + 0.27 * roughness
-				var fraction := smoothstep(-0.56, 0.56, rise)
-				var top := section.z * lerpf(0.65, 1.35, fraction)
-				if layout == Layout.PROCEDURAL:
-					var height := lerpf(minimum_cliff_height, maximum_cliff_height, fraction)
-					top = lerpf(section.z, height, 0.8)
-				coordinates[id] = [Vector4(distance, section.x, section.y, roughness), top]
-			var uv: Vector4 = coordinates[id][0]
-			beach.append(Vector2(uv.x, uv.y))
-			rock.append(Vector2(uv.z, uv.w))
-			var sand := SotaShoreline.height(uv.x, uv.y, level, vertex.y)
-			var ledge: float = level + coordinates[id][1] * smoothstep(0.0, 0.14 + 0.055 * uv.w, uv.x)
-			var cliff := lerpf(ledge, vertex.y, smoothstep(0.28 + 0.08 * uv.w, 0.94, uv.x))
-			vertices[i].y = lerpf(sand, cliff, uv.z)
-		arrays[Mesh.ARRAY_TEX_UV2] = rock
-		arrays[Mesh.ARRAY_TEX_UV] = beach
-		arrays[Mesh.ARRAY_VERTEX] = vertices
+	for i in tiles.size():
+		var tile: MeshInstance3D = tiles[i]
+		var arrays: Array = meshes[i]
 		surfaces[tile] = arrays
-		# Accumulate area-weighted normals across tile boundaries.
-		for i in range(0, vertices.size(), 3):
-			var a := vertices[i]
-			var normal := (vertices[i + 2] - a).cross(vertices[i + 1] - a)
-			for j in 3:
-				var id := SotaShoreline.key(vertices[i + j])
-				normals[id] = normals.get(id, Vector3.ZERO) + normal
-	for tile: MeshInstance3D in surfaces:
-		var arrays: Array = surfaces[tile]
-		var smooth := PackedVector3Array()
-		for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
-			smooth.append(normals[SotaShoreline.key(vertex)].normalized())
-		arrays[Mesh.ARRAY_NORMAL] = smooth
 		var preview := ArrayMesh.new()
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _bank_surface(slopes)
+	banks.mesh = _surface.bank(slopes, _shore_profile)
 	_update_ocean()
 	_moor_boat()
 	_beach_boat(surfaces)
 	_update_spray(level)
-	_place_palms(surfaces, relief.seed)
-	_vegetation.populate(surfaces, relief.seed, level, _palms, _sheltered)
+	_place_palms(surfaces, land_seed)
+	_vegetation.populate(surfaces, land_seed, level, _palms, _sheltered)
 
 
 func _sheltered(point: Vector2) -> bool:
@@ -569,129 +449,53 @@ func _sheltered(point: Vector2) -> bool:
 	return _exposure(coast.curve.get_closest_offset(point) / _diameter, coast) < -0.22
 
 
-func _bank_surface(vertices: PackedVector3Array) -> ArrayMesh:
-	var strip := SurfaceTool.new()
-	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
-	strip.set_smooth_group(-1)
-	for vertex in vertices:
-		var point := Vector2(vertex.x, vertex.z)
-		var section := _section(_nearest_coast(point), point)
-		strip.set_uv(Vector2(0.0, section.x))
-		strip.set_uv2(Vector2(section.y, 0.0))
-		strip.add_vertex(vertex)
-	strip.generate_normals()
-	return strip.commit()
+func _shore_profile(point: Vector2) -> Vector3:
+	return _section(_nearest_coast(point), point)
 
 
-# Draw once per seed, independent of vertex order. Zero offsets retain the
-# authored bay, including the initial timing of its breaking waves.
-class WaterPattern:
-	var noise := FastNoiseLite.new()
-	var phase := Vector3.ZERO
-	var channel_shift := Vector2.ZERO
-	var width := 1.0
-	var ridge_shift := 0.0
-
-	func _init(value: int) -> void:
-		noise.seed = value
-		noise.frequency = 0.84
-		noise.fractal_octaves = 3
-		if value == 202:
-			return
-		var rng := RandomNumberGenerator.new()
-		rng.seed = value
-		phase = Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU
-		channel_shift = Vector2(rng.randf_range(-0.74, 0.74), rng.randf_range(-0.59, 0.59))
-		width = rng.randf_range(0.75, 1.27)
-		ridge_shift = rng.randf_range(-0.43, 0.43)
+func _land_profile(point: Vector2) -> Vector4:
+	var coast := _nearest_coast(point)
+	var distance := point.distance_to(coast.curve.get_closest_point(point))
+	var section := _section(coast, point, distance)
+	return Vector4(section.x, section.y, section.z, distance)
 
 
-# Return depth, reef cover and sandbank cover in terrain coordinates.
-# The shallow shelf follows the displaced beach. The outer reef crosses
-# the bay, leaving a winding passage from the larger playa to open water.
-static func _seabed_sample(p: Vector2, distance: float, base: float, pattern: WaterPattern) -> Vector3:
-	if distance <= 0.3:
-		return Vector3(base, 0.0, 0.0)
-	var broad := pattern.noise.get_noise_2dv(p)
-	var detail := pattern.noise.get_noise_2dv(p * 3.8)
-	var shelf := smoothstep(0.3, 0.95, distance)
-	var axis := 5.5 + pattern.channel_shift.x + 0.48 * sin(2.2 * p.y + pattern.phase.x) + 0.25 * broad
-	var channel := 1.0 - smoothstep(0.02, 0.66 * pattern.width + 0.14 * detail, absf(p.x - axis))
-	var west := 3.2 + pattern.channel_shift.y + 0.53 * sin(2.5 * p.y + pattern.phase.y) + 0.36 * broad
-	channel = maxf(channel, 0.64 * (1.0 - smoothstep(0.0, 0.46 / pattern.width, absf(p.x - west))))
-	var bar := 1.14 + 0.32 * sin(1.7 * p.x + pattern.phase.z) + 0.42 * broad
-	var bank := 1.0 - smoothstep(0.03, 0.49 + 0.22 * detail, absf(distance - bar))
-	bank *= shelf * (1.0 - channel) * smoothstep(-0.65, 0.12, broad + 0.15)
-	var ridge := 7.95 + pattern.ridge_shift + 0.33 * sin(1.6 * p.x + pattern.phase.y) + 0.38 * broad
-	var reef := 1.0 - smoothstep(0.08, 0.56, absf(p.y - ridge + 0.18 * detail))
-	reef *= smoothstep(-0.36, 0.16, broad + 0.55 * detail) * (1.0 - channel)
-	reef *= smoothstep(1.35, 1.95, distance)
-	var relief := 0.21 * channel - 0.205 * bank - (0.34 + 0.09 * detail) * reef
-	var depth := base + shelf * (relief + 0.075 * broad + 0.025 * detail)
-	return Vector3(maxf(depth, minf(base, 0.17)), reef, bank)
+func _curves() -> Array[Curve2D]:
+	var curves: Array[Curve2D] = []
+	for coast in coasts:
+		curves.append(coast.curve)
+	return curves
 
 
-# Index the repeated fan vertices once per outline. A seed edit changes
-# the relief and waves, but the distance to the beach remains the same.
 func _cache_water_outline() -> void:
 	_water_displacement = displacement
 	var fan := SotaShoreline.deform(_water, targets)
 	var vertices := SotaShoreline.water_rings(fan, terrain.get_divisions())
-	var depths := PackedVector2Array()
-	var samples := {}
-	var near_points := {}
-	_nearshore.clear()
-	_water_sources.resize(vertices.size())
-	for i in vertices.size():
-		var vertex := vertices[i]
-		var point := Vector2(vertex.x, vertex.z)
-		if not samples.has(point):
-			samples[point] = i
-			var shore := _nearest_coast(point).curve.get_closest_point(point)
-			var distance := point.distance_to(shore)
-			var depth := vertex.y - SotaShoreline.height(-distance, 0.0, vertex.y, vertex.y)
-			depths.append(Vector2(depth, distance))
-			if distance <= 0.6:
-				near_points[point] = shore
-				if not _nearshore.has(shore):
-					_nearshore[shore] = []
-		else:
-			depths.append(depths[samples[point]])
-		_water_sources[i] = samples[point]
-		if near_points.has(point):
-			_nearshore[near_points[point]].append(i)
-	_water_arrays.resize(Mesh.ARRAY_MAX)
-	_water_arrays[Mesh.ARRAY_VERTEX] = vertices
-	_water_arrays[Mesh.ARRAY_TEX_UV] = depths
+	var outline := _surface.water(vertices, _curves())
+	_water_arrays = outline.arrays
+	_water_sources = outline.sources
+	_nearshore = outline.nearshore
 
 
 func _rebuild_seafloor(selected: int) -> void:
 	_active_water_seed = selected
-	var pattern := WaterPattern.new(selected)
+	var phase := Vector3.ZERO
+	var shift := Vector2.ZERO
+	var width := 1.0
+	var ridge_shift := 0.0
+	if selected != 202:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = selected
+		phase = Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU
+		shift = Vector2(rng.randf_range(-0.74, 0.74), rng.randf_range(-0.59, 0.59))
+		width = rng.randf_range(0.75, 1.27)
+		ridge_shift = rng.randf_range(-0.43, 0.43)
 	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material, _boat_material]:
-		material.set_shader_parameter("wave_phase", pattern.phase)
-	_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(pattern.phase.x, pattern.phase.y))
-
-	var vertices: PackedVector3Array = _water_arrays[Mesh.ARRAY_VERTEX]
-	var depths: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV]
-	var profiles := PackedVector2Array()
-	var cover := PackedColorArray()
-	var floor_vertices := vertices.duplicate()
-	for i in vertices.size():
-		var source := _water_sources[i]
-		if source == i:
-			var point := Vector2(vertices[i].x, vertices[i].z)
-			var bed := _seabed_sample(point, depths[i].y, depths[i].x, pattern)
-			profiles.append(Vector2(0.0, bed.x))
-			cover.append(Color(bed.y, bed.z, 0.0))
-		else:
-			profiles.append(profiles[source])
-			cover.append(cover[source])
-		floor_vertices[i].y -= profiles[i].y
-	_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles
-	_water_arrays[Mesh.ARRAY_COLOR] = cover
-	var floor_arrays := _water_arrays.duplicate()
-	floor_arrays[Mesh.ARRAY_VERTEX] = floor_vertices
+		material.set_shader_parameter("wave_phase", phase)
+	_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(phase.x, phase.y))
+	var floor_arrays := _surface.seabed(_water_arrays, _water_sources, selected, phase, shift, width, ridge_shift)
+	_water_arrays[Mesh.ARRAY_TEX_UV2] = floor_arrays[Mesh.ARRAY_TEX_UV2]
+	_water_arrays[Mesh.ARRAY_COLOR] = floor_arrays[Mesh.ARRAY_COLOR]
 	var bottom := ArrayMesh.new()
 	bottom.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, floor_arrays)
 	_seafloor.mesh = bottom
@@ -722,34 +526,10 @@ func _update_ocean() -> void:
 
 
 func _update_spray(level: float) -> void:
-	# Each rock anchor emits a small fan of droplets. The shader handles
-	# flight and timing so the editor and runtime never spawn particle nodes.
-	var spray := SurfaceTool.new()
-	spray.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var corners := [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE,
-			Vector2.ZERO, Vector2.ONE, Vector2.DOWN]
-	var count := 0
+	var sides := PackedVector2Array()
 	for coast in coasts:
-		var curve := coast.curve
-		var first := curve.get_point_position(0)
-		var normal := (curve.get_point_position(1) - first).orthogonal()
-		var side := signf(normal.dot(coast.water_side - first))
-		var anchors := ceili(curve.get_baked_length() / 0.22)
-		for i in anchors:
-			var offset := (i + 0.5) * curve.get_baked_length() / anchors
-			var point := curve.sample_baked(offset)
-			if _section(coast, point).y < 0.8:
-				continue
-			var tangent := curve.sample_baked(offset + 0.03) - curve.sample_baked(offset - 0.03)
-			var outward := tangent.normalized().orthogonal() * side
-			for drop in 28:
-				spray.set_uv2(outward)
-				spray.set_color(Color(float(drop) / 28.0, 0.0, 0.0))
-				for corner: Vector2 in corners:
-					spray.set_uv(corner)
-					spray.add_vertex(Vector3(point.x, level, point.y))
-			count += 1
-	_spray.mesh = spray.commit() if count else null
+		sides.append(coast.water_side)
+	_spray.mesh = _surface.spray(_curves(), sides, level, _shore_profile)
 
 
 # Authored widths in terrain space. The eastern spur separates the two beaches.
@@ -864,54 +644,11 @@ func _exposure(offset: float, coast: Coast) -> float:
 func _place_palms(surfaces: Dictionary, land_seed: int) -> void:
 	for child in _palms.get_children():
 		child.free()
-	# Sample the actual triangles behind the dry sand. A centroid lies on
-	# the rendered plane even where the native terrain has been displaced.
-	var sites := PackedVector3Array()
-	for arrays: Array in surfaces.values():
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-		var rock: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
-		for i in range(0, vertices.size(), 3):
-			if rock[i].x > 0.25 or uv[i].x < 0.4 or uv[i].x > 1.85:
-				continue
-			var rim := (uv[i] + uv[i + 1] + uv[i + 2]) / 3.0
-			if rim.x - rim.y < 0.15 or rim.x - rim.y > 0.93:
-				continue
-			var a := vertices[i]
-			var b := vertices[i + 1]
-			var c := vertices[i + 2]
-			if absf((b - a).cross(c - a).normalized().y) < 0.92:
-				continue
-			sites.append((a + b + c) / 3.0)
-
-	var rng := RandomNumberGenerator.new()
-	rng.seed = land_seed
-	var planted := PackedVector2Array()
-	var spacing := 0.68 * PALM_GROUP_RADIUS
-	for center: Vector2 in [Vector2(3.2, 4.95), Vector2(5.85, 3.95), Vector2(8.7, 5.85)]:
-		for i in 3:
-			var target := center + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.4, 0.4)) * PALM_GROUP_RADIUS
-			var best := 1.45
-			var found := -1
-			for j in sites.size():
-				var p := Vector2(sites[j].x, sites[j].z)
-				var score := p.distance_squared_to(target)
-				if score >= best:
-					continue
-				var clear := true
-				for other in planted:
-					if p.distance_squared_to(other) < spacing * spacing:
-						clear = false
-						break
-				if clear:
-					best = score
-					found = j
-			if found < 0:
-				continue
-			var tree := MeshInstance3D.new()
-			tree.mesh = _palm_meshes[planted.size() % _palm_meshes.size()]
-			tree.position = sites[found]
-			tree.rotation.y = rng.randf_range(-PI, 0.0)
-			tree.scale = Vector3.ONE * palm_scale * rng.randf_range(0.79, 1.04) / terrain.scale
-			_palms.add_child(tree)
-			planted.append(Vector2(tree.position.x, tree.position.z))
+	var centers := PackedVector2Array([Vector2(3.2, 4.95), Vector2(5.85, 3.95), Vector2(8.7, 5.85)])
+	var transforms := CoastalPlacement.new().palms(
+		surfaces, land_seed, centers, PALM_GROUP_RADIUS, palm_scale, terrain.scale)
+	for i in transforms.size():
+		var tree := MeshInstance3D.new()
+		tree.mesh = _palm_meshes[i % _palm_meshes.size()]
+		tree.transform = transforms[i]
+		_palms.add_child(tree)
