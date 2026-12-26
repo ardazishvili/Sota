@@ -9,6 +9,7 @@ func _initialize() -> void:
 
 
 func _check() -> void:
+	_check_models()
 	_check_native_shoreline()
 	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
 	scene.layout = scene.Layout.AUTHORED
@@ -67,6 +68,34 @@ func _check() -> void:
 	assert(SotaShoreline.height(0.3, 0.4, level, 0.5) > SotaShoreline.height(0.05, 0.4, level, 0.5))
 	print("Caribbean B1 passed: 26 open edges, 6 closed lake edges")
 	quit()
+
+
+func _check_models() -> void:
+	var models := preload("res://assets/caribbean/models.gd")
+	var scenes := [models.SKIFF, models.BEACHED_SKIFF]
+	scenes.append_array(models.PALMS)
+	for group: Array in models.FLORA.values():
+		scenes.append_array(group)
+	assert(scenes.size() == 26)
+	var seen := {}
+	for scene: PackedScene in scenes:
+		assert(not seen.has(scene.resource_path))
+		seen[scene.resource_path] = true
+		var root_node := scene.instantiate() as Node3D
+		assert(root_node.transform.is_equal_approx(Transform3D.IDENTITY))
+		assert(root_node.get_child_count() == 1)
+		var part := root_node.get_child(0) as MeshInstance3D
+		assert(part.transform.is_equal_approx(Transform3D.IDENTITY), scene.resource_path)
+		var mesh := part.mesh as ArrayMesh
+		assert(mesh.get_surface_count() == 1)
+		var arrays := mesh.surface_get_arrays(0)
+		var count: int = arrays[Mesh.ARRAY_VERTEX].size()
+		assert(count > 0 and arrays[Mesh.ARRAY_NORMAL].size() == count)
+		assert(arrays[Mesh.ARRAY_COLOR].size() == count)
+		var material := mesh.surface_get_material(0) as BaseMaterial3D
+		assert(material.vertex_color_use_as_albedo and not material.vertex_color_is_srgb)
+		root_node.free()
+	print("Caribbean models passed: ", scenes.size(), " imported meshes")
 
 
 func _check_native_shoreline() -> void:

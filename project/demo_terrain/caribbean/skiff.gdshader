@@ -24,7 +24,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec3 paint = pow(COLOR.rgb, vec3(2.2));
+	vec3 paint = COLOR.rgb;
 	ALBEDO = paint;
 	ROUGHNESS = 0.84;
 	EMISSION = paint * 0.35;

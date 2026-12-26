@@ -3,8 +3,7 @@ extends Node3D
 
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
-const Skiff := preload("skiff.gd")
-const Palm := preload("palm.gd")
+const Models := preload("res://assets/caribbean/models.gd")
 const Vegetation := preload("vegetation.gd")
 const Segments := preload("segments.gd")
 const RINGS := 6
@@ -288,8 +287,8 @@ func _ready() -> void:
 	_palms.name = "Palms"
 	terrain.add_child(_palms, false, Node.INTERNAL_MODE_BACK)
 	_palms.visible = palms_enabled
-	for i in Palm.LEANS.size():
-		_palm_meshes.append(Palm.build(i))
+	for palm in Models.PALMS:
+		_palm_meshes.append(Models.mesh(palm))
 	var features := terrain.get_water_feature_preview()
 	outlines.assign(terrain.get_shoreline_paths())
 	var geometry := terrain.get_render_geometry()
@@ -339,7 +338,7 @@ func _build_boats() -> void:
 	var heading := 0.53
 	var bow := Vector2(cos(heading), -sin(heading))
 	_boat.name = "FishingBoat"
-	_boat.mesh = Skiff.build()
+	_boat.mesh = Models.mesh(Models.SKIFF)
 	_boat.rotation.y = heading
 	_boat.scale = Vector3.ONE / terrain.scale
 	_boat.extra_cull_margin = 0.2
@@ -351,7 +350,7 @@ func _build_boats() -> void:
 	_boat_material.set_shader_parameter("vertical_scale", terrain.scale.y)
 
 	_beached.name = "BeachedBoat"
-	_beached.mesh = Skiff.build(true)
+	_beached.mesh = Models.mesh(Models.BEACHED_SKIFF)
 	var paint := ShaderMaterial.new()
 	paint.shader = _boat_material.shader
 	paint.set_shader_parameter("effects", false)
