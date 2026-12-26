@@ -3,6 +3,7 @@ extends Node3D
 
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
+const Shoreline := preload("shoreline.gd")
 const RINGS := 6
 const ROWS := [
 	"PPPPPPP",
@@ -20,16 +21,20 @@ const ROWS := [
 	"WWWWWWW",
 ]
 
+var outlines: Array[PackedVector2Array]
+
 @onready var terrain: HexagonalRidgeHexGrid = $Terrain
 @onready var banks: MeshInstance3D = $Banks
 
 
 func _ready() -> void:
 	terrain.set_biomes("".join(ROWS), RINGS)
+	var features := terrain.get_water_feature_preview()
+	outlines = Shoreline.trace(terrain.get_biome_preview_tiles(), features.shorelines)
 	var geometry := terrain.get_render_geometry()
 	var meshes := terrain.get_hex_meshes()
 	var water_centers := PackedVector2Array()
-	for index: int in terrain.get_water_feature_preview().bodies[0].tiles:
+	for index: int in features.bodies[0].tiles:
 		var center: Vector3 = meshes[index].get_aabb().get_center()
 		water_centers.append(Vector2(center.x, center.z))
 
