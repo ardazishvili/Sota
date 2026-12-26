@@ -98,13 +98,15 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		land.append_array(vertices)
 		_check_winding(scene._land[tile].get_vertices(), vertices)
 	var ocean: Mesh = grid.get_node("WaterSurface").mesh
-	var sea: PackedVector3Array = ocean.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-	_check_strip(scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], sea[0].y)
+	var water := ocean.surface_get_arrays(0)
+	var sea: PackedVector3Array = water[Mesh.ARRAY_VERTEX]
+	var banks: Array = scene.banks.mesh.surface_get_arrays(0)
+	_check_strip(banks[Mesh.ARRAY_VERTEX], sea[0].y)
 	var deformed := Shoreline.deform(scene._water, targets)
 	_check_winding(scene._water, deformed)
 	_check_winding(deformed, sea, 11)
-	_check_depth(scene, sea, ocean.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV])
-	for surface in [land, sea, scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]]:
+	_check_depth(scene, water, banks)
+	for surface in [land, sea, banks[Mesh.ARRAY_VERTEX]]:
 		var edges := {}
 		for i in range(0, surface.size(), 3):
 			for j in 3:
@@ -127,8 +129,17 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			assert(Geometry2D.segment_intersects_segment(a, b, c, d) == null)
 
 
-func _check_depth(scene, sea: PackedVector3Array, uv: PackedVector2Array) -> void:
-	assert(uv.size() == sea.size())
+func _check_depth(scene, water: Array, banks: Array) -> void:
+	var sea: PackedVector3Array = water[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = water[Mesh.ARRAY_TEX_UV]
+	var rock: PackedVector2Array = water[Mesh.ARRAY_TEX_UV2]
+	assert(uv.size() == sea.size() and rock.size() == sea.size())
+	var waterline := {}
+	var strip: PackedVector3Array = banks[Mesh.ARRAY_VERTEX]
+	for i in strip.size():
+		if is_equal_approx(strip[i].y, sea[0].y):
+			waterline[Shoreline.key(strip[i])] = banks[Mesh.ARRAY_TEX_UV2][i].x
+	var matched := {}
 	var deepest := 0.0
 	var distances := {}
 	for i in sea.size():
@@ -141,7 +152,22 @@ func _check_depth(scene, sea: PackedVector3Array, uv: PackedVector2Array) -> voi
 		var distance: float = distances[p]
 		assert(absf(uv[i].y - distance) < 0.001)
 		assert(absf(uv[i].x + Shoreline.height(-distance, 0.0, 0.0, 0.0)) < 0.001)
+		var weight := rock[i].x
+		assert(weight >= 0.0 and weight <= 1.0)
+		if distance < 0.001:
+			var key := Shoreline.key(sea[i])
+			if waterline.has(key):
+				assert(is_equal_approx(weight, waterline[key]), str(p))
+				matched[key] = true
+		elif distance > 0.6:
+			assert(weight == 0.0)
+		elif distance <= 0.5 and scene.layout == scene.Layout.AUTHORED:
+			if scene.profile == scene.Profile.ROCK:
+				assert(weight == 1.0)
+			elif scene.profile == scene.Profile.SAND:
+				assert(weight == 0.0)
 		deepest = maxf(deepest, uv[i].x)
+	assert(not waterline.is_empty() and matched.size() == waterline.size())
 	if scene.coasts.size() == 1:
 		assert(deepest > 0.94) # The island fixture shortens the offshore reach.
 
@@ -187,6 +213,7 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	scene.cliff_height = default_height
 	for profile in [scene.Profile.SAND, scene.Profile.ROCK, scene.Profile.MIXED]:
 		scene.profile = profile
+		assert((scene._spray.mesh == null) == (profile == scene.Profile.SAND))
 		_check_geometry(scene, grid, coast, grid.get_divisions())
 		var heights := {}
 		var normals := {}
@@ -393,6 +420,7 @@ func _check_sea_fixture(main) -> void:
 	scene.water_effects = false
 	scene.seabed = false
 	assert(not scene.is_processing() and not material.get_shader_parameter("effects"))
+	assert(not scene._spray.visible)
 	assert(not material.get_shader_parameter("seabed"))
 	scene.water_effects = true
 	scene.seabed = true
@@ -410,9 +438,16 @@ func _check_sea_fixture(main) -> void:
 	scene.wave_direction = 30.0
 	scene.foam_intensity = 0.5
 	scene._process(0.25)
-	for surface in [material, banks]:
+	assert(scene._spray.visible)
+	for surface in [material, banks, scene._spray.material_override]:
 		assert(is_equal_approx(surface.get_shader_parameter("foam_intensity"), 0.5))
 		assert(is_equal_approx(surface.get_shader_parameter("wave_time"), 0.75))
+	scene.foam_intensity = 0.0
+	assert(not scene._spray.visible)
+	scene.foam_intensity = 0.5
+	scene.wave_height = 0.0
+	assert(not scene._spray.visible)
+	scene.wave_height = 0.04
 	assert(is_equal_approx(material.get_shader_parameter("wave_height"), 0.04))
 	assert(is_equal_approx(material.get_shader_parameter("wavelength"), 1.5))
 	assert(is_equal_approx(material.get_shader_parameter("wave_speed"), 0.75))

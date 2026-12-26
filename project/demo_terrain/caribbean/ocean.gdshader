@@ -75,7 +75,7 @@ vec3 bottom_color(vec3 water, vec2 p, float depth) {
 	return mix(water, stone, rock * clusters * shelf * 0.65);
 }
 
-vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, vec3 eye) {
+vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, float rock, vec3 eye) {
 	float t = wave_time * wave_speed * 2.0;
 	float swell = field(p * 2.4 + vec2(0.06, 0.17) * t);
 	float chop = field(p * vec2(5.0, 17.0) + vec2(-0.4, 0.8) * t + swell * 2.0);
@@ -84,6 +84,14 @@ vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, vec
 	vec2 fine = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * flow;
 	vec2 ripple = vec2(field(fine * 29.0 - vec2(0.34, 0.92) * t),
 			field(flow * vec2(13.0, 37.0) + vec2(0.4, 1.53) * t)) - 0.5;
+	float cliff = rock * (1.0 - smoothstep(0.06, 0.48, distance_to_shore)) * smoothstep(0.0, 0.035, wave_height);
+	float impact = cliff_impact(p);
+	if (cliff > 0.0) {
+		// Backwash moves offshore against the incoming waves.
+		float backwash = sin(37.0 * distance_to_shore - t * 5.0 + 5.0 * chop);
+		ripple += cliff * (0.65 + impact) * vec2(backwash, 2.0 * chop - 1.0);
+		water = mix(water, vec3(0.016, 0.25, 0.26), cliff * 0.76);
+	}
 	vec3 n = normalize(swell_normal + vec3(ripple.x, 0.0, ripple.y) * 0.23);
 	float facing = clamp(dot(n, eye), 0.0, 1.0);
 	float fresnel = 0.02 + 0.98 * pow(1.0 - facing, 5.0);
@@ -112,6 +120,12 @@ vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, vec
 		float zone = smoothstep(0.0, 0.10, distance_to_shore) * (1.0 - smoothstep(0.32, 0.86, distance_to_shore));
 		float surf = zone * breaks * max(lip, trail) * smoothstep(0.0, 0.04, wave_height);
 		float wash = swash_foam(p, distance_to_shore + swash_reach(p));
+		float churn = 0.45 * lace + 0.35 * chop + 0.20 * swell;
+		float reach = 0.09 + 0.17 * impact + 0.15 * churn;
+		float froth = 1.0 - smoothstep(reach * 0.4, reach, distance_to_shore);
+		float foam = froth * (0.38 + 0.62 * smoothstep(0.28, 0.62, churn));
+		foam += 0.60 * smoothstep(0.56, 0.77, churn) * (1.0 - froth);
+		wash = mix(wash, foam_intensity * foam, cliff);
 		water = mix(water, vec3(0.94, 1.0, 0.99), clamp(max(wash, surf * foam_intensity), 0.0, 1.0));
 	}
 	return water;
@@ -126,7 +140,7 @@ void fragment() {
 		water = bottom_color(water, position_xz, depth);
 	}
 	if (effects) {
-		water = surface_color(water, position_xz, depth, UV.y, mat3(INV_VIEW_MATRIX) * VIEW);
+		water = surface_color(water, position_xz, depth, UV.y, UV2.x, mat3(INV_VIEW_MATRIX) * VIEW);
 	}
 	ALBEDO = water;
 }

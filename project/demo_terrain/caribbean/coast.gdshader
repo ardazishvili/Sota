@@ -37,5 +37,15 @@ void fragment() {
 		float foam = swash_foam(terrain.xz, tip) * beach_mask;
 		ALBEDO = mix(ALBEDO, vec3(0.94, 1.0, 0.99), min(foam, 1.0));
 		ROUGHNESS = mix(ROUGHNESS, 0.26, film);
+		if (bluff > 0.0) {
+			float impact = cliff_impact(terrain.xz);
+			float runup = wave_height * (0.16 + 0.65 * impact + 0.13 * UV2.y);
+			float wet = bluff * (1.0 - smoothstep(runup, runup + 0.05, d));
+			ALBEDO *= 1.0 - 0.36 * wet;
+			float spray = wet * (1.0 - smoothstep(0.0, runup + 0.006, d));
+			spray *= (0.42 + 0.45 * impact) * smoothstep(0.0, 0.035, wave_height);
+			ALBEDO = mix(ALBEDO, vec3(0.94, 1.0, 0.99), min(1.0, foam_intensity * spray));
+			ROUGHNESS = mix(ROUGHNESS, 0.19, wet);
+		}
 	}
 }

@@ -175,12 +175,14 @@ enum Layout { AUTHORED, PROCEDURAL }
 			_update_water()
 
 var _ocean_material: ShaderMaterial
+var _spray := MeshInstance3D.new()
+var _spray_material := ShaderMaterial.new()
 var _water_time := 0.0
 
 
 func _update_water() -> void:
 	_ocean_material.set_shader_parameter("seabed", seabed)
-	for material: ShaderMaterial in [_ocean_material, banks.material_override]:
+	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
 		material.set_shader_parameter("effects", water_effects)
 		material.set_shader_parameter("wave_height", wave_height)
 		material.set_shader_parameter("wavelength", wavelength)
@@ -188,11 +190,13 @@ func _update_water() -> void:
 		material.set_shader_parameter("foam_intensity", foam_intensity)
 	var angle := deg_to_rad(wave_direction)
 	_ocean_material.set_shader_parameter("wave_direction", Vector2(sin(angle), -cos(angle)))
+	_spray.visible = water_effects and wave_height > 0.0 and foam_intensity > 0.0
 	set_process(water_effects and wave_speed > 0.0 and not Engine.is_editor_hint())
 
 
 func _process(delta: float) -> void:
 	_water_time += delta
+	_spray_material.set_shader_parameter("wave_time", _water_time)
 	_ocean_material.set_shader_parameter("wave_time", _water_time)
 	banks.material_override.set_shader_parameter("wave_time", _water_time)
 
@@ -216,6 +220,8 @@ var _bank_tops := PackedVector3Array()
 var _land := {}
 var _water := PackedVector3Array()
 var _water_displacement := -1.0
+var _water_arrays := []
+var _nearshore := {}
 var outlines: Array[PackedVector2Array]
 
 @onready var terrain: HexagonalRidgeHexGrid = $Terrain
@@ -235,6 +241,11 @@ func _ready() -> void:
 	_ocean_material = preload("res://demo_terrain/caribbean/ocean.tres").duplicate()
 	_ocean_material.set_shader_parameter("to_sun", $Sun.global_basis.z.normalized())
 	ocean.material_override = _ocean_material
+	_spray_material.shader = preload("cliff_spray.gdshader")
+	_spray.material_override = _spray_material
+	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spray.extra_cull_margin = 1.0
+	banks.add_child(_spray, false, Node.INTERNAL_MODE_BACK)
 	_update_water()
 
 	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
@@ -347,39 +358,96 @@ func _preview() -> void:
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _surface(slopes, true)
-	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
-	# Only the horizontal outline affects the water mesh. Profile edits and
-	# animation reuse the same depth samples.
-	if _water_displacement != displacement:
-		var fan := Shoreline.deform(_water, targets)
-		ocean.mesh = _surface(Shoreline.water_rings(fan, terrain.get_divisions()))
-		ocean.extra_cull_margin = 0.2
-		_water_displacement = displacement
+	banks.mesh = _bank_surface(slopes)
+	_update_ocean()
+	_update_spray(level)
 
 
-func _surface(vertices: PackedVector3Array, submerged := false) -> ArrayMesh:
+func _bank_surface(vertices: PackedVector3Array) -> ArrayMesh:
 	var strip := SurfaceTool.new()
 	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
 	strip.set_smooth_group(-1)
-	var depths := {}
 	for vertex in vertices:
 		var point := Vector2(vertex.x, vertex.z)
-		if submerged:
-			var coast := _nearest_coast(point)
-			var section := _section(coast, point)
-			strip.set_uv(Vector2(0.0, section.x))
-			strip.set_uv2(Vector2(section.y, 0.0))
-		else:
-			if not depths.has(point):
-				var coast := _nearest_coast(point)
-				var distance := point.distance_to(coast.curve.get_closest_point(point))
-				var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
-				depths[point] = Vector2(depth, distance)
-			strip.set_uv(depths[point])
+		var section := _section(_nearest_coast(point), point)
+		strip.set_uv(Vector2(0.0, section.x))
+		strip.set_uv2(Vector2(section.y, 0.0))
 		strip.add_vertex(vertex)
 	strip.generate_normals()
 	return strip.commit()
+
+
+func _update_ocean() -> void:
+	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
+	# Cache the depth and the vertices served by each nearby shore point.
+	# Profile changes only need to refresh the rock weights.
+	var moved := _water_displacement != displacement
+	if moved:
+		_water_displacement = displacement
+		var fan := Shoreline.deform(_water, targets)
+		var vertices := Shoreline.water_rings(fan, terrain.get_divisions())
+		var depths := PackedVector2Array()
+		var samples := {}
+		_nearshore.clear()
+		for i in vertices.size():
+			var vertex := vertices[i]
+			var point := Vector2(vertex.x, vertex.z)
+			if not samples.has(point):
+				samples[point] = _nearest_coast(point).curve.get_closest_point(point)
+			var shore: Vector2 = samples[point]
+			var distance := point.distance_to(shore)
+			var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
+			depths.append(Vector2(depth, distance))
+			if distance <= 0.6:
+				if not _nearshore.has(shore):
+					_nearshore[shore] = []
+				_nearshore[shore].append(i)
+		_water_arrays.resize(Mesh.ARRAY_MAX)
+		_water_arrays[Mesh.ARRAY_VERTEX] = vertices
+		_water_arrays[Mesh.ARRAY_TEX_UV] = depths
+		ocean.extra_cull_margin = 0.2
+	var rocks := PackedVector2Array()
+	rocks.resize(_water_arrays[Mesh.ARRAY_VERTEX].size())
+	for shore: Vector2 in _nearshore:
+		var weight := _section(_nearest_coast(shore), shore).y
+		for i in _nearshore[shore]:
+			rocks[i] = Vector2(weight, 0.0)
+	if moved or rocks != _water_arrays[Mesh.ARRAY_TEX_UV2]:
+		_water_arrays[Mesh.ARRAY_TEX_UV2] = rocks
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _water_arrays)
+		ocean.mesh = mesh
+
+
+func _update_spray(level: float) -> void:
+	# Each rock anchor emits a small fan of droplets. The shader handles
+	# flight and timing so the editor and runtime never spawn particle nodes.
+	var spray := SurfaceTool.new()
+	spray.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var corners := [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE,
+			Vector2.ZERO, Vector2.ONE, Vector2.DOWN]
+	var count := 0
+	for coast in coasts:
+		var curve := coast.curve
+		var first := curve.get_point_position(0)
+		var normal := (curve.get_point_position(1) - first).orthogonal()
+		var side := signf(normal.dot(coast.water_side - first))
+		var anchors := ceili(curve.get_baked_length() / 0.22)
+		for i in anchors:
+			var offset := (i + 0.5) * curve.get_baked_length() / anchors
+			var point := curve.sample_baked(offset)
+			if _section(coast, point).y < 0.8:
+				continue
+			var tangent := curve.sample_baked(offset + 0.03) - curve.sample_baked(offset - 0.03)
+			var outward := tangent.normalized().orthogonal() * side
+			for drop in 28:
+				spray.set_uv2(outward)
+				spray.set_color(Color(float(drop) / 28.0, 0.0, 0.0))
+				for corner: Vector2 in corners:
+					spray.set_uv(corner)
+					spray.add_vertex(Vector3(point.x, level, point.y))
+			count += 1
+	_spray.mesh = spray.commit() if count else null
 
 
 # Authored widths in terrain space. The eastern spur separates the two beaches.
