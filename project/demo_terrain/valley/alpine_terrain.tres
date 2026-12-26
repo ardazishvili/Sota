@@ -1,0 +1,15 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://demo_terrain/valley/mountain_chain.gdshader" id="1_ground"]
+[ext_resource type="Texture2D" path="res://demo_terrain/resources/climate_surfaces/rock_ground_02.jpg" id="2_rock"]
+[ext_resource type="Texture2D" path="res://demo_terrain/resources/climate_surfaces/tundra_snow_patches.tres" id="3_noise"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1_ground")
+shader_parameter/rock = ExtResource("2_rock")
+shader_parameter/snow_patches = ExtResource("3_noise")
+shader_parameter/snow = Color(0.87, 0.92, 0.97, 1)
+shader_parameter/grass = Color(0.46, 0.61, 0.33, 1)
+shader_parameter/meadow = Color(0.86, 0.73, 0.41, 1)
+shader_parameter/forest = Color(0.18, 0.33, 0.23, 1)

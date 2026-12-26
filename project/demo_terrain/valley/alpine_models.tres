@@ -1,0 +1,36 @@
+[gd_resource type="Resource" format=3]
+
+[ext_resource type="PackedScene" path="res://assets/alpine/spruce.glb" id="spruce"]
+[ext_resource type="PackedScene" path="res://assets/alpine/pine.glb" id="pine"]
+[ext_resource type="PackedScene" path="res://assets/alpine/birch1.glb" id="birch1"]
+[ext_resource type="PackedScene" path="res://assets/alpine/birch2.glb" id="birch2"]
+[ext_resource type="PackedScene" path="res://assets/alpine/birch3.glb" id="birch3"]
+[ext_resource type="PackedScene" path="res://assets/alpine/broadleaf1.glb" id="broadleaf1"]
+[ext_resource type="PackedScene" path="res://assets/alpine/broadleaf2.glb" id="broadleaf2"]
+[ext_resource type="PackedScene" path="res://assets/alpine/broadleaf3.glb" id="broadleaf3"]
+[ext_resource type="PackedScene" path="res://assets/vegetation/alpine_shrub.glb" id="alpine_shrub"]
+[ext_resource type="PackedScene" path="res://assets/vegetation/coastal_grass.glb" id="coastal_grass"]
+[ext_resource type="PackedScene" path="res://assets/alpine/ivory.glb" id="ivory"]
+[ext_resource type="PackedScene" path="res://assets/alpine/lavender.glb" id="lavender"]
+[ext_resource type="PackedScene" path="res://assets/alpine/boulder.glb" id="boulder"]
+[ext_resource type="PackedScene" path="res://assets/alpine/outcrop.glb" id="outcrop"]
+[ext_resource type="PackedScene" path="res://assets/alpine/scree.glb" id="scree"]
+[ext_resource type="PackedScene" path="res://assets/alpine/fallen_log.glb" id="fallen_log"]
+[ext_resource type="PackedScene" path="res://assets/alpine/stump.glb" id="stump"]
+
+[resource]
+metadata/models = {
+"SPRUCE": [ExtResource("spruce")],
+"PINE": [ExtResource("pine")],
+"BIRCH": [ExtResource("birch1"), ExtResource("birch2"), ExtResource("birch3")],
+"BROADLEAF": [ExtResource("broadleaf1"), ExtResource("broadleaf2"), ExtResource("broadleaf3")],
+"SHRUB": [ExtResource("alpine_shrub")],
+"GRASS": [ExtResource("coastal_grass")],
+"IVORY": [ExtResource("ivory")],
+"LAVENDER": [ExtResource("lavender")],
+"BOULDER": [ExtResource("boulder")],
+"OUTCROP": [ExtResource("outcrop")],
+"SCREE": [ExtResource("scree")],
+"LOG": [ExtResource("fallen_log")],
+"STUMP": [ExtResource("stump")]
+}

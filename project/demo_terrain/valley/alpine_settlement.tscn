@@ -1,0 +1,31 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://demo_terrain/valley/alpine_mine.tscn" id="2_mine"]
+[ext_resource type="PackedScene" path="res://demo_terrain/valley/alpine_cabin.tscn" id="3_cabin"]
+[ext_resource type="PackedScene" path="res://demo_terrain/valley/alpine_shed.tscn" id="4_shed"]
+[ext_resource type="PackedScene" path="res://demo_terrain/valley/alpine_bridge.tscn" id="5_bridge"]
+
+[node name="Settlement" type="Node3D"]
+metadata/crossing = Vector3(5.34, 0.02, 4.35)
+metadata/bridge_half_span = 0.27
+metadata/bridge_index = 6
+metadata/paths = [PackedVector2Array(5.47, 2.57, 5.47, 2.84, 5.38, 3.04, 5.305, 3.29, 5.335, 3.565, 5.43, 3.81, 5.265, 4.83, 5.145, 4.95, 5.01, 5.005), PackedVector2Array(5.08, 3.35, 5.13, 3.455, 5.335, 3.565, 5.57, 3.53, 5.71, 3.43)]
+metadata/pads = [NodePath("Mine"), NodePath("Lodge"), NodePath("Shed"), NodePath("Cottage")]
+
+[node name="Mine" parent="." instance=ExtResource("2_mine")]
+position = Vector3(5.47, 0.091, 2.51)
+
+[node name="Lodge" parent="." instance=ExtResource("3_cabin")]
+position = Vector3(5.045, 0.064, 3.245)
+rotation = Vector3(0, 0.31, 0)
+
+[node name="Shed" parent="." instance=ExtResource("4_shed")]
+position = Vector3(5.755, 0.056, 3.365)
+rotation = Vector3(0, -0.61, 0)
+
+[node name="Cottage" parent="." instance=ExtResource("3_cabin")]
+position = Vector3(4.945, 0.063, 4.875)
+rotation = Vector3(0, 0.55, 0)
+
+[node name="Bridge" parent="." instance=ExtResource("5_bridge")]
+position = Vector3(5.34, 0.06, 4.35)

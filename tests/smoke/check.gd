@@ -1,6 +1,7 @@
 extends Node
 
 const RIVER_CHECK = preload("res://rivers.gd")
+const MOUNTAIN_CHECK = preload("res://mountain_surface.gd")
 const GENERATION_STAGES_CHECK = preload("res://generation_stages.gd")
 const HONEYCOMB_SCENE = "res://honeycomb.tscn"
 const EXPECTED_CELL_COUNT = 6
@@ -52,6 +53,10 @@ func _ready() -> void:
 		terrain.free()
 		print("Sota terrain smoke end: ", level)
 
+	var mountain_error := MOUNTAIN_CHECK.run(self)
+	if not mountain_error.is_empty():
+		fail(mountain_error)
+		return
 	var river_error := RIVER_CHECK.run(self)
 	if not river_error.is_empty():
 		fail(river_error)

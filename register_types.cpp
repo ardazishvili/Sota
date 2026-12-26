@@ -19,12 +19,16 @@
 #include "ridge_based_polyhedron.h"
 #include "ridge_impl/hill_mesh.h"
 #include "ridge_impl/mountain_mesh.h"
+#include "ridge_impl/mountain_chain_grid.h"
+#include "ridge_impl/mountain_surface.h"
 #include "ridge_impl/plain_mesh.h"
 #include "ridge_impl/ridge_hex_grid.h"
 #include "ridge_impl/ridge_mesh.h"
 #include "ridge_impl/river_mesh.h"
 #include "ridge_impl/river.h"
 #include "ridge_impl/terraformer.h"
+#include "ridge_impl/terrain_scatter.h"
+#include "ridge_impl/terrain_sites.h"
 #include "ridge_impl/water_mesh.h"
 #include "src/tal/godot_core.h"
 #include "terrain/terrain_validation_bridge.h"
@@ -59,6 +63,10 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
   GDREGISTER_ABSTRACT_CLASS(sota::HexGrid);
   GDREGISTER_CLASS(sota::RectHexGrid);
   GDREGISTER_CLASS(sota::HexagonalHexGrid);
+  GDREGISTER_CLASS(sota::MountainSurface);
+  GDREGISTER_CLASS(sota::MountainChainGrid);
+  GDREGISTER_CLASS(sota::TerrainScatter);
+  GDREGISTER_CLASS(sota::TerrainSites);
 
   // Wrappers for "real" meshes - ones which contains vertices, normals, etc.
   GDREGISTER_ABSTRACT_CLASS(sota::TileMesh);
