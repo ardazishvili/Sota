@@ -9,23 +9,9 @@ func _initialize() -> void:
 
 
 func _check() -> void:
-	var comparison := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
-	root.add_child(comparison)
-	var grids := comparison.find_children("Grid*", "Node3D", false, false)
-	assert(grids.size() == 6)
-	var scene := grids[0]
-	for i in grids.size():
-		var variant := grids[i]
-		assert(variant.shoreline_mode == i)
-		assert(variant.get_node("Caption").text.begins_with(str(i + 1) + " "))
-		assert(variant.outlines == scene.outlines)
-		assert(variant.terrain.get_water_feature_preview() == scene.terrain.get_water_feature_preview())
-		if i > 0:
-			assert(variant.banks.material_override != scene.banks.material_override)
-			assert(variant.terrain != scene.terrain)
-	print("Caribbean comparison passed: six numbered grids")
+	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
+	root.add_child(scene)
 	var grid: HexagonalRidgeHexGrid = scene.terrain
-	scene.shoreline_mode = 0
 	var tiles := grid.get_biome_preview_tiles()
 	var water := grid.get_water_feature_preview()
 	var coast: PackedVector2Array = scene.outlines[0]
@@ -51,9 +37,8 @@ func _check() -> void:
 	assert(water.bodies.size() == 2 and water.shorelines.size() == 64)
 	assert(paths.size() == 2 and paths[0] == coast)
 	assert(paths[1].size() == 7 and paths[1][0] == paths[1][-1])
-	_check_shrinkage(paths[1])
-	_check_spline(coast, paths[1])
-	_check_field(coast, paths[1])
+	var loop := Shoreline.chaikin(paths[1], 6)
+	assert(loop[0].is_equal_approx(loop[-1]))
 	print("Caribbean B1 passed: 26 open edges, 6 closed lake edges")
 	quit()
 
@@ -61,20 +46,17 @@ func _check() -> void:
 func _check_previews(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Array) -> void:
 	var water := grid.get_water_feature_preview()
 	var drainage := grid.get_drainage_preview()
-	var original: Mesh = grid.get_node("WaterSurface").mesh
-	var divisions := grid.get_divisions()
-	for mode in [1, 2, 3, 4, 5]:
-		scene.shoreline_mode = mode
-		for trim in [0.25, 0.33, 0.40] if mode == 1 else [0.33]:
-			scene.corner_trim = trim
-			_check_geometry(scene, grid, coast, divisions)
-			assert(grid.get_water_feature_preview() == water)
-			assert(grid.get_drainage_preview() == drainage)
-	scene.shoreline_mode = 0
-	assert(grid.get_node("WaterSurface").mesh == original)
-	for tile: MeshInstance3D in scene._land:
-		assert(tile.mesh == scene._land[tile])
-	print("Caribbean previews passed: shared samples, no crossings, baseline restored")
+	scene.displacement = 0.0
+	var baseline: Dictionary = scene.preview_targets()
+	for amplitude in [0.0, 0.03, 0.035]:
+		scene.displacement = amplitude
+		_check_geometry(scene, grid, coast, grid.get_divisions())
+		assert(grid.get_water_feature_preview() == water)
+		assert(grid.get_drainage_preview() == drainage)
+	assert(scene.preview_targets() != baseline)
+	var inlet := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2(1, 0.1), Vector2(0, 0.1), Vector2(-1, 0.1)])
+	assert(Shoreline.clearance(inlet, 0, 1) == 0.0)
+	print("B6 passed: pinned endpoints, shared samples, unchanged hydrology")
 
 
 func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Array, divisions: int) -> void:
@@ -86,13 +68,6 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			samples.append(Vector3(p.x, 0, p.y))
 	samples.append(Vector3(coast[-1].x, 0, coast[-1].y))
 	var curve := Shoreline.deform(samples, targets)
-	# The middle two subdivisions span the straight part on interior edges.
-	if scene.shoreline_mode == 1:
-		for edge in range(1, coast.size() - 2):
-			var start := edge * divisions
-			var length := coast[edge].distance_to(coast[edge + 1])
-			var straight := curve[start + 2].distance_to(curve[start + 4])
-			assert(is_equal_approx(straight / length, 1.0 - 2.0 * scene.corner_trim))
 	assert(curve[0] == samples[0] and curve[-1] == samples[-1])
 	var land := PackedVector3Array()
 	assert(scene._land.size() == 14)
@@ -124,68 +99,3 @@ func _check_winding(before: PackedVector3Array, after: PackedVector3Array) -> vo
 		var a := (before[i + 1] - before[i]).cross(before[i + 2] - before[i])
 		var b := (after[i + 1] - after[i]).cross(after[i + 2] - after[i])
 		assert(a.y * b.y > 0.0)
-
-
-func _area(path: PackedVector2Array) -> float:
-	var area := 0.0
-	for i in path.size():
-		area += path[i - 1].cross(path[i])
-	return absf(area) * 0.5
-
-
-func _check_shrinkage(island: PackedVector2Array) -> void:
-	# Same one-hex footprint, with one side attached to the mainland.
-	var peninsula := island.slice(0, -1)
-	for passes in [1, 2]:
-		var loop := Shoreline.chaikin(island, 6, passes)
-		var cape := Shoreline.chaikin(peninsula, 6, passes)
-		assert(loop[0].is_equal_approx(loop[-1]))
-		assert(cape[0] == peninsula[0] and cape[-1] == peninsula[-1])
-		var island_loss := 1.0 - _area(loop) / _area(island)
-		var cape_loss := 1.0 - _area(cape) / _area(peninsula)
-		assert(island_loss > cape_loss and cape_loss > 0.0)
-		print("B3 ×%d area loss: island %.2f%%, peninsula %.2f%%" % [
-			passes, island_loss * 100, cape_loss * 100])
-
-
-func _check_spline(coast: PackedVector2Array, lake: PackedVector2Array) -> void:
-	# Moving the loop seam must produce the same closing segment.
-	var rotated := lake.slice(1)
-	rotated.append(lake[1])
-	var loop := Shoreline.catmull_rom(lake, 6)
-	var shifted := Shoreline.catmull_rom(rotated, 6)
-	assert(loop[0] == loop[-1])
-	for i in shifted.size() - 1:
-		assert(shifted[i].is_equal_approx(loop[(i + 6) % (loop.size() - 1)]))
-	var maximum := 0.0
-	for path: PackedVector2Array in [coast, lake]:
-		var curve := Shoreline.catmull_rom(path, 6)
-		for edge in path.size() - 1:
-			var a := path[edge]
-			var b := path[edge + 1]
-			assert(curve[edge * 6] == a)
-			for j in 6:
-				var p := curve[edge * 6 + j]
-				var closest := Geometry2D.get_closest_point_to_segment(p, a, b)
-				maximum = maxf(maximum, p.distance_to(closest))
-	assert(maximum > 0 and maximum < 0.06)
-	print("B4 maximum sampled deviation from a native edge: %.5f" % maximum)
-
-
-func _check_field(coast: PackedVector2Array, lake: PackedVector2Array) -> void:
-	for path: PackedVector2Array in [coast, lake]:
-		var curve := Shoreline.smooth_field(path, 6)
-		var reversed := path.duplicate()
-		reversed.reverse()
-		var backwards := Shoreline.smooth_field(reversed, 6)
-		var maximum := 0.0
-		for i in curve.size():
-			assert(curve[i].distance_to(backwards[-1 - i]) < 0.00001)
-			if i % 6 == 0:
-				maximum = maxf(maximum, curve[i].distance_to(path[i / 6]))
-		assert(maximum > 0.01 and maximum <= 0.06001)
-		if path[0] == path[-1]:
-			assert(curve[0] == curve[-1])
-		else:
-			assert(curve[0] == path[0] and curve[-1] == path[-1])
-		print("B5 maximum corner displacement: %.5f" % maximum)

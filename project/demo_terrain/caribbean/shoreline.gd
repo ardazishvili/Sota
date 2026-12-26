@@ -49,27 +49,6 @@ static func trace(tiles: Array, pairs: PackedInt32Array) -> Array[PackedVector2A
 	return paths
 
 
-# Map existing edge subdivisions to circular fillets. Both halves share the
-# bisector sample. Each 120-degree hex corner turns through 60 degrees.
-static func arcs(paths: Array[PackedVector2Array], divisions: int, trim: float) -> Dictionary:
-	var targets := {}
-	var steps := maxi(1, roundi(divisions * trim))
-	for path in paths:
-		var closed := path[0] == path[-1]
-		for i in range(0 if closed else 1, path.size() - 1):
-			var corner := path[i]
-			var a := path[i - 1 if i else -2] - corner
-			var b := path[i + 1] - corner
-			var center := corner + (a + b) * (2.0 * trim)
-			var radius := corner + a * trim - center
-			var angle := radius.angle_to(corner + b * trim - center)
-			for j in range(-steps, steps + 1):
-				var source := corner + (a if j < 0 else b) * (float(absi(j)) / divisions)
-				var id := key(Vector3(source.x, 0, source.y))
-				targets[id] = center + radius.rotated(angle * (0.5 + 0.5 * j / steps))
-	return targets
-
-
 static func deform(vertices: PackedVector3Array, targets: Dictionary) -> PackedVector3Array:
 	var result := vertices.duplicate()
 	for i in vertices.size():
@@ -94,19 +73,42 @@ static func water_fan(vertices: PackedVector3Array, divisions: int) -> PackedVec
 	return result
 
 
-# Sample every alternative against the same B1 subdivisions.
-static func sample_targets(paths: Array[PackedVector2Array], divisions: int, sampler: Callable) -> Dictionary:
+# Limit drift by the clearance to nonadjacent sections of this coast.
+static func clearance(curve: PackedVector2Array, i: int, divisions: int) -> float:
+	var gap := 0.8
+	for j in curve.size() - 1:
+		var steps := absi(i - j)
+		if curve[0] == curve[-1]:
+			steps = mini(steps, curve.size() - 1 - steps)
+		if steps <= 2 * divisions:
+			continue
+		var point := Geometry2D.get_closest_point_to_segment(curve[i], curve[j], curve[j + 1])
+		gap = minf(gap, curve[i].distance_to(point))
+	return smoothstep(0.2, 0.8, gap)
+
+
+static func sample_targets(paths: Array[PackedVector2Array], divisions: int, amplitude: float) -> Dictionary:
+	var noise := FastNoiseLite.new()
+	noise.seed = 202
+	noise.frequency = 1.45
+	noise.fractal_octaves = 2
 	var targets := {}
 	for path in paths:
-		var curve: PackedVector2Array = sampler.call(path, divisions)
+		var curve := chaikin(path, divisions)
 		for edge in path.size() - 1:
 			for j in divisions:
 				var p := path[edge].lerp(path[edge + 1], float(j) / divisions)
-				targets[key(Vector3(p.x, 0, p.y))] = curve[edge * divisions + j]
+				var i := edge * divisions + j
+				var sample := curve[i]
+				if amplitude > 0.0 and (i > 0 or path[0] == path[-1]):
+					var tangent := curve[i + 1] - curve[i - 1 if i else -2]
+					var shift := amplitude * noise.get_noise_2dv(sample) * clearance(curve, i, divisions)
+					sample += tangent.normalized().orthogonal() * shift
+				targets[key(Vector3(p.x, 0, p.y))] = sample
 	return targets
 
 
-static func chaikin(path: PackedVector2Array, divisions: int, passes: int) -> PackedVector2Array:
+static func chaikin(path: PackedVector2Array, divisions: int) -> PackedVector2Array:
 	# Carry the original edge parameter in z through each corner cut.
 	var closed := path[0] == path[-1]
 	var edges := path.size() - 1
@@ -114,7 +116,7 @@ static func chaikin(path: PackedVector2Array, divisions: int, passes: int) -> Pa
 	for i in range(-1 if closed else 0, edges + (2 if closed else 1)):
 		var p := path[posmod(i, edges) if closed else i]
 		points.append(Vector3(p.x, p.y, i))
-	for step in passes:
+	for step in 2:
 		var cut := PackedVector3Array([points[0]])
 		for i in points.size() - 1:
 			cut.append(points[i].lerp(points[i + 1], 0.25))
@@ -123,9 +125,7 @@ static func chaikin(path: PackedVector2Array, divisions: int, passes: int) -> Pa
 		points = cut
 
 	# Include the actual cut points on the six-division Caribbean mesh.
-	var knots := [0.0, 0.125, 0.25, 0.5, 0.75, 0.875]
-	if passes == 2:
-		knots = [0.0, 0.125, 0.375, 0.5, 0.625, 0.875]
+	var knots := [0.0, 0.125, 0.375, 0.5, 0.625, 0.875]
 	var result := PackedVector2Array()
 	var segment := 0
 	for i in edges * divisions + 1:
@@ -138,107 +138,4 @@ static func chaikin(path: PackedVector2Array, divisions: int, passes: int) -> Pa
 		var b := points[segment + 1]
 		var sample := a.lerp(b, inverse_lerp(a.z, b.z, t))
 		result.append(Vector2(sample.x, sample.y))
-	return result
-
-
-static func catmull_rom(path: PackedVector2Array, divisions: int) -> PackedVector2Array:
-	var edges := path.size() - 1
-	if edges < 1:
-		return path.duplicate()
-
-	var closed := path[0] == path[-1]
-	var samples := PackedVector2Array()
-	for i in edges:
-		var a := path[i]
-		var b := path[i + 1]
-		var before := path[i - 1] if i > 0 else (path[-2] if closed else a * 2.0 - b)
-		var after := path[i + 2] if i + 1 < edges else (path[1] if closed else b * 2.0 - a)
-
-		# Centripetal knot intervals are the square roots of chord lengths.
-		var left := sqrt(before.distance_to(a))
-		var span := sqrt(a.distance_to(b))
-		var right := sqrt(b.distance_to(after))
-		var start_tangent := Vector2.ZERO
-		var end_tangent := Vector2.ZERO
-		if left > 0.0 and span > 0.0:
-			start_tangent = (a - before) * (span / left) + (b - a)
-			start_tangent -= (b - before) * (span / (left + span))
-		if right > 0.0 and span > 0.0:
-			end_tangent = (b - a) + (after - b) * (span / right)
-			end_tangent -= (after - a) * (span / (span + right))
-
-		samples.append(a)
-		for j in range(1, divisions):
-			var t := float(j) / divisions
-			var u := 1.0 - t
-			var point := a.lerp(b, t * t * (3.0 - 2.0 * t))
-			point += t * u * (u * start_tangent - t * end_tangent)
-			samples.append(point)
-	samples.append(path[-1])
-	return samples
-
-
-# Convolve the signed distance with a circular kernel. Its support, including
-# the contour displacement, fits inside the three neighboring hex edges.
-static func smooth_field(path: PackedVector2Array, divisions: int) -> PackedVector2Array:
-	var edges := path.size() - 1
-	var closed := path[0] == path[-1]
-	var normals := PackedVector2Array()
-	for i in edges:
-		normals.append((path[i + 1] - path[i]).orthogonal().normalized())
-
-	var kernel := PackedVector2Array()
-	for k in 12:
-		kernel.append(Vector2.from_angle(k * TAU / 12.0) * 0.16)
-
-	var result := PackedVector2Array()
-	for i in edges:
-		var previous := posmod(i - 1, edges)
-		var following := (i + 1) % edges
-		var first := -1 if closed or i > 0 else 0
-		var last := 1 if closed or i + 1 < edges else 0
-		var start_normal := (normals[previous] + normals[i]).normalized() if first < 0 else normals[i]
-		var end_normal := (normals[i] + normals[following]).normalized() if last > 0 else normals[i]
-		for j in divisions:
-			var source := path[i].lerp(path[i + 1], float(j) / divisions)
-			if not closed and i == 0 and j == 0:
-				result.append(source)
-				continue
-
-			var direction := start_normal if j == 0 else normals[i]
-			var shift := 0.0
-			# Project onto the zero contour using the mean directional derivative.
-			for iteration in 3:
-				var value := 0.0
-				var slope := 0.0
-				for offset in kernel:
-					var point := source + direction * shift + offset
-					var nearest := Vector2.ZERO
-					var distance_squared := INF
-					var normal := Vector2.ZERO
-					for neighbor in range(first, last + 1):
-						var edge := posmod(i + neighbor, edges)
-						var a := path[edge]
-						var b := path[edge + 1]
-						var closest := Geometry2D.get_closest_point_to_segment(point, a, b)
-						var delta := point - closest
-						var candidate := delta.length_squared()
-						if candidate < distance_squared:
-							distance_squared = candidate
-							nearest = delta
-							normal = normals[edge]
-							# At a shared vertex the bisector determines the sign.
-							if closest == path[i]:
-								normal = start_normal
-							elif closest == path[i + 1]:
-								normal = end_normal
-					var distance := sqrt(distance_squared)
-					var side := -1.0 if nearest.dot(normal) < 0.0 else 1.0
-					value += side * distance
-					slope += side * nearest.dot(direction) / distance if distance > 0.0 else normal.dot(direction)
-				if absf(value) < 0.00001 or slope <= 0.0:
-					break
-				shift = clampf(shift - value / slope, -0.06, 0.06)
-			result.append(source + direction * shift)
-	result.append(result[0] if closed else path[-1])
 	return result
