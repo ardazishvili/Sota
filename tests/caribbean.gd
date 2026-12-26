@@ -1,6 +1,7 @@
 # Run with Godot --headless --path project --script ../tests/caribbean.gd
 extends SceneTree
 
+const Segments := preload("res://demo_terrain/caribbean/segments.gd")
 const Shoreline := preload("res://demo_terrain/caribbean/shoreline.gd")
 
 
@@ -26,8 +27,10 @@ func _check() -> void:
 					count += 1
 		assert(count == 2) # The third incident tile lies outside the map.
 
+	_check_segments()
 	_check_previews(scene, grid, coast)
 	_check_profiles(scene, grid, coast)
+	_check_generated(scene, grid, coast)
 	assert(scene.beach_width(5.2) > scene.beach_width(8.7))
 	assert(scene.beach_width(7.3) < 0.05 and scene.beach_width(8.7) > 0.5)
 
@@ -160,3 +163,100 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	assert(scene.rock_weight(Vector2(5.2, 5.0)) == 0.0)
 	assert(scene.rock_weight(Vector2(8.7, 6.5)) == 0.0)
 	print("B9 profile peaks near headland (sand, rock, mixed): ", peaks)
+
+
+func _check_segments() -> void:
+	var playa := Vector2(2, 8)
+	var cliff := Vector2(1, 3)
+	var width := Vector2(0.3, 1.0)
+	var height := Vector2(0.4, 0.9)
+	var exposure := func(offset: float) -> float: return sin(TAU * offset / 32.0)
+	for closed: bool in [false, true]:
+		var layout := Segments.new()
+		layout.generate(32.0, closed, 202, playa, cliff, width, height, 0.3, exposure)
+		var original := layout.runs.duplicate(true)
+		assert(original.size() >= 2)
+		var end := 0.0
+		for i in original.size():
+			var run: Dictionary = original[i]
+			var limits := cliff if run.rock else playa
+			assert(is_equal_approx(run.start, end))
+			assert(run.length >= limits.x - 0.00001 and run.length <= limits.y + 0.00001)
+			if i > 0:
+				assert(run.rock != original[i - 1].rock)
+				var blend := layout.sample(layout.phase + end)
+				assert(blend.y > 0.0 and blend.y < 1.0)
+			var middle := layout.sample(layout.phase + end + run.length * 0.5)
+			if run.rock:
+				assert(middle.y == 1.0 and is_equal_approx(middle.z, run.height))
+				assert(run.height >= height.x - 0.00001 and run.height <= height.y + 0.00001)
+			else:
+				assert(middle.y == 0.0 and is_equal_approx(middle.x, run.width))
+				assert(run.width >= width.x - 0.00001 and run.width <= width.y + 0.00001)
+			end += run.length
+		assert(is_equal_approx(end, 32.0))
+		if closed:
+			assert(original[0].rock != original[-1].rock)
+			var seam := layout.sample(layout.phase)
+			assert(seam.y > 0.0 and seam.y < 1.0)
+			for offset: float in [-0.05, 0.0, 0.05]:
+				assert(layout.sample(offset).is_equal_approx(layout.sample(32.0 + offset)))
+		else:
+			assert(layout.sample(0.0).y == float(original[0].rock))
+			assert(layout.sample(32.0).y == float(original[-1].rock))
+
+		layout.generate(32.0, closed, 202, playa, cliff, width, height, 0.3, exposure)
+		assert(layout.runs == original)
+		layout.generate(32.0, closed, 203, playa, cliff, width, height, 0.3, exposure)
+		assert(layout.runs != original)
+		layout.generate(0.5, closed, 202, playa, cliff, width, height, 0.3, exposure)
+		assert(layout.fallback and layout.runs.size() == 1)
+		assert(layout.runs[0].start == 0.0 and layout.runs[0].length == 0.5)
+		assert(layout.sample(0.0).is_equal_approx(layout.sample(0.5)))
+		layout.generate(0.3, closed, 202, Vector2(0.1, 0.1), Vector2(0.2, 0.2),
+				width, height, 0.3, exposure)
+		assert(not layout.fallback and layout.runs.size() == 2)
+
+
+func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Array) -> void:
+	var water := grid.get_water_feature_preview()
+	var drainage := grid.get_drainage_preview()
+	var surface: PackedVector3Array = grid.get_render_geometry().water_vertices
+	var authored := _land_vertices(scene)
+	assert(scene.layout == scene.Layout.AUTHORED)
+	scene.layout = scene.Layout.PROCEDURAL
+	var generated := _land_vertices(scene)
+	assert(generated != authored)
+	var length := 0.0
+	for run in scene.segments.runs:
+		length += run.length
+	assert(is_equal_approx(length * grid.get_diameter(), scene._coast.get_baked_length()))
+	_check_geometry(scene, grid, coast, grid.get_divisions())
+	scene.shoreline_seed = 203
+	assert(generated != _land_vertices(scene))
+	scene.shoreline_seed = 202
+	assert(generated == _land_vertices(scene))
+	scene.playa_length = Vector2(3.0, 2.0)
+	scene.cliff_length = Vector2(0.75, 1.5)
+	scene.playa_width = Vector2(0.45, 0.45)
+	scene.cliff_height_range = Vector2(0.6, 0.6)
+	scene.transition_length = 1.5
+	assert(not scene.segments.fallback)
+	for run in scene.segments.runs:
+		var bounds: Vector2 = scene.cliff_length if run.rock else scene.playa_length
+		assert(run.length >= bounds.x - 0.00001 and run.length <= bounds.y + 0.00001)
+		assert(is_equal_approx(run.width, 0.45) and is_equal_approx(run.height, 0.6))
+	_check_geometry(scene, grid, coast, grid.get_divisions())
+	assert(grid.get_render_geometry().water_vertices == surface)
+	assert(grid.get_water_feature_preview() == water)
+	assert(grid.get_drainage_preview() == drainage)
+	scene.layout = scene.Layout.AUTHORED
+	assert(_land_vertices(scene) == authored)
+	print("B10.1 passed: seeded runs, Inspector settings, water levels and authored restoration")
+
+
+func _land_vertices(scene) -> PackedVector3Array:
+	var vertices := PackedVector3Array()
+	for tile: MeshInstance3D in scene._land:
+		vertices.append_array(tile.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX])
+	return vertices
