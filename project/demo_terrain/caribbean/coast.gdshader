@@ -7,9 +7,9 @@ uniform vec3 hill : source_color = vec3(0.15, 0.49, 0.28);
 uniform vec3 limestone : source_color = vec3(0.75, 0.68, 0.55);
 uniform vec2 ground_offset = vec2(0.0);
 uniform sampler2D ground_noise : repeat_enable, filter_linear_mipmap_anisotropic;
-uniform vec3 new_growth : source_color = vec3(0.69, 0.82, 0.30);
-uniform vec3 dry_grass : source_color = vec3(0.86, 0.74, 0.39);
-uniform vec3 soil : source_color = vec3(0.61, 0.40, 0.24);
+uniform vec3 new_growth : source_color = vec3(0.64, 0.80, 0.33);
+uniform vec3 dry_grass : source_color = vec3(0.86, 0.76, 0.45);
+uniform vec3 soil : source_color = vec3(0.60, 0.43, 0.24);
 varying vec3 terrain;
 
 void vertex() {
@@ -22,29 +22,30 @@ void fragment() {
 	float relief = smoothstep(0.07, 0.55, terrain.y);
 	// Sample in terrain space so patches continue across tile boundaries.
 	vec2 p = terrain.xz + ground_offset;
-	float patches = texture(ground_noise, p * 0.105).r;
+	float broad = texture(ground_noise, p * 0.047).r;
+	float patches = texture(ground_noise, p * 0.16).r;
 	float flecks = texture(ground_noise, p * 0.67).r - 0.5;
-	float moisture = patches + 0.26 * flecks + 0.14 * (relief - 0.5);
+	float moisture = mix(broad, patches, 0.32) + 0.22 * flecks + 0.22 * (relief - 0.42);
 	vec3 ground = mix(new_growth, grass, smoothstep(0.31, 0.53, moisture));
-	ground = mix(ground, hill, smoothstep(0.47, 0.78, moisture));
-	ground = mix(ground, dry_grass, 0.82 * (1.0 - smoothstep(0.17, 0.34, moisture)));
+	ground = mix(ground, hill, smoothstep(0.39, 0.78, moisture));
+	ground = mix(ground, dry_grass, 0.84 * (1.0 - smoothstep(0.16, 0.33, moisture)));
 	ground *= 1.0 + 0.16 * flecks;
 	// Dry openings expose earth inland and windblown sand near the beach.
 	vec2 across = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p;
 	float erosion = texture(ground_noise, across * 0.23 + vec2(0.36, 0.17)).r;
 	float grit = texture(ground_noise, across * 2.8).r;
-	float bare = smoothstep(0.67, 0.80, erosion + 0.35 * (0.46 - moisture) + 0.16 * (grit - 0.5));
+	float bare = smoothstep(0.70, 0.86, erosion + 0.35 * (0.46 - moisture) + 0.16 * (grit - 0.5));
 	float coastal = 1.0 - smoothstep(0.12, 1.45, d - UV.y);
 	vec3 earth = mix(soil, sand, 0.16 + 0.65 * coastal);
-	ground = mix(ground, earth * (0.8 + 0.38 * grit), 0.9 * bare);
+	ground = mix(ground, earth * (0.8 + 0.38 * grit), 0.75 * bare);
 
 	// Small pale outcrops cluster on slopes and around exposed rock.
 	vec3 up = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
 	float slope = smoothstep(0.04, 0.32, 1.0 - up.y);
 	float ledges = texture(ground_noise, p * 0.38 + vec2(0.1, 0.7)).r;
-	float cluster = smoothstep(0.64, 0.83, ledges + slope * 0.23 + 0.12 * UV2.x);
+	float cluster = smoothstep(0.69, 0.89, ledges + slope * 0.23 + 0.12 * UV2.x);
 	float chips = smoothstep(0.52, 0.67, grit + 0.24 * flecks);
-	float rubble = cluster * (0.25 + 0.75 * chips);
+	float rubble = cluster * (0.23 + 0.62 * chips);
 	ground = mix(ground, limestone * (0.67 + 0.54 * grit), rubble);
 	// Break up the back of the beach without pushing grass into the wash.
 	float fringe = 0.34 * (erosion - 0.5) + 0.31 * flecks + 0.14 * (grit - 0.5);
@@ -61,7 +62,8 @@ void fragment() {
 	float strata = smoothstep(-0.88, -0.55, sin(layer));
 	vec3 stone = limestone * (0.76 + 0.22 * strata + 0.17 * UV2.y);
 	stone *= mix(0.5, 1.0, dry);
-	float bluff = UV2.x * (1.0 - smoothstep(0.19, 0.48, d + UV2.y * 0.09));
+	float face = 1.0 - smoothstep(0.19, 0.48, d + UV2.y * 0.09);
+	float bluff = UV2.x * max(face, slope * (1.0 - smoothstep(0.4, 0.8, d)));
 	// Mipmaps filter the small grain as the camera pulls back.
 	float grain = texture(ground_noise, p * 7.3).r - 0.5;
 	float detail = 0.55 * (grit - 0.5) + 0.45 * grain;
