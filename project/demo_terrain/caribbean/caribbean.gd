@@ -35,6 +35,12 @@ enum Profile { SAND, ROCK, MIXED }
 		if is_node_ready():
 			_preview()
 
+@export_range(0.55, 1.0, 0.01) var cliff_height := 0.70:
+	set(value):
+		cliff_height = value
+		if is_node_ready():
+			_preview()
+
 var _land := {}
 var _water_side: Vector2
 var _water := PackedVector3Array()
@@ -81,6 +87,11 @@ func preview_targets() -> Dictionary:
 
 
 func _preview() -> void:
+	# The preview is authored for the six-ring, six-division Caribbean grid.
+	# Editing the native grid directly can replace its internal mesh nodes.
+	if terrain.get_divisions() != 6 or _land.is_empty() or not is_instance_valid(_land.keys()[0]):
+		push_warning("Reload the Caribbean scene after changing the native grid layout.")
+		return
 	var targets := preview_targets()
 	var coast := Curve2D.new()
 	for point: Vector2 in targets.values():
@@ -114,7 +125,7 @@ func _preview() -> void:
 			beach.append(Vector2(uv.x, uv.y))
 			rock.append(Vector2(uv.z, uv.w))
 			var sand := Shoreline.height(uv.x, uv.y, level, vertex.y)
-			var ledge := level + (0.89 + 0.19 * uv.w) * smoothstep(0.0, 0.14, uv.x)
+			var ledge := level + (cliff_height + 0.19 * uv.w) * smoothstep(0.0, 0.14, uv.x)
 			var cliff := lerpf(ledge, vertex.y, smoothstep(0.26, 0.94, uv.x))
 			vertices[i].y = lerpf(sand, cliff, uv.z)
 		arrays[Mesh.ARRAY_TEX_UV2] = rock
@@ -138,16 +149,20 @@ func _preview() -> void:
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _surface(Shoreline.slope(coast.get_baked_points(), level, _water_side))
+	banks.mesh = _surface(Shoreline.slope(coast.get_baked_points(), level, _water_side), true)
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	ocean.mesh = _surface(Shoreline.deform(_water, targets))
 
 
-func _surface(vertices: PackedVector3Array) -> ArrayMesh:
+func _surface(vertices: PackedVector3Array, submerged := false) -> ArrayMesh:
 	var strip := SurfaceTool.new()
 	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
 	strip.set_smooth_group(-1)
 	for vertex in vertices:
+		if submerged:
+			var point := Vector2(vertex.x, vertex.z)
+			strip.set_uv(Vector2(0.0, beach_width(point.x)))
+			strip.set_uv2(Vector2(rock_weight(point), 0.0))
 		strip.add_vertex(vertex)
 	strip.generate_normals()
 	return strip.commit()

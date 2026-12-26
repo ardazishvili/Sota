@@ -128,10 +128,15 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var drainage := grid.get_drainage_preview()
 	scene.displacement = 0.03
 	var peaks := []
+	var default_height: float = scene.cliff_height
+	scene.cliff_height = 0.89
+	_check_geometry(scene, grid, coast, grid.get_divisions())
+	scene.cliff_height = default_height
 	for profile in [scene.Profile.SAND, scene.Profile.ROCK, scene.Profile.MIXED]:
 		scene.profile = profile
 		_check_geometry(scene, grid, coast, grid.get_divisions())
 		var heights := {}
+		var normals := {}
 		var peak := 0.0
 		for tile: MeshInstance3D in scene._land:
 			var surface := tile.mesh.surface_get_arrays(0)
@@ -139,9 +144,13 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			for i in vertices.size():
 				var p := vertices[i]
 				var id := Shoreline.key(p)
+				var normal: Vector3 = surface[Mesh.ARRAY_NORMAL][i]
+				assert(normal.is_finite() and normal.y > 0.0)
 				if heights.has(id):
+					assert(normal.is_equal_approx(normals[id]))
 					assert(absf(heights[id] - p.y) < 0.0001)
 				heights[id] = p.y
+				normals[id] = normal
 				if surface[Mesh.ARRAY_TEX_UV][i].x < 0.26 and absf(p.x - 7.24) < 0.25:
 					peak = maxf(peak, p.y)
 		peaks.append(peak)
