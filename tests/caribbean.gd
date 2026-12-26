@@ -101,6 +101,7 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var sea: PackedVector3Array = ocean.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	_check_strip(scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], sea[0].y)
 	_check_winding(scene._water, sea)
+	_check_depth(scene, sea, ocean.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV])
 	for surface in [land, sea, scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]]:
 		var edges := {}
 		for i in range(0, surface.size(), 3):
@@ -122,6 +123,20 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			var c := Vector2(curve[j].x, curve[j].z)
 			var d := Vector2(curve[j + 1].x, curve[j + 1].z)
 			assert(Geometry2D.segment_intersects_segment(a, b, c, d) == null)
+
+
+func _check_depth(scene, sea: PackedVector3Array, uv: PackedVector2Array) -> void:
+	var deepest := 0.0
+	for i in sea.size():
+		var p := Vector2(sea[i].x, sea[i].z)
+		var distance := INF
+		for coast in scene.coasts:
+			distance = minf(distance, p.distance_to(coast.curve.get_closest_point(p)))
+		assert(absf(uv[i].y - distance) < 0.001)
+		assert(absf(uv[i].x + Shoreline.height(-distance, 0.0, 0.0, 0.0)) < 0.001)
+		deepest = maxf(deepest, uv[i].x)
+	if scene.coasts.size() == 1:
+		assert(deepest > 0.94) # The island fixture shortens the offshore reach.
 
 
 func _edge_key(a: Vector3, b: Vector3) -> Vector4i:

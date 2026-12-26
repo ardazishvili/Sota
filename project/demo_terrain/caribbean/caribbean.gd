@@ -285,11 +285,16 @@ func _surface(vertices: PackedVector3Array, submerged := false) -> ArrayMesh:
 	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
 	strip.set_smooth_group(-1)
 	for vertex in vertices:
+		var point := Vector2(vertex.x, vertex.z)
+		var coast := _nearest_coast(point)
 		if submerged:
-			var point := Vector2(vertex.x, vertex.z)
-			var section := _section(_nearest_coast(point), point)
+			var section := _section(coast, point)
 			strip.set_uv(Vector2(0.0, section.x))
 			strip.set_uv2(Vector2(section.y, 0.0))
+		else:
+			var distance := point.distance_to(coast.curve.get_closest_point(point))
+			var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
+			strip.set_uv(Vector2(depth, distance))
 		strip.add_vertex(vertex)
 	strip.generate_normals()
 	return strip.commit()

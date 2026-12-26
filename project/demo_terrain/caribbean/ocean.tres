@@ -1,6 +1,6 @@
-[gd_resource type="StandardMaterial3D" format=3]
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://demo_terrain/caribbean/ocean.gdshader" id="1_water"]
 
 [resource]
-shading_mode = 0
-albedo_color = Color(0.04, 0.73, 0.83, 1)
-roughness = 0.45
+shader = ExtResource("1_water")
