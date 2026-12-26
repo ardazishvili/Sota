@@ -57,11 +57,21 @@ void fragment() {
 	float dry = smoothstep(0.01, 0.14, d);
 	vec3 beach = mix(sand * vec3(0.60, 0.54, 0.46), sand, dry);
 	beach = mix(beach, mix(sand, soil, 0.24), dry * smoothstep(-0.16, 0.06, margin));
-	// Vary limestone bedding with the same relief samples as the cliff mesh.
-	float layer = terrain.y * 43.0 + terrain.x * 2.0 + UV2.y * 2.5;
-	float strata = smoothstep(-0.88, -0.55, sin(layer));
-	vec3 stone = limestone * (0.76 + 0.22 * strata + 0.17 * UV2.y);
-	stone *= mix(0.5, 1.0, dry);
+	// Stretch noise along the bedding. Vary its height and let eroded
+	// patches interrupt seams instead of tracing each ledge across the cliff.
+	float height = terrain.y + 0.095 * (ledges - 0.5) + 0.035 * flecks;
+	vec2 bedding = vec2(across.x * 0.26, height * 2.45 + across.y * 0.09);
+	float beds = texture(ground_noise, bedding).r;
+	float seam = (1.0 - smoothstep(0.27, 0.46, beds)) * smoothstep(0.25, 0.67, erosion);
+	// Vertical runoff and narrow fractures cut through the softer layers.
+	vec2 wall = p * 0.96 + vec2(0.14, -0.22) * terrain.y + 0.035 * flecks;
+	float runoff = texture(ground_noise, wall).r;
+	float cracks = 1.0 - smoothstep(0.012, 0.070, abs(runoff - 0.47));
+	float weathering = cracks * smoothstep(0.38, 0.76, patches + 0.34 * flecks);
+	vec3 stone = limestone * (0.94 + 0.17 * UV2.y + 0.23 * (beds - 0.5)
+			+ 0.29 * (runoff - 0.5) - 0.12 * seam - 0.19 * weathering);
+	float damp = 1.0 - smoothstep(0.015, 0.18 + 0.14 * (runoff - 0.5), terrain.y);
+	stone *= mix(vec3(1.0), vec3(0.54, 0.60, 0.61), damp);
 	float face = 1.0 - smoothstep(0.19, 0.48, d + UV2.y * 0.09);
 	float bluff = UV2.x * max(face, slope * (1.0 - smoothstep(0.4, 0.8, d)));
 	// Mipmaps filter the small grain as the camera pulls back.
