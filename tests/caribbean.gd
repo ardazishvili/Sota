@@ -11,6 +11,10 @@ func _initialize() -> void:
 
 func _check() -> void:
 	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
+	scene.layout = scene.Layout.AUTHORED
+	scene.shoreline_seed = 202
+	scene.minimum_cliff_length = 1
+	scene.maximum_cliff_length = 3
 	root.add_child(scene)
 	var grid: HexagonalRidgeHexGrid = scene.terrain
 	var tiles := grid.get_biome_preview_tiles()
@@ -27,6 +31,8 @@ func _check() -> void:
 					count += 1
 		assert(count == 2) # The third incident tile lies outside the map.
 
+	assert(scene._land.size() == 86)
+	_check_sea_fixture()
 	_check_segments()
 	_check_previews(scene, grid, coast)
 	_check_profiles(scene, grid, coast)
@@ -81,9 +87,12 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			samples.append(Vector3(p.x, 0, p.y))
 	samples.append(Vector3(coast[-1].x, 0, coast[-1].y))
 	var curve := Shoreline.deform(samples, targets)
-	assert(curve[0] == samples[0] and curve[-1] == samples[-1])
+	var closed := coast[0] == coast[-1]
+	if closed:
+		assert(curve[0] == curve[-1])
+	else:
+		assert(curve[0] == samples[0] and curve[-1] == samples[-1])
 	var land := PackedVector3Array()
-	assert(scene._land.size() == 86)
 	for tile: MeshInstance3D in scene._land:
 		var vertices: PackedVector3Array = tile.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		land.append_array(vertices)
@@ -104,6 +113,8 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		var b := Vector2(curve[i + 1].x, curve[i + 1].z)
 		assert(a.distance_to(b) > 0.001)
 		for j in range(i + 2, curve.size() - 1):
+			if closed and i == 0 and j == curve.size() - 2:
+				continue
 			var c := Vector2(curve[j].x, curve[j].z)
 			var d := Vector2(curve[j + 1].x, curve[j + 1].z)
 			assert(Geometry2D.segment_intersects_segment(a, b, c, d) == null)
@@ -236,9 +247,9 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	var generated := _land_vertices(scene)
 	assert(generated != authored)
 	var length := 0.0
-	for run in scene.segments.runs:
+	for run in scene.coasts[0].segments.runs:
 		length += run.length
-	assert(is_equal_approx(length * grid.get_diameter(), scene._coast.get_baked_length()))
+	assert(is_equal_approx(length * grid.get_diameter(), scene.coasts[0].curve.get_baked_length()))
 	_check_geometry(scene, grid, coast, grid.get_divisions())
 	scene.shoreline_seed = 203
 	assert(generated != _land_vertices(scene))
@@ -258,8 +269,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	scene.minimum_playa_width = 0.45
 	scene.maximum_playa_width = 0.45
 	scene.transition_length = 1.5
-	assert(not scene.segments.fallback)
-	for run in scene.segments.runs:
+	assert(not scene.coasts[0].segments.fallback)
+	for run in scene.coasts[0].segments.runs:
 		var bounds := Vector2(1, 1) if run.rock else Vector2(2, 3)
 		assert(run.length >= bounds.x - 0.00001 and run.length <= bounds.y + 0.00001)
 		assert(is_equal_approx(run.width, 0.45) and is_equal_approx(run.height, 0.6))
@@ -303,3 +314,65 @@ func _crest_heights(scene) -> Array[float]:
 				heights.append(surface[Mesh.ARRAY_VERTEX][i].y)
 	assert(not heights.is_empty())
 	return heights
+
+
+func _tile_center(tile: Array) -> Vector2:
+	var center := Vector2.ZERO
+	for corner: Vector3 in tile[1]:
+		center += Vector2(corner.x, corner.z)
+	return center / tile[1].size()
+
+
+func _covered(point: Vector2, triangles: PackedVector3Array) -> bool:
+	for i in range(0, triangles.size(), 3):
+		var a := triangles[i]
+		var b := triangles[i + 1]
+		var c := triangles[i + 2]
+		if Geometry2D.is_point_in_polygon(point, PackedVector2Array([
+				Vector2(a.x, a.z), Vector2(b.x, b.z), Vector2(c.x, c.z)])):
+			return true
+	return false
+
+
+func _check_sea_fixture() -> void:
+	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
+	# Extend the sea inland by two tiles and surround one offshore tile with water.
+	scene.rows[5] = "PPPPPWPPPPPP"
+	scene.rows[6] = "PPPPPPWPPPPPP"
+	scene.rows[10] = "WWWWPWWWW"
+	root.add_child(scene)
+	var grid: HexagonalRidgeHexGrid = scene.terrain
+	var water := grid.get_water_feature_preview()
+	var drainage := grid.get_drainage_preview()
+	var geometry := grid.get_render_geometry()
+	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
+	assert(water.bodies[0].tiles.size() == 42)
+	assert(scene.coasts.size() == 2 and scene.coasts[1].closed)
+	assert(scene.outlines[1].size() == 7)
+	var tiles := grid.get_biome_preview_tiles()
+	var inlet := [50, 63, 75, 87, 97] # Inlet tip to open sea.
+	scene.displacement = 0.035
+	for mode in [scene.Layout.AUTHORED, scene.Layout.PROCEDURAL]:
+		scene.layout = mode
+		for path in scene.outlines:
+			_check_geometry(scene, grid, path, grid.get_divisions())
+		var sea: PackedVector3Array = grid.get_node("WaterSurface").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var land := _land_vertices(scene)
+		for index in [91, 107]: # Peninsula and island.
+			var center := _tile_center(tiles[index])
+			assert(_covered(center, land) and not _covered(center, sea))
+		for i in inlet.size() - 1:
+			var start := _tile_center(tiles[inlet[i]])
+			var end := _tile_center(tiles[inlet[i + 1]])
+			for step in 7:
+				var point := start.lerp(end, step / 6.0)
+				assert(_covered(point, sea))
+				for coast in scene.coasts:
+					assert(point.distance_to(coast.curve.get_closest_point(point)) > 0.24)
+		var strip: PackedVector3Array = scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		assert(strip.size() == water.shorelines.size() / 2 * grid.get_divisions() * 6)
+		assert(grid.get_water_feature_preview() == water)
+		assert(grid.get_drainage_preview() == drainage)
+		assert(grid.get_render_geometry().water_vertices == geometry.water_vertices)
+	print("B11 sea fixture passed: ", water.shorelines.size() / 2, " edges")
+	scene.queue_free()

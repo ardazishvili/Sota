@@ -129,14 +129,22 @@ enum Layout { AUTHORED, PROCEDURAL }
 		shoreline_seed = value
 		_refresh_segments()
 
-var segments := Segments.new()
-var _coast: Curve2D
-var _samples := PackedVector2Array()
-var _sections := PackedVector3Array()
+# Every disconnected coastline has its own distance origin and wet side.
+class Coast:
+	var curve := Curve2D.new()
+	var segments := Segments.new()
+	var samples := PackedVector2Array()
+	var sections := PackedVector3Array()
+	var water_side: Vector2
+	var closed: bool
+
+
+var rows := ROWS.duplicate()
+var coasts: Array[Coast] = []
+var _water_centers := PackedVector2Array()
 var _diameter: float
 var _bank_tops := PackedVector3Array()
 var _land := {}
-var _water_side: Vector2
 var _water := PackedVector3Array()
 var outlines: Array[PackedVector2Array]
 
@@ -145,7 +153,7 @@ var outlines: Array[PackedVector2Array]
 
 
 func _ready() -> void:
-	terrain.set_biomes("".join(ROWS), RINGS)
+	terrain.set_biomes("".join(rows), RINGS)
 	var features := terrain.get_water_feature_preview()
 	outlines = Shoreline.trace(terrain.get_biome_preview_tiles(), features.shorelines)
 	var geometry := terrain.get_render_geometry()
@@ -164,18 +172,12 @@ func _ready() -> void:
 			if vertex.y > _water[0].y:
 				tops[Shoreline.key(vertex)] = vertex
 	_bank_tops = PackedVector3Array(tops.values())
-	# Identify the wet side independent of the order of native edge pairs.
-	var midpoint := (outlines[0][0] + outlines[0][1]) * 0.5
-	var nearest := INF
-	for index: int in features.bodies[0].tiles:
-		var center: Vector3 = meshes[index].get_aabb().get_center()
-		var point := Vector2(center.x, center.z)
-		if midpoint.distance_to(point) < nearest:
-			nearest = midpoint.distance_to(point)
-			_water_side = point
 	var land_meshes := {}
 	for i in meshes.size():
-		if not features.bodies[0].tiles.has(i):
+		if features.bodies[0].tiles.has(i):
+			var center: Vector3 = meshes[i].get_aabb().get_center()
+			_water_centers.append(Vector2(center.x, center.z))
+		else:
 			land_meshes[meshes[i]] = true
 	for tile: MeshInstance3D in terrain.find_children("*", "MeshInstance3D", true, false):
 		if land_meshes.has(tile.mesh):
@@ -193,12 +195,28 @@ func _preview() -> void:
 	if terrain.get_divisions() != 6 or _land.is_empty() or not is_instance_valid(_land.keys()[0]):
 		push_warning("Reload the Caribbean scene after changing the native grid layout.")
 		return
-	var targets := preview_targets()
-	_coast = Curve2D.new()
-	for point: Vector2 in targets.values():
-		_coast.add_point(point)
-	_coast.add_point(outlines[0][-1])
-	_prepare_segments()
+	var targets := {}
+	var slopes := PackedVector3Array()
+	var level := _water[0].y
+	coasts.clear()
+	for path in outlines:
+		var coast := Coast.new()
+		coast.closed = path[0] == path[-1]
+		var samples := Shoreline.sample_targets([path], terrain.get_divisions(), displacement)
+		targets.merge(samples)
+		for point: Vector2 in samples.values():
+			coast.curve.add_point(point)
+		coast.curve.add_point(coast.curve.get_point_position(0) if coast.closed else path[-1])
+		var midpoint := (path[0] + path[1]) * 0.5
+		var nearest := INF
+		for center in _water_centers:
+			var distance := midpoint.distance_squared_to(center)
+			if distance < nearest:
+				nearest = distance
+				coast.water_side = center
+		_prepare_segments(coast)
+		coasts.append(coast)
+		slopes.append_array(Shoreline.slope(coast.curve.get_baked_points(), level, coast.water_side))
 	var coordinates := {}
 	var relief := FastNoiseLite.new()
 	relief.seed = shoreline_seed if layout == Layout.PROCEDURAL else 202
@@ -208,7 +226,6 @@ func _preview() -> void:
 	crest.fractal_octaves = 2
 	relief.frequency = 4.5
 	relief.fractal_octaves = 3
-	var level := _water[0].y
 	var surfaces := {}
 	var normals := {}
 	for tile: MeshInstance3D in _land:
@@ -223,8 +240,9 @@ func _preview() -> void:
 			var id := Shoreline.key(vertex)
 			if not coordinates.has(id):
 				var point := Vector2(vertex.x, vertex.z)
-				var distance := point.distance_to(_coast.get_closest_point(point))
-				var section := _section(point, distance)
+				var coast := _nearest_coast(point)
+				var distance := point.distance_to(coast.curve.get_closest_point(point))
+				var section := _section(coast, point, distance)
 				var roughness := relief.get_noise_2dv(point)
 				# Combine broad rises along the coast with smaller ledges.
 				var rise := crest.get_noise_2dv(point) + 0.27 * roughness
@@ -262,7 +280,7 @@ func _preview() -> void:
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _surface(Shoreline.slope(_coast.get_baked_points(), level, _water_side), true)
+	banks.mesh = _surface(slopes, true)
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	ocean.mesh = _surface(Shoreline.deform(_water, targets))
 
@@ -274,7 +292,7 @@ func _surface(vertices: PackedVector3Array, submerged := false) -> ArrayMesh:
 	for vertex in vertices:
 		if submerged:
 			var point := Vector2(vertex.x, vertex.z)
-			var section := _section(point)
+			var section := _section(_nearest_coast(point), point)
 			strip.set_uv(Vector2(0.0, section.x))
 			strip.set_uv2(Vector2(section.y, 0.0))
 		strip.add_vertex(vertex)
@@ -309,25 +327,32 @@ func _validate_property(property: Dictionary) -> void:
 		property.usage &= ~PROPERTY_USAGE_EDITOR
 
 
-func _prepare_segments() -> void:
+func _nearest_coast(point: Vector2) -> Coast:
+	var closest := coasts[0]
+	var best := INF
+	for coast in coasts:
+		var distance := point.distance_squared_to(coast.curve.get_closest_point(point))
+		if distance < best:
+			closest = coast
+			best = distance
+	return closest
+
+
+func _prepare_segments(coast: Coast) -> void:
 	if layout == Layout.PROCEDURAL:
-		segments.generate(_coast.get_baked_length() / _diameter, false, shoreline_seed,
+		coast.segments.generate(coast.curve.get_baked_length() / _diameter, coast.closed, shoreline_seed,
 				Vector2(minimum_playa_length, maximum_playa_length),
 				Vector2(minimum_cliff_length, maximum_cliff_length),
 				Vector2(minimum_playa_width, maximum_playa_width),
 				Vector2(minimum_cliff_height, maximum_cliff_height),
-				transition_length, _exposure)
-		_samples.clear()
-		_sections.clear()
-		var count := ceili(_coast.get_baked_length() * 12.0 / _diameter)
+				transition_length, _exposure.bind(coast))
+		var count := ceili(coast.curve.get_baked_length() * 12.0 / _diameter)
 		for i in count + 1:
-			var offset := i * _coast.get_baked_length() / count
-			_samples.append(_coast.sample_baked(offset))
-			_sections.append(segments.sample(offset / _diameter))
-		if segments.fallback:
+			var offset := i * coast.curve.get_baked_length() / count
+			coast.samples.append(coast.curve.sample_baked(offset))
+			coast.sections.append(coast.segments.sample(offset / _diameter))
+		if coast.segments.fallback:
 			push_warning("Shoreline length cannot fit the specified ranges. Using one continuous profile.")
-	else:
-		segments = Segments.new()
 
 
 func _refresh_segments() -> void:
@@ -335,21 +360,21 @@ func _refresh_segments() -> void:
 		_preview()
 
 
-func _section(point: Vector2, distance := 0.0) -> Vector3:
+func _section(coast: Coast, point: Vector2, distance := 0.0) -> Vector3:
 	if layout == Layout.AUTHORED:
 		return Vector3(beach_width(point.x), rock_weight(point), cliff_height)
-	var sample := segments.sample(_coast.get_closest_offset(point) / _diameter)
+	var sample := coast.segments.sample(coast.curve.get_closest_offset(point) / _diameter)
 	# Inside a headland the closest point can jump between opposite banks.
 	# Broaden the blend inland without moving the shoreline boundaries.
 	if distance > 0.0 and distance < maxf(0.94, maximum_playa_width * _diameter + 0.36):
 		var radius := 1.65 * distance + 0.12 * _diameter
 		var weighted := Vector3.ZERO
 		var total := 0.0
-		for i in _samples.size():
-			var d2 := point.distance_squared_to(_samples[i])
+		for i in coast.samples.size():
+			var d2 := point.distance_squared_to(coast.samples[i])
 			if d2 < radius * radius:
 				var weight := 1.0 - d2 / (radius * radius)
-				weighted += _sections[i] * weight * weight
+				weighted += coast.sections[i] * weight * weight
 				total += weight * weight
 		if total > 0.0:
 			sample = sample.lerp(weighted / total, smoothstep(0.0, 0.22 * _diameter, distance))
@@ -359,15 +384,16 @@ func _section(point: Vector2, distance := 0.0) -> Vector3:
 
 # Compare the coast to a chord spanning two tiles. A protrusion toward
 # water favors rock, as does a high native bank above the water surface.
-func _exposure(offset: float) -> float:
+func _exposure(offset: float, coast: Coast) -> float:
 	var t := offset * _diameter
-	var radius := minf(_diameter, minf(t, _coast.get_baked_length() - t))
-	var point := _coast.sample_baked(t)
-	var a := _coast.sample_baked(t - radius)
-	var b := _coast.sample_baked(t + radius)
-	var first := _coast.get_point_position(0)
-	var normal := (_coast.get_point_position(1) - first).orthogonal()
-	var side := signf(normal.dot(_water_side - first))
+	var length := coast.curve.get_baked_length()
+	var radius := minf(_diameter, length * 0.25) if coast.closed else minf(_diameter, minf(t, length - t))
+	var point := coast.curve.sample_baked(t)
+	var a := coast.curve.sample_baked(fposmod(t - radius, length) if coast.closed else t - radius)
+	var b := coast.curve.sample_baked(fposmod(t + radius, length) if coast.closed else t + radius)
+	var first := coast.curve.get_point_position(0)
+	var normal := (coast.curve.get_point_position(1) - first).orthogonal()
+	var side := signf(normal.dot(coast.water_side - first))
 	var outward := (b - a).normalized().orthogonal() * side
 	var bend := (point - (a + b) * 0.5).dot(outward) / _diameter
 	var nearest := INF
