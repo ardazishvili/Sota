@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://demo_terrain/caribbean/caribbean.gd" id="1_layout"]
+[ext_resource type="Shader" path="res://demo_terrain/caribbean/coast.gdshader" id="2_coast"]
+
+[sub_resource type="FastNoiseLite" id="Relief"]
+seed = 202
+frequency = 0.19
+fractal_octaves = 3
+
+[sub_resource type="ShaderMaterial" id="Land"]
+resource_local_to_scene = true
+shader = ExtResource("2_coast")
+
+[sub_resource type="Environment" id="Sky"]
+background_mode = 1
+background_color = Color(0.095, 0.16, 0.215, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.84, 0.93, 1, 1)
+ambient_light_energy = 0.58
+
+[node name="Caribbean" type="Node3D"]
+script = ExtResource("1_layout")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Sky")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-42, -38, 0)
+light_color = Color(1, 0.94, 0.82, 1)
+light_energy = 1.1
+shadow_enabled = true
+directional_shadow_max_distance = 30.0
+
+[node name="Camera3D" type="Camera3D" parent="."]
+position = Vector3(0, 12, 10)
+rotation_degrees = Vector3(-50.19443, 0, 0)
+projection = 1
+size = 8.8
+far = 32.0
+current = true
+
+[node name="Terrain" type="HexagonalRidgeHexGrid" parent="."]
+position = Vector3(-5.196152, 0, -4.5)
+scale = Vector3(1, 0.70, 1)
+_smooth_normals = true
+biomes_plain_hill_gain = 0.65
+noise_plain_hill = SubResource("Relief")
+shore_banks_enabled = true
+_divisions = 6
+_size = 6
+
+[node name="Banks" type="MeshInstance3D" parent="."]
+position = Vector3(-5.196152, 0, -4.5)
+scale = Vector3(1, 0.70, 1)
+material_override = SubResource("Land")
