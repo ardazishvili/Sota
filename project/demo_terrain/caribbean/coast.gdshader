@@ -1,19 +1,29 @@
 shader_type spatial;
 
-uniform vec3 sand : source_color = vec3(0.99, 0.88, 0.65);
+uniform vec3 sand : source_color = vec3(1.0, 0.93, 0.76);
 uniform vec3 grass : source_color = vec3(0.54, 0.75, 0.32);
 uniform vec3 hill : source_color = vec3(0.15, 0.49, 0.28);
-varying vec3 ground_color;
+uniform vec3 limestone : source_color = vec3(0.75, 0.68, 0.55);
+varying vec3 terrain;
 
 void vertex() {
-	// Distance and width share terrain units across neighboring tiles.
-	float cover = smoothstep(UV.y - 0.08, UV.y + 0.12, UV.x);
-	float relief = smoothstep(0.07, 0.55, VERTEX.y);
-	vec3 wet = mix(sand * vec3(0.61, 0.58, 0.54), sand, smoothstep(0.01, 0.15, UV.x));
-	ground_color = mix(wet, mix(grass, hill, relief), cover);
+	terrain = VERTEX;
 }
 
 void fragment() {
-	ALBEDO = ground_color;
-	ROUGHNESS = 0.92;
+	// UV carries distance from the waterline and local beach width.
+	float d = UV.x;
+	float cover = smoothstep(UV.y - 0.08, UV.y + 0.12, d);
+	float relief = smoothstep(0.07, 0.55, terrain.y);
+	vec3 ground = mix(grass, hill, relief);
+	float dry = smoothstep(0.01, 0.14, d);
+	vec3 beach = mix(sand * vec3(0.60, 0.54, 0.46), sand, dry);
+	// Vary limestone bedding with the same relief samples as the cliff mesh.
+	float layer = terrain.y * 43.0 + terrain.x * 2.0 + UV2.y * 2.5;
+	float strata = smoothstep(-0.88, -0.55, sin(layer));
+	vec3 stone = limestone * (0.76 + 0.22 * strata + 0.17 * UV2.y);
+	stone *= mix(0.5, 1.0, dry);
+	float bluff = UV2.x * (1.0 - smoothstep(0.19, 0.48, d + UV2.y * 0.09));
+	ALBEDO = mix(mix(beach, ground, cover), stone, bluff);
+	ROUGHNESS = mix(0.56, 0.92, dry);
 }

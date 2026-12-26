@@ -27,6 +27,7 @@ func _check() -> void:
 		assert(count == 2) # The third incident tile lies outside the map.
 
 	_check_previews(scene, grid, coast)
+	_check_profiles(scene, grid, coast)
 	assert(scene.beach_width(5.2) > scene.beach_width(8.7))
 	assert(scene.beach_width(7.3) < 0.05 and scene.beach_width(8.7) > 0.5)
 
@@ -120,3 +121,33 @@ func _check_strip(strip: PackedVector3Array, level: float) -> void:
 		assert((b - a).cross(c - a).y < 0.0)
 		assert(is_equal_approx(maxf(a.y, maxf(b.y, c.y)), level))
 		assert(minf(a.y, minf(b.y, c.y)) < level)
+
+
+func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Array) -> void:
+	var water := grid.get_water_feature_preview()
+	var drainage := grid.get_drainage_preview()
+	scene.displacement = 0.03
+	var peaks := []
+	for profile in [scene.Profile.SAND, scene.Profile.ROCK, scene.Profile.MIXED]:
+		scene.profile = profile
+		_check_geometry(scene, grid, coast, grid.get_divisions())
+		var heights := {}
+		var peak := 0.0
+		for tile: MeshInstance3D in scene._land:
+			var surface := tile.mesh.surface_get_arrays(0)
+			var vertices: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+			for i in vertices.size():
+				var p := vertices[i]
+				var id := Shoreline.key(p)
+				if heights.has(id):
+					assert(absf(heights[id] - p.y) < 0.0001)
+				heights[id] = p.y
+				if surface[Mesh.ARRAY_TEX_UV][i].x < 0.26 and absf(p.x - 7.24) < 0.25:
+					peak = maxf(peak, p.y)
+		peaks.append(peak)
+		assert(grid.get_water_feature_preview() == water)
+		assert(grid.get_drainage_preview() == drainage)
+	assert(peaks[2] > peaks[0] + 0.35 and peaks[1] >= peaks[2])
+	assert(scene.rock_weight(Vector2(5.2, 5.0)) == 0.0)
+	assert(scene.rock_weight(Vector2(8.7, 6.5)) == 0.0)
+	print("B9 profile peaks near headland (sand, rock, mixed): ", peaks)

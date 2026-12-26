@@ -27,6 +27,14 @@ const ROWS := [
 		if is_node_ready():
 			_preview()
 
+enum Profile { SAND, ROCK, MIXED }
+
+@export var profile := Profile.MIXED:
+	set(value):
+		profile = value
+		if is_node_ready():
+			_preview()
+
 var _land := {}
 var _water_side: Vector2
 var _water := PackedVector3Array()
@@ -79,6 +87,10 @@ func _preview() -> void:
 		coast.add_point(point)
 	coast.add_point(outlines[0][-1])
 	var coordinates := {}
+	var relief := FastNoiseLite.new()
+	relief.seed = 202
+	relief.frequency = 4.5
+	relief.fractal_octaves = 3
 	var level := _water[0].y
 	var surfaces := {}
 	var normals := {}
@@ -88,16 +100,24 @@ func _preview() -> void:
 		arrays.resize(Mesh.ARRAY_MAX)
 		var vertices := Shoreline.deform(original.get_vertices(), targets)
 		var beach := PackedVector2Array()
+		var rock := PackedVector2Array()
 		for i in vertices.size():
 			var vertex := vertices[i]
 			var id := Shoreline.key(vertex)
 			if not coordinates.has(id):
 				var point := Vector2(vertex.x, vertex.z)
 				var distance := point.distance_to(coast.get_closest_point(point))
-				coordinates[id] = Vector2(distance, beach_width(point.x))
-			var uv: Vector2 = coordinates[id]
-			beach.append(uv)
-			vertices[i].y = Shoreline.height(uv.x, uv.y, level, vertex.y)
+				var amount := rock_weight(point)
+				var roughness := relief.get_noise_2dv(point)
+				coordinates[id] = Vector4(distance, beach_width(point.x), amount, roughness)
+			var uv: Vector4 = coordinates[id]
+			beach.append(Vector2(uv.x, uv.y))
+			rock.append(Vector2(uv.z, uv.w))
+			var sand := Shoreline.height(uv.x, uv.y, level, vertex.y)
+			var ledge := level + (0.89 + 0.19 * uv.w) * smoothstep(0.0, 0.14, uv.x)
+			var cliff := lerpf(ledge, vertex.y, smoothstep(0.26, 0.94, uv.x))
+			vertices[i].y = lerpf(sand, cliff, uv.z)
+		arrays[Mesh.ARRAY_TEX_UV2] = rock
 		arrays[Mesh.ARRAY_TEX_UV] = beach
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		surfaces[tile] = arrays
@@ -138,3 +158,14 @@ static func beach_width(x: float) -> float:
 	var main := smoothstep(1.3, 4.7, x) * (1.0 - smoothstep(5.85, 7.12, x))
 	var east := smoothstep(7.5, 8.25, x) * (1.0 - smoothstep(9.3, 10.1, x))
 	return 0.045 + 0.83 * main + 0.48 * east
+
+
+func rock_weight(point: Vector2) -> float:
+	match profile:
+		Profile.ROCK:
+			return 1.0
+		Profile.SAND:
+			return 0.0
+	# Follow the bend of the eastern spur, tapering into both beaches.
+	var axis := 7.24 + 0.32 * (point.y - 5.5)
+	return 1.0 - smoothstep(0.32, 0.93, absf(point.x - axis))
