@@ -5,6 +5,7 @@ uniform vec3 sand : source_color = vec3(1.0, 0.93, 0.76);
 uniform vec3 grass : source_color = vec3(0.54, 0.75, 0.32);
 uniform vec3 hill : source_color = vec3(0.15, 0.49, 0.28);
 uniform vec3 limestone : source_color = vec3(0.75, 0.68, 0.55);
+uniform vec2 ground_offset = vec2(0.0);
 uniform sampler2D ground_noise : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 new_growth : source_color = vec3(0.69, 0.82, 0.30);
 uniform vec3 dry_grass : source_color = vec3(0.86, 0.74, 0.39);
@@ -20,7 +21,7 @@ void fragment() {
 	float d = UV.x;
 	float relief = smoothstep(0.07, 0.55, terrain.y);
 	// Sample in terrain space so patches continue across tile boundaries.
-	vec2 p = terrain.xz;
+	vec2 p = terrain.xz + ground_offset;
 	float patches = texture(ground_noise, p * 0.105).r;
 	float flecks = texture(ground_noise, p * 0.67).r - 0.5;
 	float moisture = patches + 0.26 * flecks + 0.14 * (relief - 0.5);
@@ -61,8 +62,15 @@ void fragment() {
 	vec3 stone = limestone * (0.76 + 0.22 * strata + 0.17 * UV2.y);
 	stone *= mix(0.5, 1.0, dry);
 	float bluff = UV2.x * (1.0 - smoothstep(0.19, 0.48, d + UV2.y * 0.09));
+	// Mipmaps filter the small grain as the camera pulls back.
+	float grain = texture(ground_noise, p * 7.3).r - 0.5;
+	float detail = 0.55 * (grit - 0.5) + 0.45 * grain;
+	ground *= 1.0 + 0.44 * detail;
+	beach *= 1.0 + 0.17 * detail * dry;
+	stone *= 1.0 + 0.16 * detail;
 	ALBEDO = mix(mix(beach, ground, cover), stone, bluff);
-	ROUGHNESS = mix(0.56, 0.92, dry);
+	float rough = mix(0.83, 0.93, cover) - 0.13 * max(rubble * cover, bluff);
+	ROUGHNESS = mix(0.56, clamp(rough + 0.16 * detail, 0.6, 1.0), dry);
 	if (effects && d < 0.23 && wave_height > 0.0) {
 		// A thin wash retreats over wet sand without moving the terrain.
 		float reach = swash_reach(terrain.xz);

@@ -322,6 +322,13 @@ func _preview() -> void:
 	var coordinates := {}
 	var relief := FastNoiseLite.new()
 	relief.seed = shoreline_seed if layout == Layout.PROCEDURAL else 202
+	# Shift every ground layer together, independent of the water controls.
+	var offset := Vector2.ZERO
+	if relief.seed != 202:
+		var rng := RandomNumberGenerator.new()
+		rng.seed = relief.seed
+		offset = Vector2(rng.randf(), rng.randf()) * 32.0
+	banks.material_override.set_shader_parameter("ground_offset", offset)
 	var crest := FastNoiseLite.new()
 	crest.seed = relief.seed + 17
 	crest.frequency = 1.15 / _diameter

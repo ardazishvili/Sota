@@ -13,6 +13,8 @@ func _check() -> void:
 	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
 	scene.layout = scene.Layout.AUTHORED
 	scene.shoreline_seed = 202
+	scene.use_shoreline_seed = true
+	scene.water_seed = 202
 	scene.minimum_cliff_length = 1
 	scene.maximum_cliff_length = 3
 	root.add_child(scene)
@@ -361,11 +363,13 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	var floor_202: Mesh = scene._seafloor.mesh
 	var bed_202 := floor_202.surface_get_arrays(0)
 	assert(_wave_phase(scene) == Vector3.ZERO)
+	assert(_ground_offset(scene) == Vector2.ZERO)
 	var authored := _land_vertices(scene)
 	var authored_heights := _crest_heights(scene)
 	assert(authored_heights.max() - authored_heights.min() > 0.2)
 	assert(scene.layout == scene.Layout.AUTHORED)
 	scene.layout = scene.Layout.PROCEDURAL
+	assert(_ground_offset(scene) == Vector2.ZERO)
 	_check_controls(scene, true)
 	var heights := _crest_heights(scene)
 	assert(heights.min() >= scene.minimum_cliff_height - 0.00001)
@@ -387,11 +391,14 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(bed_203[Mesh.ARRAY_COLOR] != bed_202[Mesh.ARRAY_COLOR])
 	var phase_203 := _wave_phase(scene)
 	assert(phase_203 != Vector3.ZERO)
+	var offset_203 := _ground_offset(scene)
+	assert(offset_203 != Vector2.ZERO)
 	_check_seafloor(scene)
 	scene.shoreline_seed = 202
 	assert(generated == _land_vertices(scene))
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
+	assert(_ground_offset(scene) == Vector2.ZERO)
 
 	# Crossing the other limit moves it to the new value.
 	scene.minimum_cliff_height = 0.95
@@ -424,14 +431,17 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_land_vertices(scene) == generated)
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_203)
 	assert(_wave_phase(scene) == phase_203)
+	assert(_ground_offset(scene) == Vector2.ZERO)
 	var independent_floor: Mesh = scene._seafloor.mesh
 	scene.shoreline_seed = 203
 	assert(_land_vertices(scene) != generated)
 	assert(scene._seafloor.mesh == independent_floor)
 	assert(_wave_phase(scene) == phase_203)
+	assert(_ground_offset(scene) == offset_203)
 	scene.water_seed = 202
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
+	assert(_ground_offset(scene) == offset_203)
 	scene.use_shoreline_seed = true
 	_check_controls(scene, true)
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_203)
@@ -440,9 +450,21 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_land_vertices(scene) == authored)
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
+	assert(_ground_offset(scene) == Vector2.ZERO)
 	scene.shoreline_seed = 202
 	print("C9.1 passed: linked and independent seabed and wave seeds")
 	print("B10.1 passed: seeded runs, Inspector settings, water levels and authored restoration")
+
+
+func _ground_offset(scene) -> Vector2:
+	var ground: ShaderMaterial = scene.banks.material_override
+	for tile: MeshInstance3D in scene._land:
+		assert(tile.get_active_material(0) == ground)
+	var noise: NoiseTexture2D = ground.get_shader_parameter("ground_noise")
+	assert(noise.seamless)
+	var offset: Vector2 = ground.get_shader_parameter("ground_offset")
+	assert(offset.is_finite())
+	return offset
 
 
 func _wave_phase(scene) -> Vector3:
