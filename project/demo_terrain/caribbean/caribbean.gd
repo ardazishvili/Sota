@@ -3,9 +3,11 @@ extends Node3D
 
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
+const Palm := preload("palm.gd")
 const Shoreline := preload("shoreline.gd")
 const Segments := preload("segments.gd")
 const RINGS := 6
+const DEFAULT_PALM_SCALE := 0.36
 const ROWS := [
 	"PPPPPPP",
 	"PPPPPPPP",
@@ -188,6 +190,24 @@ enum Layout { AUTHORED, PROCEDURAL }
 		if is_node_ready():
 			_update_water()
 
+@export_group("Vegetation")
+@export var palms_enabled := true:
+	set(value):
+		palms_enabled = value
+		if is_node_ready():
+			_palms.visible = value
+
+@export_range(0.15, 1.0, 0.01) var palm_scale := DEFAULT_PALM_SCALE:
+	set(value):
+		value = clampf(value, 0.15, 1.0)
+		if is_node_ready():
+			for tree: MeshInstance3D in _palms.get_children():
+				tree.scale *= value / palm_scale
+		palm_scale = value
+
+
+var _palms := Node3D.new()
+var _palm_meshes: Array[ArrayMesh] = []
 var _ocean_material: ShaderMaterial
 var _seafloor := MeshInstance3D.new()
 var _spray := MeshInstance3D.new()
@@ -248,6 +268,11 @@ var outlines: Array[PackedVector2Array]
 
 func _ready() -> void:
 	terrain.set_biomes("".join(rows), RINGS)
+	_palms.name = "Palms"
+	terrain.add_child(_palms, false, Node.INTERNAL_MODE_BACK)
+	_palms.visible = palms_enabled
+	for i in Palm.LEANS.size():
+		_palm_meshes.append(Palm.build(i))
 	var features := terrain.get_water_feature_preview()
 	outlines = Shoreline.trace(terrain.get_biome_preview_tiles(), features.shorelines)
 	var geometry := terrain.get_render_geometry()
@@ -392,6 +417,7 @@ func _preview() -> void:
 	banks.mesh = _bank_surface(slopes)
 	_update_ocean()
 	_update_spray(level)
+	_place_palms(surfaces, relief.seed)
 
 
 func _bank_surface(vertices: PackedVector3Array) -> ArrayMesh:
@@ -684,3 +710,59 @@ func _exposure(offset: float, coast: Coast) -> float:
 			nearest = distance
 			rise = (top.y - _water[0].y) / _diameter
 	return clampf(bend * 2.5 + rise - 0.36, -1.0, 1.0)
+
+
+func _place_palms(surfaces: Dictionary, land_seed: int) -> void:
+	for child in _palms.get_children():
+		child.free()
+	# Sample the actual triangles behind the dry sand. A centroid lies on
+	# the rendered plane even where the native terrain has been displaced.
+	var sites := PackedVector3Array()
+	for arrays: Array in surfaces.values():
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		var rock: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+		for i in range(0, vertices.size(), 3):
+			if rock[i].x > 0.25 or uv[i].x < 0.4 or uv[i].x > 1.85:
+				continue
+			var rim := (uv[i] + uv[i + 1] + uv[i + 2]) / 3.0
+			if rim.x - rim.y < 0.15 or rim.x - rim.y > 0.93:
+				continue
+			var a := vertices[i]
+			var b := vertices[i + 1]
+			var c := vertices[i + 2]
+			if absf((b - a).cross(c - a).normalized().y) < 0.92:
+				continue
+			sites.append((a + b + c) / 3.0)
+
+	var rng := RandomNumberGenerator.new()
+	rng.seed = land_seed
+	var planted := PackedVector2Array()
+	var spacing := 0.68 * DEFAULT_PALM_SCALE
+	for center: Vector2 in [Vector2(3.2, 4.95), Vector2(5.85, 3.95), Vector2(8.7, 5.85)]:
+		for i in 3:
+			var target := center + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.4, 0.4)) * DEFAULT_PALM_SCALE
+			var best := 1.45
+			var found := -1
+			for j in sites.size():
+				var p := Vector2(sites[j].x, sites[j].z)
+				var score := p.distance_squared_to(target)
+				if score >= best:
+					continue
+				var clear := true
+				for other in planted:
+					if p.distance_squared_to(other) < spacing * spacing:
+						clear = false
+						break
+				if clear:
+					best = score
+					found = j
+			if found < 0:
+				continue
+			var tree := MeshInstance3D.new()
+			tree.mesh = _palm_meshes[planted.size() % _palm_meshes.size()]
+			tree.position = sites[found]
+			tree.rotation.y = rng.randf_range(-PI, 0.0)
+			tree.scale = Vector3.ONE * palm_scale * rng.randf_range(0.79, 1.04) / terrain.scale
+			_palms.add_child(tree)
+			planted.append(Vector2(tree.position.x, tree.position.z))

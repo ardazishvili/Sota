@@ -274,6 +274,8 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		scene.profile = profile
 		assert((scene._spray.mesh == null) == (profile == scene.Profile.SAND))
 		_check_geometry(scene, grid, coast, grid.get_divisions())
+		if profile != scene.Profile.ROCK:
+			_check_palms(scene)
 		var heights := {}
 		var normals := {}
 		var peak := 0.0
@@ -299,6 +301,60 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	assert(scene.rock_weight(Vector2(5.2, 5.0)) == 0.0)
 	assert(scene.rock_weight(Vector2(8.7, 6.5)) == 0.0)
 	print("B9 profile peaks near headland (sand, rock, mixed): ", peaks)
+
+
+func _check_palms(scene) -> void:
+	var palms: Node3D = scene._palms
+	assert(palms.get_child_count() >= 3)
+	var level: float = scene._water[0].y
+	var heights := {}
+	var shapes := {}
+	for palm: MeshInstance3D in palms.get_children():
+		assert(palm.is_visible_in_tree() and palm.position.y > level)
+		assert(_palm_grounded(scene, palm.position), str(palm.position))
+		var size := palm.mesh.get_aabb().size
+		assert(size.y > 0.0)
+		heights[size.y] = true
+		shapes[size / size.y] = true
+	assert(heights.size() > 1 and shapes.size() > 1)
+
+	var transforms := _palm_transforms(palms)
+	scene.palms_enabled = false
+	for palm: MeshInstance3D in palms.get_children():
+		assert(not palm.is_visible_in_tree())
+	scene.palms_enabled = true
+	assert(_palm_transforms(palms) == transforms)
+
+	var original_scale: float = scene.palm_scale
+	scene.palm_scale = original_scale * 0.75
+	for i in transforms.size():
+		var tree: MeshInstance3D = palms.get_child(i)
+		assert(tree.position == transforms[i].origin)
+		assert(tree.scale.is_equal_approx(transforms[i].basis.get_scale() * 0.75))
+	scene.palm_scale = original_scale
+
+
+func _palm_transforms(palms: Node3D) -> Array[Transform3D]:
+	var transforms: Array[Transform3D] = []
+	for palm: MeshInstance3D in palms.get_children():
+		transforms.append(palm.transform)
+	return transforms
+
+
+func _palm_grounded(scene, base: Vector3) -> bool:
+	for tile: MeshInstance3D in scene._land:
+		if not tile.mesh.get_aabb().grow(0.001).has_point(base):
+			continue
+		var vertices: PackedVector3Array = tile.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		for i in range(0, vertices.size(), 3):
+			var a := vertices[i]
+			var b := vertices[i + 1]
+			var c := vertices[i + 2]
+			var hit: Variant = Geometry3D.ray_intersects_triangle(base + Vector3.UP, Vector3.DOWN, a, b, c)
+			if hit != null and hit.distance_to(base) < 0.0001:
+				if absf((b - a).cross(c - a).normalized().y) >= 0.65:
+					return true
+	return false
 
 
 func _check_segments() -> void:
