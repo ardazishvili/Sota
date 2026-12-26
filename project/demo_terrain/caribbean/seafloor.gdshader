@@ -18,7 +18,7 @@ void fragment() {
 	// highest crest so the floor never sticks out below the open map rim.
 	vec3 ray = PROJECTION_MATRIX[3][3] > 0.5 ? INV_VIEW_MATRIX[2].xyz : mat3(INV_VIEW_MATRIX) * VIEW;
 	vec3 local_ray = inverse(mat3(MODEL_MATRIX)) * ray;
-	vec2 waterline = p + local_ray.xz * ((depth + 0.15) / max(local_ray.y, 0.01));
+	vec2 waterline = p + local_ray.xz * ((depth + 0.18) / max(local_ray.y, 0.01));
 	vec3 cube = water_cell(waterline);
 	vec3 cell = round(cube);
 	vec3 error = abs(cell - cube);

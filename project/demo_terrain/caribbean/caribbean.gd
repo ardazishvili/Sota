@@ -198,14 +198,14 @@ var _water_time := 0.0
 func _update_water() -> void:
 	_seafloor.visible = seabed
 	_ocean_material.set_shader_parameter("seabed", seabed)
+	var angle := deg_to_rad(wave_direction)
 	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
+		material.set_shader_parameter("wave_direction", Vector2(sin(angle), -cos(angle)))
 		material.set_shader_parameter("effects", water_effects)
 		material.set_shader_parameter("wave_height", wave_height)
 		material.set_shader_parameter("wavelength", wavelength)
 		material.set_shader_parameter("wave_speed", wave_speed)
 		material.set_shader_parameter("foam_intensity", foam_intensity)
-	var angle := deg_to_rad(wave_direction)
-	_ocean_material.set_shader_parameter("wave_direction", Vector2(sin(angle), -cos(angle)))
 	_spray.visible = water_effects and wave_height > 0.0 and foam_intensity > 0.0
 	set_process(water_effects and wave_speed > 0.0 and not Engine.is_editor_hint())
 

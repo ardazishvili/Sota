@@ -562,8 +562,9 @@ func _check_sea_fixture(main) -> void:
 	assert(is_equal_approx(material.get_shader_parameter("wave_height"), 0.04))
 	assert(is_equal_approx(material.get_shader_parameter("wavelength"), 1.5))
 	assert(is_equal_approx(material.get_shader_parameter("wave_speed"), 0.75))
-	var direction: Vector2 = material.get_shader_parameter("wave_direction")
-	assert(direction.is_equal_approx(Vector2(0.5, -sqrt(3.0) / 2.0)))
+	for surface in [material, banks, scene._spray.material_override]:
+		var direction: Vector2 = surface.get_shader_parameter("wave_direction")
+		assert(direction.is_equal_approx(Vector2(0.5, -sqrt(3.0) / 2.0)))
 	assert(ocean.mesh == original_mesh and scene.banks.mesh == original_banks)
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 42)

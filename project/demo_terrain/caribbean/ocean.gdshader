@@ -9,11 +9,11 @@ uniform bool seabed = true;
 uniform sampler2D scene_color : hint_screen_texture, repeat_disable, filter_linear;
 uniform sampler2D scene_depth : hint_depth_texture, repeat_disable, filter_nearest;
 #include "surf.gdshaderinc"
-uniform vec2 wave_direction = vec2(0.0, -1.0);
 uniform vec3 to_sun;
 varying vec2 position_xz;
 varying vec3 swell_normal;
 varying float column_height;
+varying float exposure;
 
 vec3 swells(vec2 p, float travel) {
 	vec2 d = wave_direction;
@@ -34,13 +34,14 @@ vec3 swells(vec2 p, float travel) {
 void vertex() {
 	float level = VERTEX.y;
 	position_xz = VERTEX.xz;
+	exposure = beach_exposure(position_xz) * (1.0 + 0.23 * smoothstep(0.9, 2.7, UV.y));
 	swell_normal = vec3(0.0, 1.0, 0.0);
 	if (effects) {
 		float fade = smoothstep(0.0, 0.76, UV.y);
-		vec3 wave = wave_height * fade * swells(position_xz, wave_time * wave_speed);
+		vec3 wave = wave_height * exposure * fade * swells(position_xz, wave_time * wave_speed);
 		// Compress the incoming swell into a shallower, steeper crest.
 		float front = cos(surf_phase(position_xz, UV.y));
-		float breaker = 0.44 * wave_height * smoothstep(0.0, 0.22, UV.y) * (1.0 - fade);
+		float breaker = 0.44 * wave_height * exposure * smoothstep(0.0, 0.22, UV.y) * (1.0 - fade);
 		float rise = wave.x + breaker * (front + 0.28 * (2.0 * front * front - 1.0));
 		VERTEX.y += seabed ? max(rise, -0.85 * UV2.y) : rise;
 		swell_normal = normalize(MODEL_NORMAL_MATRIX * vec3(-wave.y, 1.0, -wave.z));
@@ -82,13 +83,18 @@ void fragment() {
 	float distance_to_shore = UV.y;
 	float rock = UV2.x;
 	float t = wave_time * wave_speed * 2.0;
-	float swell = field(p * 2.4 + wave_phase.yz + vec2(0.06, 0.17) * t);
-	float chop = field(p * vec2(5.0, 17.0) + vec2(-0.4, 0.8) * t + swell * 2.0);
-	// Fine ripples break the reflected sky into glints on the swell faces.
-	vec2 flow = p + vec2(0.13 * swell, 0.052 * chop);
+	// Advect the ripple pattern along the incoming current. Cross-flow
+	// bends the highlights around the headland without stretching over time.
+	vec2 side = vec2(-wave_direction.y, wave_direction.x);
+	vec2 local = vec2(dot(p, side), -dot(p, wave_direction));
+	vec2 drift = local + vec2(0.045, 0.17) * t;
+	float swell = field(drift * 2.4 + wave_phase.yz);
+	float chop = field(drift * vec2(5.0, 17.0) + swell * 2.0);
+	vec2 flow = drift + vec2(0.13 * swell, 0.052 * chop);
 	vec2 fine = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * flow;
 	vec2 ripple = vec2(field(fine * 29.0 - vec2(0.34, 0.92) * t),
-			field(flow * vec2(13.0, 37.0) + vec2(0.4, 1.53) * t)) - 0.5;
+			field(flow * vec2(13.0, 37.0))) - 0.5;
+	ripple = exposure * (side * ripple.x - wave_direction * ripple.y);
 	float cliff = rock * (1.0 - smoothstep(0.06, 0.48, distance_to_shore)) * smoothstep(0.0, 0.035, wave_height);
 	float impact = cliff_impact(p);
 	if (effects && cliff > 0.0) {
@@ -123,13 +129,13 @@ void fragment() {
 
 		if (distance_to_shore < 0.86) {
 			float phase = surf_phase(p, distance_to_shore);
-			float lace = field(p * 23.0 + vec2(0.0, t * 1.8) + chop * 1.5);
+			float lace = field(p * 23.0 + (-wave_direction * t * 1.8) + chop * 1.5);
 			float curl = phase + 0.74 * (chop - 0.5) + 0.52 * (lace - 0.5);
 			float lip = smoothstep(0.84, 0.985, cos(curl));
 			float trail = smoothstep(0.16, 0.86, cos(curl - 0.62)) * smoothstep(0.38, 0.78, lace);
 			float breaks = smoothstep(0.30, 0.59, 0.68 * swell + 0.32 * chop);
 			float zone = smoothstep(0.0, 0.10, distance_to_shore) * (1.0 - smoothstep(0.32, 0.86, distance_to_shore));
-			float surf = zone * breaks * max(lip, trail) * smoothstep(0.0, 0.04, wave_height);
+			float surf = exposure * zone * breaks * max(lip, trail) * smoothstep(0.0, 0.04, wave_height);
 			float wash = swash_foam(p, distance_to_shore + swash_reach(p));
 			float churn = 0.45 * lace + 0.35 * chop + 0.20 * swell;
 			float reach = 0.09 + 0.17 * impact + 0.15 * churn;
