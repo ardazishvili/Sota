@@ -66,20 +66,20 @@ func _check_previews(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var water := grid.get_water_feature_preview()
 	var drainage := grid.get_drainage_preview()
 	scene.displacement = 0.0
-	var baseline: Dictionary = scene.preview_targets()
+	var baseline: Dictionary = scene.targets
 	for amplitude in [0.0, 0.03, 0.035]:
 		scene.displacement = amplitude
 		_check_geometry(scene, grid, coast, grid.get_divisions())
 		assert(grid.get_water_feature_preview() == water)
 		assert(grid.get_drainage_preview() == drainage)
-	assert(scene.preview_targets() != baseline)
+	assert(scene.targets != baseline)
 	var inlet := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2(1, 0.1), Vector2(0, 0.1), Vector2(-1, 0.1)])
 	assert(Shoreline.clearance(inlet, 0, 1) == 0.0)
 	print("B6 passed: pinned endpoints, shared samples, unchanged hydrology")
 
 
 func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Array, divisions: int) -> void:
-	var targets: Dictionary = scene.preview_targets()
+	var targets: Dictionary = scene.targets
 	var samples := PackedVector3Array()
 	for i in coast.size() - 1:
 		for j in divisions:
@@ -102,12 +102,16 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	_check_strip(scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], sea[0].y)
 	_check_winding(scene._water, sea)
 	for surface in [land, sea, scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]]:
-		var present := {}
-		for vertex: Vector3 in surface:
-			if is_zero_approx(vertex.y - sea[0].y):
-				present[Shoreline.key(vertex)] = true
-		for point in curve:
-			assert(present.has(Shoreline.key(point)), str(point))
+		var edges := {}
+		for i in range(0, surface.size(), 3):
+			for j in 3:
+				var a: Vector3 = surface[i + j]
+				var b: Vector3 = surface[i + (j + 1) % 3]
+				if is_zero_approx(a.y - sea[0].y) and is_zero_approx(b.y - sea[0].y):
+					var edge := _edge_key(a, b)
+					edges[edge] = edges.get(edge, 0) + 1
+		for i in curve.size() - 1:
+			assert(edges.get(_edge_key(curve[i], curve[i + 1]), 0) == 1, str(curve[i]))
 	for i in curve.size() - 1:
 		var a := Vector2(curve[i].x, curve[i].z)
 		var b := Vector2(curve[i + 1].x, curve[i + 1].z)
@@ -118,6 +122,12 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			var c := Vector2(curve[j].x, curve[j].z)
 			var d := Vector2(curve[j + 1].x, curve[j + 1].z)
 			assert(Geometry2D.segment_intersects_segment(a, b, c, d) == null)
+
+
+func _edge_key(a: Vector3, b: Vector3) -> Vector4i:
+	var p := Shoreline.key(a)
+	var q := Shoreline.key(b)
+	return Vector4i(p.x, p.y, q.x, q.y) if p < q else Vector4i(q.x, q.y, p.x, p.y)
 
 
 func _check_winding(before: PackedVector3Array, after: PackedVector3Array) -> void:

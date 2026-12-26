@@ -87,25 +87,29 @@ static func clearance(curve: PackedVector2Array, i: int, divisions: int) -> floa
 	return smoothstep(0.2, 0.8, gap)
 
 
-static func sample_targets(paths: Array[PackedVector2Array], divisions: int, amplitude: float) -> Dictionary:
+# Use the same ordered points for the bank strip and both sides of the waterline.
+static func sample_coast(path: PackedVector2Array, divisions: int, amplitude: float,
+		targets: Dictionary) -> PackedVector2Array:
 	var noise := FastNoiseLite.new()
 	noise.seed = 202
 	noise.frequency = 1.45
 	noise.fractal_octaves = 2
-	var targets := {}
-	for path in paths:
-		var curve := chaikin(path, divisions)
-		for edge in path.size() - 1:
-			for j in divisions:
-				var p := path[edge].lerp(path[edge + 1], float(j) / divisions)
-				var i := edge * divisions + j
-				var sample := curve[i]
-				if amplitude > 0.0 and (i > 0 or path[0] == path[-1]):
-					var tangent := curve[i + 1] - curve[i - 1 if i else -2]
-					var shift := amplitude * noise.get_noise_2dv(sample) * clearance(curve, i, divisions)
-					sample += tangent.normalized().orthogonal() * shift
-				targets[key(Vector3(p.x, 0, p.y))] = sample
-	return targets
+	var curve := chaikin(path, divisions)
+	var result := PackedVector2Array()
+	var closed := path[0] == path[-1]
+	for edge in path.size() - 1:
+		for j in divisions:
+			var p := path[edge].lerp(path[edge + 1], float(j) / divisions)
+			var i := edge * divisions + j
+			var sample := curve[i]
+			if amplitude > 0.0 and (i > 0 or closed):
+				var tangent := curve[i + 1] - curve[i - 1 if i else -2]
+				var shift := amplitude * noise.get_noise_2dv(sample) * clearance(curve, i, divisions)
+				sample += tangent.normalized().orthogonal() * shift
+			targets[key(Vector3(p.x, 0, p.y))] = sample
+			result.append(sample)
+	result.append(result[0] if closed else path[-1])
+	return result
 
 
 static func chaikin(path: PackedVector2Array, divisions: int) -> PackedVector2Array:

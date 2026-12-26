@@ -139,6 +139,7 @@ class Coast:
 	var closed: bool
 
 
+var targets := {}
 var rows := ROWS.duplicate()
 var coasts: Array[Coast] = []
 var _water_centers := PackedVector2Array()
@@ -185,28 +186,22 @@ func _ready() -> void:
 	_preview()
 
 
-func preview_targets() -> Dictionary:
-	return Shoreline.sample_targets(outlines, terrain.get_divisions(), displacement)
-
-
 func _preview() -> void:
 	# The preview is authored for the six-ring, six-division Caribbean grid.
 	# Editing the native grid directly can replace its internal mesh nodes.
 	if terrain.get_divisions() != 6 or _land.is_empty() or not is_instance_valid(_land.keys()[0]):
 		push_warning("Reload the Caribbean scene after changing the native grid layout.")
 		return
-	var targets := {}
+	targets = {}
 	var slopes := PackedVector3Array()
 	var level := _water[0].y
 	coasts.clear()
 	for path in outlines:
 		var coast := Coast.new()
 		coast.closed = path[0] == path[-1]
-		var samples := Shoreline.sample_targets([path], terrain.get_divisions(), displacement)
-		targets.merge(samples)
-		for point: Vector2 in samples.values():
+		var points := Shoreline.sample_coast(path, terrain.get_divisions(), displacement, targets)
+		for point in points:
 			coast.curve.add_point(point)
-		coast.curve.add_point(coast.curve.get_point_position(0) if coast.closed else path[-1])
 		var midpoint := (path[0] + path[1]) * 0.5
 		var nearest := INF
 		for center in _water_centers:
@@ -216,7 +211,7 @@ func _preview() -> void:
 				coast.water_side = center
 		_prepare_segments(coast)
 		coasts.append(coast)
-		slopes.append_array(Shoreline.slope(coast.curve.get_baked_points(), level, coast.water_side))
+		slopes.append_array(Shoreline.slope(points, level, coast.water_side))
 	var coordinates := {}
 	var relief := FastNoiseLite.new()
 	relief.seed = shoreline_seed if layout == Layout.PROCEDURAL else 202
@@ -347,7 +342,8 @@ func _prepare_segments(coast: Coast) -> void:
 				Vector2(minimum_cliff_height, maximum_cliff_height),
 				transition_length, _exposure.bind(coast))
 		var count := ceili(coast.curve.get_baked_length() * 12.0 / _diameter)
-		for i in count + 1:
+		# A closed loop already includes the seam at offset zero.
+		for i in (count if coast.closed else count + 1):
 			var offset := i * coast.curve.get_baked_length() / count
 			coast.samples.append(coast.curve.sample_baked(offset))
 			coast.sections.append(coast.segments.sample(offset / _diameter))
