@@ -38,6 +38,7 @@
 #include "ridge_impl/ridge_group.h"   // for RidgeGroup, GroupOf...
 #include "ridge_impl/ridge_mesh.h"    // for RidgeMesh, RidgeHex...
 #include "ridge_impl/river_ribbon.h"
+#include "ridge_impl/sota_shoreline.h"
 #include "ridge_impl/shore_geometry.h"
 #include "ridge_impl/grid_vegetation.h"
 #include "terrain_catalog.generated.h"
@@ -665,6 +666,7 @@ void RidgeHexGrid::_bind_methods() {
   ClassDB::bind_method(D_METHOD("get_render_geometry"), &RidgeHexGrid::get_render_geometry);
   ADD_SIGNAL(MethodInfo("render_geometry_changed"));
   ClassDB::bind_method(D_METHOD("get_water_feature_preview"), &RidgeHexGrid::get_water_feature_preview);
+  ClassDB::bind_method(D_METHOD("get_shoreline_paths"), &RidgeHexGrid::get_shoreline_paths);
   ClassDB::bind_method(D_METHOD("get_drainage_preview"), &RidgeHexGrid::get_drainage_preview);
   ClassDB::bind_method(D_METHOD("preview_terminal_basins", "runoff", "marsh_threshold", "lake_threshold"),
                        &RidgeHexGrid::preview_terminal_basins);
@@ -1577,6 +1579,11 @@ Dictionary RidgeHexGrid::get_water_feature_preview() const {
   static const std::vector<TerminalBasin> empty;
   return make_water_feature_preview(generated_water(), preview_routing(), terrain_tile_ids(),
                                     state.terminal_basins ? *state.terminal_basins : empty);
+}
+
+Array RidgeHexGrid::get_shoreline_paths() const {
+  const Dictionary water = get_water_feature_preview();
+  return SotaShoreline::trace(get_biome_preview_tiles(), water["shorelines"]);
 }
 
 Dictionary RidgeHexGrid::get_drainage_preview() const {
