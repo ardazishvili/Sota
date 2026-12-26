@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode unshaded;
 
+uniform vec2 pattern_offset = vec2(0.0);
 varying vec3 terrain;
 
 void vertex() {
@@ -31,6 +32,7 @@ void fragment() {
 	if (water_ring(cell) > 6.0) {
 		discard;
 	}
+	p += pattern_offset;
 	float shoals = field(p * 1.8);
 	float grain = field(p * 12.0);
 	float detail = field(p * 34.0);

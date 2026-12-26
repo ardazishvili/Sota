@@ -356,7 +356,11 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	var water := grid.get_water_feature_preview()
 	var drainage := grid.get_drainage_preview()
 	var surface: PackedVector3Array = grid.get_render_geometry().water_vertices
+	assert(scene.use_shoreline_seed)
 	_check_controls(scene, false)
+	var floor_202: Mesh = scene._seafloor.mesh
+	var bed_202 := floor_202.surface_get_arrays(0)
+	assert(_wave_phase(scene) == Vector3.ZERO)
 	var authored := _land_vertices(scene)
 	var authored_heights := _crest_heights(scene)
 	assert(authored_heights.max() - authored_heights.min() > 0.2)
@@ -374,10 +378,21 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 		length += run.length
 	assert(is_equal_approx(length * grid.get_diameter(), scene.coasts[0].curve.get_baked_length()))
 	_check_geometry(scene, grid, coast, grid.get_divisions())
+	assert(scene._seafloor.mesh == floor_202)
 	scene.shoreline_seed = 203
 	assert(generated != _land_vertices(scene))
+	var floor_203: Mesh = scene._seafloor.mesh
+	var bed_203 := floor_203.surface_get_arrays(0)
+	assert(bed_203[Mesh.ARRAY_VERTEX] != bed_202[Mesh.ARRAY_VERTEX])
+	assert(bed_203[Mesh.ARRAY_COLOR] != bed_202[Mesh.ARRAY_COLOR])
+	var phase_203 := _wave_phase(scene)
+	assert(phase_203 != Vector3.ZERO)
+	_check_seafloor(scene)
 	scene.shoreline_seed = 202
 	assert(generated == _land_vertices(scene))
+	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
+	assert(_wave_phase(scene) == Vector3.ZERO)
+
 	# Crossing the other limit moves it to the new value.
 	scene.minimum_cliff_height = 0.95
 	assert(scene.maximum_cliff_height == 0.95)
@@ -401,9 +416,42 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(grid.get_render_geometry().water_vertices == surface)
 	assert(grid.get_water_feature_preview() == water)
 	assert(grid.get_drainage_preview() == drainage)
+
+	generated = _land_vertices(scene)
+	scene.use_shoreline_seed = false
+	_check_controls(scene, true)
+	scene.water_seed = 203
+	assert(_land_vertices(scene) == generated)
+	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_203)
+	assert(_wave_phase(scene) == phase_203)
+	var independent_floor: Mesh = scene._seafloor.mesh
+	scene.shoreline_seed = 203
+	assert(_land_vertices(scene) != generated)
+	assert(scene._seafloor.mesh == independent_floor)
+	assert(_wave_phase(scene) == phase_203)
+	scene.water_seed = 202
+	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
+	assert(_wave_phase(scene) == Vector3.ZERO)
+	scene.use_shoreline_seed = true
+	_check_controls(scene, true)
+	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_203)
+	assert(_wave_phase(scene) == phase_203)
 	scene.layout = scene.Layout.AUTHORED
 	assert(_land_vertices(scene) == authored)
+	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
+	assert(_wave_phase(scene) == Vector3.ZERO)
+	scene.shoreline_seed = 202
+	print("C9.1 passed: linked and independent seabed and wave seeds")
 	print("B10.1 passed: seeded runs, Inspector settings, water levels and authored restoration")
+
+
+func _wave_phase(scene) -> Vector3:
+	var ocean: MeshInstance3D = scene.terrain.get_node("WaterSurface")
+	var phase: Vector3 = ocean.material_override.get_shader_parameter("wave_phase")
+	assert(phase.is_finite())
+	for material: ShaderMaterial in [scene.banks.material_override, scene._spray.material_override]:
+		assert(material.get_shader_parameter("wave_phase") == phase)
+	return phase
 
 
 func _land_vertices(scene) -> PackedVector3Array:
@@ -417,6 +465,7 @@ func _check_controls(scene, procedural: bool) -> void:
 	var properties := {}
 	for property in scene.get_property_list():
 		properties[property.name] = property
+	assert(bool(properties.water_seed.usage & PROPERTY_USAGE_EDITOR) == (not scene.use_shoreline_seed))
 	for prefix in ["minimum_", "maximum_"]:
 		for field in ["playa_length", "cliff_length", "playa_width", "cliff_height"]:
 			var control: Dictionary = properties[prefix + field]

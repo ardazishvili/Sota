@@ -24,7 +24,7 @@ vec3 swells(vec2 p, float travel) {
 	float long_wave = k * (dot(p, d * 0.62 - side * 0.29) - 0.83 * travel);
 	// Height and its two partial derivatives share the same phases.
 	vec3 weights = vec3(0.58, 0.26, 0.32);
-	vec3 phases = vec3(main, cross_wave, long_wave);
+	vec3 phases = vec3(main, cross_wave, long_wave) + wave_phase;
 	vec3 slopes = k * weights * cos(phases);
 	vec2 gradient = slopes.x * d + slopes.y * (d * 1.27 + side * 0.71)
 			+ slopes.z * (d * 0.62 - side * 0.29);
@@ -82,7 +82,7 @@ void fragment() {
 	float distance_to_shore = UV.y;
 	float rock = UV2.x;
 	float t = wave_time * wave_speed * 2.0;
-	float swell = field(p * 2.4 + vec2(0.06, 0.17) * t);
+	float swell = field(p * 2.4 + wave_phase.yz + vec2(0.06, 0.17) * t);
 	float chop = field(p * vec2(5.0, 17.0) + vec2(-0.4, 0.8) * t + swell * 2.0);
 	// Fine ripples break the reflected sky into glints on the swell faces.
 	vec2 flow = p + vec2(0.13 * swell, 0.052 * chop);

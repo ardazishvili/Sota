@@ -130,6 +130,20 @@ enum Layout { AUTHORED, PROCEDURAL }
 		_refresh_segments()
 
 @export_group("Tropical water")
+## Use the procedural shoreline seed or the authored reference seed (202).
+@export var use_shoreline_seed := true:
+	set(value):
+		use_shoreline_seed = value
+		notify_property_list_changed()
+		if is_node_ready():
+			_update_ocean()
+
+@export var water_seed := 202:
+	set(value):
+		water_seed = value
+		if is_node_ready() and not use_shoreline_seed:
+			_update_ocean()
+
 @export var seabed := true:
 	set(value):
 		seabed = value
@@ -222,6 +236,7 @@ var _bank_tops := PackedVector3Array()
 var _land := {}
 var _water := PackedVector3Array()
 var _water_displacement := -1.0
+var _active_water_seed := 202
 var _water_arrays := []
 var _nearshore := {}
 var outlines: Array[PackedVector2Array]
@@ -384,23 +399,46 @@ func _bank_surface(vertices: PackedVector3Array) -> ArrayMesh:
 	return strip.commit()
 
 
+# Draw once per seed, independent of vertex order. Zero offsets retain the
+# authored bay, including the initial timing of its breaking waves.
+class WaterPattern:
+	var noise := FastNoiseLite.new()
+	var phase := Vector3.ZERO
+	var channel_shift := Vector2.ZERO
+	var width := 1.0
+	var ridge_shift := 0.0
+
+	func _init(value: int) -> void:
+		noise.seed = value
+		noise.frequency = 0.84
+		noise.fractal_octaves = 3
+		if value == 202:
+			return
+		var rng := RandomNumberGenerator.new()
+		rng.seed = value
+		phase = Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU
+		channel_shift = Vector2(rng.randf_range(-0.74, 0.74), rng.randf_range(-0.59, 0.59))
+		width = rng.randf_range(0.75, 1.27)
+		ridge_shift = rng.randf_range(-0.43, 0.43)
+
+
 # Return depth, reef cover and sandbank cover in terrain coordinates.
 # The shallow shelf follows the displaced beach. The outer reef crosses
 # the bay, leaving a winding passage from the larger playa to open water.
-static func _seabed_sample(p: Vector2, distance: float, base: float, noise: FastNoiseLite) -> Vector3:
+static func _seabed_sample(p: Vector2, distance: float, base: float, pattern: WaterPattern) -> Vector3:
 	if distance <= 0.3:
 		return Vector3(base, 0.0, 0.0)
-	var broad := noise.get_noise_2dv(p)
-	var detail := noise.get_noise_2dv(p * 3.8)
+	var broad := pattern.noise.get_noise_2dv(p)
+	var detail := pattern.noise.get_noise_2dv(p * 3.8)
 	var shelf := smoothstep(0.3, 0.95, distance)
-	var axis := 5.5 + 0.48 * sin(2.2 * p.y) + 0.25 * broad
-	var channel := 1.0 - smoothstep(0.02, 0.66 + 0.14 * detail, absf(p.x - axis))
-	var west := 3.2 + 0.53 * sin(2.5 * p.y) + 0.36 * broad
-	channel = maxf(channel, 0.64 * (1.0 - smoothstep(0.0, 0.46, absf(p.x - west))))
-	var bar := 1.14 + 0.32 * sin(1.7 * p.x) + 0.42 * broad
+	var axis := 5.5 + pattern.channel_shift.x + 0.48 * sin(2.2 * p.y + pattern.phase.x) + 0.25 * broad
+	var channel := 1.0 - smoothstep(0.02, 0.66 * pattern.width + 0.14 * detail, absf(p.x - axis))
+	var west := 3.2 + pattern.channel_shift.y + 0.53 * sin(2.5 * p.y + pattern.phase.y) + 0.36 * broad
+	channel = maxf(channel, 0.64 * (1.0 - smoothstep(0.0, 0.46 / pattern.width, absf(p.x - west))))
+	var bar := 1.14 + 0.32 * sin(1.7 * p.x + pattern.phase.z) + 0.42 * broad
 	var bank := 1.0 - smoothstep(0.03, 0.49 + 0.22 * detail, absf(distance - bar))
 	bank *= shelf * (1.0 - channel) * smoothstep(-0.65, 0.12, broad + 0.15)
-	var ridge := 7.95 + 0.33 * sin(1.6 * p.x) + 0.38 * broad
+	var ridge := 7.95 + pattern.ridge_shift + 0.33 * sin(1.6 * p.x + pattern.phase.y) + 0.38 * broad
 	var reef := 1.0 - smoothstep(0.08, 0.56, absf(p.y - ridge + 0.18 * detail))
 	reef *= smoothstep(-0.36, 0.16, broad + 0.55 * detail) * (1.0 - channel)
 	reef *= smoothstep(1.35, 1.95, distance)
@@ -413,18 +451,22 @@ func _update_ocean() -> void:
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	# Cache the depth and the vertices served by each nearby shore point.
 	# Profile changes only need to refresh the rock weights.
-	var moved := _water_displacement != displacement
-	if moved:
+	var selected := water_seed
+	if use_shoreline_seed:
+		selected = shoreline_seed if layout == Layout.PROCEDURAL else 202
+	var rebuild := _water_displacement != displacement or _active_water_seed != selected
+	if rebuild:
+		_active_water_seed = selected
+		var pattern := WaterPattern.new(selected)
+		for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material]:
+			material.set_shader_parameter("wave_phase", pattern.phase)
+		_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(pattern.phase.x, pattern.phase.y))
 		_water_displacement = displacement
 		var fan := Shoreline.deform(_water, targets)
 		var vertices := Shoreline.water_rings(fan, terrain.get_divisions())
 		var depths := PackedVector2Array()
 		var profiles := PackedVector2Array()
 		var cover := PackedColorArray()
-		var noise := FastNoiseLite.new()
-		noise.seed = 202
-		noise.frequency = 0.84
-		noise.fractal_octaves = 3
 		var samples := {}
 		var near_points := {}
 		_nearshore.clear()
@@ -441,7 +483,7 @@ func _update_ocean() -> void:
 				var shore := _nearest_coast(point).curve.get_closest_point(point)
 				var distance := point.distance_to(shore)
 				var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
-				var bed := _seabed_sample(point, distance, depth, noise)
+				var bed := _seabed_sample(point, distance, depth, pattern)
 				depths.append(Vector2(depth, distance))
 				profiles.append(Vector2(0.0, bed.x))
 				cover.append(Color(bed.y, bed.z, 0.0))
@@ -472,7 +514,7 @@ func _update_ocean() -> void:
 		var weight := _section(_nearest_coast(shore), shore).y
 		for i in _nearshore[shore]:
 			profiles_with_rock[i].x = weight
-	if moved or profiles_with_rock != _water_arrays[Mesh.ARRAY_TEX_UV2]:
+	if rebuild or profiles_with_rock != _water_arrays[Mesh.ARRAY_TEX_UV2]:
 		_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles_with_rock
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _water_arrays)
@@ -529,6 +571,8 @@ func rock_weight(point: Vector2) -> float:
 
 
 func _validate_property(property: Dictionary) -> void:
+	if property.name == "water_seed" and use_shoreline_seed:
+		property.usage &= ~PROPERTY_USAGE_EDITOR
 	var authored := layout == Layout.AUTHORED
 	if property.name in ["profile", "cliff_height"] and not authored:
 		property.usage &= ~PROPERTY_USAGE_EDITOR
