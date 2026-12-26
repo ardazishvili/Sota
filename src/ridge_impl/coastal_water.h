@@ -16,10 +16,10 @@ class CoastalWater : public RefCounted {
   GDCLASS(CoastalWater, RefCounted)
 
  public:
-  Vector3Array setup(const Vector3Array& vertices, int divisions);
+  Vector3Array setup(const Vector3Array& vertices, int p_divisions);
   const Array& water_arrays() const { return arrays; }
   const IntArray& water_sources() const { return sources; }
-  Dictionary update(const Ref<CoastalProfile>& profile, int64_t seed);
+  Dictionary update(const Ref<CoastalProfile>& profile, int64_t p_seed);
 
  protected:
   static void _bind_methods();

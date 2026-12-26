@@ -60,11 +60,11 @@ void CoastalProfile::procedural(int64_t p_seed, Vector2 p_playa, Vector2 p_cliff
   transition = p_transition;
 }
 
-bool CoastalProfile::rebuild(double displacement) {
+bool CoastalProfile::rebuild(double p_displacement) {
   ERR_FAIL_COND_V(paths.is_empty() || (!generated && beaches.size() != 2), false);
   coasts.clear();
-  if (this->displacement != displacement) ++outline_revision;
-  this->displacement = displacement;
+  if (displacement != p_displacement) ++outline_revision;
+  displacement = p_displacement;
   ++revision;
   mapping = Dictionary();
   strip.clear();

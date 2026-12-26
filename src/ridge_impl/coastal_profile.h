@@ -17,7 +17,7 @@ class CoastalProfile : public RefCounted {
              double diameter, int divisions);
   void authored(int mode, double height, const Vector4Array& beaches, Vector3 widths, Vector3 axis, Vector2 taper);
   void procedural(int64_t seed, Vector2 playa, Vector2 cliff, Vector2 width, Vector2 height, double transition);
-  bool rebuild(double displacement);
+  bool rebuild(double p_displacement);
   uint64_t outline_version() const { return outline_revision; }
   uint64_t version() const { return revision; }
   double tile_diameter() const { return diameter; }

@@ -48,8 +48,8 @@ void CoastalWater::_bind_methods() {
   ClassDB::bind_method(D_METHOD("update", "profile", "seed"), &CoastalWater::update);
 }
 
-Vector3Array CoastalWater::setup(const Vector3Array& vertices, int divisions) {
-  this->divisions = divisions;
+Vector3Array CoastalWater::setup(const Vector3Array& vertices, int p_divisions) {
+  divisions = p_divisions;
   fan = SotaShoreline::water_fan(vertices, divisions);
   arrays.clear();
   sources.clear();
@@ -59,10 +59,10 @@ Vector3Array CoastalWater::setup(const Vector3Array& vertices, int divisions) {
   return fan;
 }
 
-Dictionary CoastalWater::update(const Ref<CoastalProfile>& profile, int64_t seed) {
+Dictionary CoastalWater::update(const Ref<CoastalProfile>& profile, int64_t p_seed) {
   ERR_FAIL_COND_V(fan.is_empty() || profile.is_null(), Dictionary());
   const bool moved = seafloor.is_null() || profile != cached_profile || outline_revision != profile->outline_version();
-  const bool rebuild = moved || seed != this->seed;
+  const bool rebuild = moved || p_seed != seed;
   if (rebuild) {
     Ref<CoastalSurface> surface;
     surface.instantiate();
@@ -75,14 +75,14 @@ Dictionary CoastalWater::update(const Ref<CoastalProfile>& profile, int64_t seed
       sources = outline["sources"];
       nearshore = outline["nearshore"];
     }
-    const auto bottom = build_seabed(surface, arrays, sources, seed, phase);
+    const auto bottom = build_seabed(surface, arrays, sources, p_seed, phase);
     ERR_FAIL_COND_V(bottom.is_empty(), Dictionary());
     arrays[Mesh::ARRAY_TEX_UV2] = bottom[Mesh::ARRAY_TEX_UV2];
     arrays[Mesh::ARRAY_COLOR] = bottom[Mesh::ARRAY_COLOR];
     seafloor = triangle_mesh(bottom);
     cached_profile = profile;
     outline_revision = profile->outline_version();
-    this->seed = seed;
+    seed = p_seed;
   }
 
   // A new cliff profile only changes the ocean's rock weights. The seabed
