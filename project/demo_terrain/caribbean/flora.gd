@@ -36,7 +36,7 @@ static func build(kind: String, variant: int) -> ArrayMesh:
 	material.roughness = 0.94
 	# A little bounced light keeps dense, self-shadowed foliage readable.
 	material.emission_enabled = true
-	material.emission = Color(0.012, 0.026, 0.009)
+	material.emission = Color("565422") if kind == "Grass" else Color(0.012, 0.026, 0.009)
 	plant._tool.set_material(material)
 	plant._tool.index()
 	return plant._tool.commit()
@@ -206,5 +206,10 @@ func _triangle(a: Vector3, b: Vector3, c: Vector3, normal: Vector3, color: Color
 	_tool.set_normal(normal)
 	_tool.set_color(color)
 	_tool.add_vertex(a)
-	_tool.add_vertex(b)
-	_tool.add_vertex(c)
+	# Keep the lit face aligned with its normal on both halves of a leaf.
+	if (c - a).cross(b - a).dot(normal) >= 0.0:
+		_tool.add_vertex(b)
+		_tool.add_vertex(c)
+	else:
+		_tool.add_vertex(c)
+		_tool.add_vertex(b)

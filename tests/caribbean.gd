@@ -388,6 +388,42 @@ func _vegetation_transforms(scene, check_ground := false) -> Dictionary:
 	return batches
 
 
+func _check_beach_vegetation(scene) -> void:
+	# Plant sites are centroids of the rendered triangles. Measure the signed
+	# distance behind the dry sand using the same UVs as the ground shader.
+	var margins := {}
+	for tile: MeshInstance3D in scene._land:
+		var surface := tile.mesh.surface_get_arrays(0)
+		var vertices: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
+		var uv: PackedVector2Array = surface[Mesh.ARRAY_TEX_UV]
+		for i in range(0, vertices.size(), 3):
+			var center := (vertices[i] + vertices[i + 1] + vertices[i + 2]) / 3.0
+			var beach := (uv[i] + uv[i + 1] + uv[i + 2]) / 3.0
+			margins[center] = beach.x - beach.y
+
+	var counts := {}
+	for batch: MultiMeshInstance3D in scene._vegetation.get_children():
+		var kind := String(batch.name).left(-1)
+		if kind == "Mangrove":
+			continue
+		var instances := batch.multimesh
+		counts[kind] = counts.get(kind, 0) + instances.instance_count
+		for i in instances.instance_count:
+			var base: Vector3 = scene._vegetation.placements[batch.name][i].origin
+			assert(margins.has(base), str(base))
+			var margin: float = margins[base]
+			match kind:
+				"Tree":
+					assert(margin >= 0.35)
+				"Shrub", "Banana":
+					assert(margin >= 0.12)
+				"Grass":
+					assert(margin >= -0.035 and margin <= 0.34)
+				"Frond":
+					assert(margin >= -0.20 and margin <= 0.12)
+	assert(counts.get("Grass", 0) > 0 and counts.get("Frond", 0) > 0)
+
+
 func _check_segments() -> void:
 	var playa := Vector2(2, 8)
 	var cliff := Vector2(1, 3)
@@ -453,6 +489,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_ground_offset(scene) == Vector2.ZERO)
 	var authored := _land_vertices(scene)
 	var authored_plants := _vegetation_transforms(scene, true)
+	_check_beach_vegetation(scene)
 	var authored_heights := _crest_heights(scene)
 	assert(authored_heights.max() - authored_heights.min() > 0.2)
 	assert(scene.layout == scene.Layout.AUTHORED)
@@ -465,6 +502,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(heights.max() - heights.min() > 0.15)
 	var generated := _land_vertices(scene)
 	var generated_plants := _vegetation_transforms(scene, true)
+	_check_beach_vegetation(scene)
 	assert(generated != authored)
 	var length := 0.0
 	for run in scene.coasts[0].segments.runs:
