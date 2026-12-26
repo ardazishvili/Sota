@@ -8,7 +8,7 @@ var _batches := {}
 var _variants := {}
 
 
-func populate(surfaces: Dictionary, land_seed: int, level: float, palms: Node3D, sheltered: Callable) -> void:
+func populate(surfaces: Dictionary, land_seed: int, level: float, palms: Node3D, profile: CoastalProfile) -> void:
 	if _batches.is_empty():
 		for kind: String in Models.FLORA:
 			var models: Array = Models.FLORA[kind]
@@ -26,7 +26,7 @@ func populate(surfaces: Dictionary, land_seed: int, level: float, palms: Node3D,
 	for palm: Node3D in palms.get_children():
 		positions.append(palm.position)
 	placements = CoastalPlacement.new().vegetation(
-		surfaces, land_seed, level, positions, get_parent().scale, _variants, sheltered)
+		surfaces, land_seed, level, positions, get_parent().scale, _variants, profile)
 	for id: String in placements:
 		var mesh: MultiMesh = _batches[id]
 		mesh.instance_count = placements[id].size()

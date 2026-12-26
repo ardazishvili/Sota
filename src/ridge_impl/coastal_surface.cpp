@@ -39,12 +39,6 @@ struct Ground {
   double top;
 };
 
-Vector3 profile_at(const Callable& profile, Vector2 point) {
-  Array args;
-  args.push_back(point);
-  return profile.callv(args);
-}
-
 }  // namespace
 
 void CoastalSurface::_bind_methods() {
@@ -57,8 +51,8 @@ void CoastalSurface::_bind_methods() {
                        &CoastalSurface::seabed);
 }
 
-Array CoastalSurface::land(const Array& tiles, const Dictionary& targets, const Callable& profile, double level,
-                           int seed, double diameter, Vector2 cliff_range) const {
+Array CoastalSurface::land(const Array& tiles, const Dictionary& targets, const Ref<CoastalProfile>& profile,
+                           double level, int seed, double diameter, Vector2 cliff_range) const {
   if (diameter <= 0 || !profile.is_valid()) return {};
   const auto relief = noise_for(seed, 4.5, 3);
   const auto crest = noise_for(static_cast<int>(static_cast<unsigned>(seed) + 17u), 1.15 / diameter, 2);
@@ -75,9 +69,7 @@ Array CoastalSurface::land(const Array& tiles, const Dictionary& targets, const 
       Ground& g = it->second;
       if (fresh) {
         const auto p = planar(v);
-        Array args;
-        args.push_back(p);
-        const Vector4 section = profile.callv(args);
+        const Vector4 section = profile->land(p);
         const double roughness = relief->get_noise_2dv(p);
         const double fraction = smooth(-0.56, 0.56, crest->get_noise_2dv(p) + 0.27 * roughness);
         g.beach = Vector2(section.w, section.x);
@@ -119,14 +111,14 @@ Array CoastalSurface::land(const Array& tiles, const Dictionary& targets, const 
   return result;
 }
 
-Ref<ArrayMesh> CoastalSurface::bank(const Vector3Array& vertices, const Callable& profile) const {
+Ref<ArrayMesh> CoastalSurface::bank(const Vector3Array& vertices, const Ref<CoastalProfile>& profile) const {
   if (!profile.is_valid() || vertices.is_empty() || vertices.size() % 3) return {};
   Ref<SurfaceTool> strip;
   strip.instantiate();
   strip->begin(Mesh::PRIMITIVE_TRIANGLES);
   strip->set_smooth_group(std::numeric_limits<uint32_t>::max());
   for (int i = 0; i < vertices.size(); ++i) {
-    const auto section = profile_at(profile, planar(vertices[i]));
+    const auto section = profile->shore(planar(vertices[i]));
     strip->set_uv(Vector2(0, section.x));
     strip->set_uv2(Vector2(section.y, 0));
     strip->add_vertex(vertices[i]);
@@ -136,7 +128,7 @@ Ref<ArrayMesh> CoastalSurface::bank(const Vector3Array& vertices, const Callable
 }
 
 Ref<ArrayMesh> CoastalSurface::spray(const Array& curves, const Vector2Array& water_sides, double level,
-                                     const Callable& profile) const {
+                                     const Ref<CoastalProfile>& profile) const {
   if (curves.size() != water_sides.size() || !profile.is_valid()) return {};
   Ref<SurfaceTool> spray;
   spray.instantiate();
@@ -154,7 +146,7 @@ Ref<ArrayMesh> CoastalSurface::spray(const Array& curves, const Vector2Array& wa
     for (int i = 0; i < anchors; ++i) {
       const auto offset = (i + 0.5) * length / anchors;
       const auto p = curve->sample_baked(offset);
-      if (profile_at(profile, p).y < 0.8) continue;
+      if (profile->shore(p).y < 0.8) continue;
       const auto tangent = curve->sample_baked(offset + 0.03) - curve->sample_baked(offset - 0.03);
       const auto outward = tangent.normalized().orthogonal() * side;
       // The shader expands each point into a moving droplet quad.

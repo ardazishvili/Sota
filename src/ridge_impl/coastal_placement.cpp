@@ -150,9 +150,10 @@ Array CoastalPlacement::palms(const Dictionary& surfaces, int64_t seed, const Ve
 
 Dictionary CoastalPlacement::vegetation(const Dictionary& surfaces, int64_t seed, double level,
                                         const Vector3Array& palms, Vector3 terrain_scale, const Dictionary& variants,
-                                        const Callable& sheltered) const {
+                                        const Ref<CoastalProfile>& profile) const {
   Ref<RandomNumberGenerator> rng;
   rng.instantiate();
+  ERR_FAIL_COND_V(profile.is_null(), Dictionary());
   rng->set_seed(seed + 751);
   Ref<FastNoiseLite> groves, patches;
   groves.instantiate();
@@ -202,7 +203,7 @@ Dictionary CoastalPlacement::vegetation(const Dictionary& surfaces, int64_t seed
       }
     }
     if (beach.x < 0.33) {
-      if (beach.x > 0.14 && beach.y < 0.36 && rock < 0.15 && rng->randf() < 0.19 && sheltered.call(p) &&
+      if (beach.x > 0.14 && beach.y < 0.36 && rock < 0.15 && rng->randf() < 0.19 && profile->sheltered(p) &&
           reserve(canopy, p, 0.31)) {
         plant("Mangrove", base, 1.0);
       }
@@ -222,8 +223,8 @@ Dictionary CoastalPlacement::vegetation(const Dictionary& surfaces, int64_t seed
 
 Vector2 CoastalPlacement::moor_boat(Vector2 fallback, const Ref<Curve2D>& curve, const Array& runs, double diameter,
                                     int rings, const Array& water, const IntArray& sources,
-                                    const Callable& section) const {
-  if (curve.is_null() || water.size() <= Mesh::ARRAY_TEX_UV) return fallback;
+                                    const Ref<CoastalProfile>& coast) const {
+  if (coast.is_null() || curve.is_null() || water.size() <= Mesh::ARRAY_TEX_UV) return fallback;
   const Vector3Array vertices = water[Mesh::ARRAY_VERTEX];
   const Vector2Array depths = water[Mesh::ARRAY_TEX_UV];
   if (vertices.size() != sources.size() || vertices.size() != depths.size()) return fallback;
@@ -251,7 +252,7 @@ Vector2 CoastalPlacement::moor_boat(Vector2 fallback, const Ref<Curve2D>& curve,
     const double r = point.y / 0.75 - rings;
     const double q = point.x / (std::sqrt(3.0) * 0.5) - rings - 0.5 * r;
     if (std::max({std::abs(q), std::abs(r), std::abs(q + r)}) > rings - 0.25) continue;
-    const Vector3 profile = section.call(curve->get_closest_point(point));
+    const Vector3 profile = coast->mainland(curve->get_closest_point(point));
     score += 2.0 * profile.y;
     if (score < best) {
       best = score;
@@ -263,13 +264,13 @@ Vector2 CoastalPlacement::moor_boat(Vector2 fallback, const Ref<Curve2D>& curve,
 
 Dictionary CoastalPlacement::beach_boat(const Dictionary& surfaces, const Ref<Curve2D>& curve, Vector2 water_side,
                                         Vector2 mooring, double level, Vector3 terrain_scale,
-                                        const Callable& section) const {
-  if (curve.is_null() || curve->get_point_count() < 2) return {};
+                                        const Ref<CoastalProfile>& coast) const {
+  if (coast.is_null() || curve.is_null() || curve->get_point_count() < 2) return {};
   const Vector2 first = curve->get_point_position(0);
   const Vector2 normal = (curve->get_point_position(1) - first).orthogonal();
   const double facing = normal.dot(water_side - first);
   const double inland = facing > 0 ? -1.0 : facing < 0 ? 1.0 : 0.0;
-  auto profile = [&](double t) -> Vector3 { return section.call(curve->sample_baked(t)); };
+  auto profile = [&](double t) -> Vector3 { return coast->mainland(curve->sample_baked(t)); };
 
   // Favor broad, straight sand away from the mooring and the map edges.
   double best = -infinity;
@@ -278,7 +279,7 @@ Dictionary CoastalPlacement::beach_boat(const Dictionary& surfaces, const Ref<Cu
   for (int i = 5; i < end; ++i) {
     const double t = i * 0.1;
     const Vector2 point = curve->sample_baked(t);
-    const Vector3 beach = section.call(point);
+    const Vector3 beach = coast->mainland(point);
     const double distance = point.distance_to(mooring);
     if (beach.x < 0.23 || beach.y > 0.05 || distance < 1.0) continue;
     // Allow room for the angled approach on either side of the landing.
@@ -315,13 +316,13 @@ void CoastalPlacement::_bind_methods() {
   ClassDB::bind_method(D_METHOD("palms", "surfaces", "seed", "centers", "radius", "palm_scale", "terrain_scale"),
                        &CoastalPlacement::palms);
   ClassDB::bind_method(
-      D_METHOD("vegetation", "surfaces", "seed", "level", "palms", "terrain_scale", "variants", "sheltered"),
+      D_METHOD("vegetation", "surfaces", "seed", "level", "palms", "terrain_scale", "variants", "profile"),
       &CoastalPlacement::vegetation);
   ClassDB::bind_method(
-      D_METHOD("moor_boat", "fallback", "curve", "runs", "diameter", "rings", "water", "sources", "section"),
+      D_METHOD("moor_boat", "fallback", "curve", "runs", "diameter", "rings", "water", "sources", "coast"),
       &CoastalPlacement::moor_boat);
   ClassDB::bind_method(
-      D_METHOD("beach_boat", "surfaces", "curve", "water_side", "mooring", "level", "terrain_scale", "section"),
+      D_METHOD("beach_boat", "surfaces", "curve", "water_side", "mooring", "level", "terrain_scale", "coast"),
       &CoastalPlacement::beach_boat);
 }
 

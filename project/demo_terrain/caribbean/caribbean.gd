@@ -346,7 +346,7 @@ func _moor_boat() -> void:
 	var mooring := Vector2(8.31, 7.26)
 	if layout == Layout.PROCEDURAL:
 		mooring = CoastalPlacement.new().moor_boat(mooring, _profile.curves()[0],
-				_profile.segments(0).runs, _diameter, RINGS, _water_arrays, _water_sources, _profile.mainland)
+				_profile.segments(0).runs, _diameter, RINGS, _water_arrays, _water_sources, _profile)
 	_boat.position = Vector3(mooring.x, _water[0].y, mooring.y)
 	for material: ShaderMaterial in [_boat_material, _ocean_material]:
 		material.set_shader_parameter("mooring", mooring)
@@ -355,7 +355,7 @@ func _moor_boat() -> void:
 func _beach_boat(surfaces: Dictionary) -> void:
 	var mooring := Vector2(_boat.position.x, _boat.position.z)
 	var result := CoastalPlacement.new().beach_boat(surfaces, _profile.curves()[0],
-			_profile.sides()[0], mooring, _water[0].y, terrain.scale, _profile.mainland)
+			_profile.sides()[0], mooring, _water[0].y, terrain.scale, _profile)
 	_beached.visible = not result.is_empty()
 	_ocean_material.set_shader_parameter("has_landing", _beached.visible)
 	if _beached.visible:
@@ -398,7 +398,7 @@ func _preview() -> void:
 	var heights := Vector2.ZERO
 	if layout == Layout.PROCEDURAL:
 		heights = Vector2(minimum_cliff_height, maximum_cliff_height)
-	var meshes := _surface.land(originals, targets, _profile.land, level, land_seed, _diameter, heights)
+	var meshes := _surface.land(originals, targets, _profile, level, land_seed, _diameter, heights)
 	var surfaces := {}
 	for i in tiles.size():
 		var tile: MeshInstance3D = tiles[i]
@@ -408,13 +408,13 @@ func _preview() -> void:
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _surface.bank(_profile.slopes(), _profile.shore)
+	banks.mesh = _surface.bank(_profile.slopes(), _profile)
 	_update_ocean()
 	_moor_boat()
 	_beach_boat(surfaces)
 	_update_spray(level)
 	_place_palms(surfaces, land_seed)
-	_vegetation.populate(surfaces, land_seed, level, _palms, _profile.sheltered)
+	_vegetation.populate(surfaces, land_seed, level, _palms, _profile)
 
 
 func _cache_water_outline() -> void:
@@ -476,7 +476,7 @@ func _update_ocean() -> void:
 
 
 func _update_spray(level: float) -> void:
-	_spray.mesh = _surface.spray(_profile.curves(), _profile.sides(), level, _profile.shore)
+	_spray.mesh = _surface.spray(_profile.curves(), _profile.sides(), level, _profile)
 
 
 func _validate_property(property: Dictionary) -> void:
