@@ -9,7 +9,8 @@ void vertex() {
 	// Distance and width share terrain units across neighboring tiles.
 	float cover = smoothstep(UV.y - 0.08, UV.y + 0.12, UV.x);
 	float relief = smoothstep(0.07, 0.55, VERTEX.y);
-	ground_color = mix(sand, mix(grass, hill, relief), cover);
+	vec3 wet = mix(sand * vec3(0.61, 0.58, 0.54), sand, smoothstep(0.01, 0.15, UV.x));
+	ground_color = mix(wet, mix(grass, hill, relief), cover);
 }
 
 void fragment() {

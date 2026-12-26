@@ -139,3 +139,34 @@ static func chaikin(path: PackedVector2Array, divisions: int) -> PackedVector2Ar
 		var sample := a.lerp(b, inverse_lerp(a.z, b.z, t))
 		result.append(Vector2(sample.x, sample.y))
 	return result
+
+
+# Inland distances are positive. The wet lip crosses the water at zero.
+static func height(distance: float, width: float, level: float, inland: float) -> float:
+	var sand := 0.32 * distance if distance < 0.0 else 0.10 * distance + 0.045 * smoothstep(0.0, 0.18, distance)
+	return lerpf(level + sand, inland, smoothstep(width * 0.68, width + 0.36, distance))
+
+
+# A short continuation beneath the surface. The first ring shares every
+# sample with the land and water meshes, including the repeated lake seam.
+static func slope(curve: PackedVector2Array, level: float, water_side: Vector2) -> PackedVector3Array:
+	var closed := curve[0] == curve[-1]
+	var side := signf((curve[1] - curve[0]).orthogonal().dot(water_side - curve[0]))
+	var vertices := PackedVector3Array()
+	var previous := Vector3.ZERO
+	var bottom := Vector3.ZERO
+	for i in curve.size():
+		var a := curve[i - 1] if i > 0 else (curve[-2] if closed else curve[0])
+		var b := curve[i + 1] if i + 1 < curve.size() else (curve[1] if closed else curve[-1])
+		var normal := (b - a).normalized().orthogonal() * side
+		var point := curve[i]
+		var edge := Vector3(point.x, level, point.y)
+		var toe := point + normal * 0.075
+		var deep := Vector3(toe.x, height(-0.075, 0.0, level, level), toe.y)
+		if i > 0:
+			vertices.append_array([previous, edge, deep, previous, deep, bottom])
+		previous = edge
+		bottom = deep
+	if side > 0:
+		vertices.reverse()
+	return vertices

@@ -41,6 +41,13 @@ func _check() -> void:
 	assert(paths[1].size() == 7 and paths[1][0] == paths[1][-1])
 	var loop := Shoreline.chaikin(paths[1], 6)
 	assert(loop[0].is_equal_approx(loop[-1]))
+	var center := (loop[0] + loop[18]) * 0.5
+	var level := 0.25
+	var strip := Shoreline.slope(loop, level, center)
+	assert(strip.size() == 216)
+	assert(strip[0] == strip[-5] and strip[5] == strip[-4])
+	_check_strip(strip, level)
+	assert(Shoreline.height(0.3, 0.4, level, 0.5) > Shoreline.height(0.05, 0.4, level, 0.5))
 	print("Caribbean B1 passed: 26 open edges, 6 closed lake edges")
 	quit()
 
@@ -79,11 +86,13 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		_check_winding(scene._land[tile].get_vertices(), vertices)
 	var ocean: Mesh = grid.get_node("WaterSurface").mesh
 	var sea: PackedVector3Array = ocean.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	_check_strip(scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], sea[0].y)
 	_check_winding(scene._water, sea)
 	for surface in [land, sea, scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]]:
 		var present := {}
 		for vertex: Vector3 in surface:
-			present[Shoreline.key(vertex)] = true
+			if is_zero_approx(vertex.y - sea[0].y):
+				present[Shoreline.key(vertex)] = true
 		for point in curve:
 			assert(present.has(Shoreline.key(point)), str(point))
 	for i in curve.size() - 1:
@@ -101,3 +110,13 @@ func _check_winding(before: PackedVector3Array, after: PackedVector3Array) -> vo
 		var a := (before[i + 1] - before[i]).cross(before[i + 2] - before[i])
 		var b := (after[i + 1] - after[i]).cross(after[i + 2] - after[i])
 		assert(a.y * b.y > 0.0)
+
+
+func _check_strip(strip: PackedVector3Array, level: float) -> void:
+	for i in range(0, strip.size(), 3):
+		var a := strip[i]
+		var b := strip[i + 1]
+		var c := strip[i + 2]
+		assert((b - a).cross(c - a).y < 0.0)
+		assert(is_equal_approx(maxf(a.y, maxf(b.y, c.y)), level))
+		assert(minf(a.y, minf(b.y, c.y)) < level)

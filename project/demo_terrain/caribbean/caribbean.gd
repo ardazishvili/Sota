@@ -28,7 +28,7 @@ const ROWS := [
 			_preview()
 
 var _land := {}
-var _banks := PackedVector3Array()
+var _water_side: Vector2
 var _water := PackedVector3Array()
 var outlines: Array[PackedVector2Array]
 
@@ -49,8 +49,15 @@ func _ready() -> void:
 	ocean.material_override = preload("res://demo_terrain/caribbean/ocean.tres")
 
 	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
-	for vertices: PackedVector3Array in geometry.shore_banks_by_id.values():
-		_banks.append_array(vertices)
+	# Identify the wet side independent of the order of native edge pairs.
+	var midpoint := (outlines[0][0] + outlines[0][1]) * 0.5
+	var nearest := INF
+	for index: int in features.bodies[0].tiles:
+		var center: Vector3 = meshes[index].get_aabb().get_center()
+		var point := Vector2(center.x, center.z)
+		if midpoint.distance_to(point) < nearest:
+			nearest = midpoint.distance_to(point)
+			_water_side = point
 	var land_meshes := {}
 	for i in meshes.size():
 		if not features.bodies[0].tiles.has(i):
@@ -72,27 +79,46 @@ func _preview() -> void:
 		coast.add_point(point)
 	coast.add_point(outlines[0][-1])
 	var coordinates := {}
+	var level := _water[0].y
+	var surfaces := {}
+	var normals := {}
 	for tile: MeshInstance3D in _land:
 		var original: SotaMesh = _land[tile]
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
 		var vertices := Shoreline.deform(original.get_vertices(), targets)
 		var beach := PackedVector2Array()
-		for vertex in vertices:
+		for i in vertices.size():
+			var vertex := vertices[i]
 			var id := Shoreline.key(vertex)
 			if not coordinates.has(id):
 				var point := Vector2(vertex.x, vertex.z)
 				var distance := point.distance_to(coast.get_closest_point(point))
 				coordinates[id] = Vector2(distance, beach_width(point.x))
-			beach.append(coordinates[id])
+			var uv: Vector2 = coordinates[id]
+			beach.append(uv)
+			vertices[i].y = Shoreline.height(uv.x, uv.y, level, vertex.y)
 		arrays[Mesh.ARRAY_TEX_UV] = beach
 		arrays[Mesh.ARRAY_VERTEX] = vertices
-		arrays[Mesh.ARRAY_NORMAL] = original.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+		surfaces[tile] = arrays
+		# Accumulate area-weighted normals across tile boundaries.
+		for i in range(0, vertices.size(), 3):
+			var a := vertices[i]
+			var normal := (vertices[i + 2] - a).cross(vertices[i + 1] - a)
+			for j in 3:
+				var id := Shoreline.key(vertices[i + j])
+				normals[id] = normals.get(id, Vector3.ZERO) + normal
+	for tile: MeshInstance3D in surfaces:
+		var arrays: Array = surfaces[tile]
+		var smooth := PackedVector3Array()
+		for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+			smooth.append(normals[Shoreline.key(vertex)].normalized())
+		arrays[Mesh.ARRAY_NORMAL] = smooth
 		var preview := ArrayMesh.new()
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		preview.surface_set_material(0, original.material)
+		preview.surface_set_material(0, banks.material_override)
 		tile.mesh = preview
-	banks.mesh = _surface(Shoreline.deform(_banks, targets))
+	banks.mesh = _surface(Shoreline.slope(coast.get_baked_points(), level, _water_side))
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	ocean.mesh = _surface(Shoreline.deform(_water, targets))
 
