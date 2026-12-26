@@ -8,6 +8,7 @@ uniform vec3 limestone : source_color = vec3(0.75, 0.68, 0.55);
 uniform sampler2D ground_noise : repeat_enable, filter_linear_mipmap_anisotropic;
 uniform vec3 new_growth : source_color = vec3(0.69, 0.82, 0.30);
 uniform vec3 dry_grass : source_color = vec3(0.86, 0.74, 0.39);
+uniform vec3 soil : source_color = vec3(0.61, 0.40, 0.24);
 varying vec3 terrain;
 
 void vertex() {
@@ -28,6 +29,23 @@ void fragment() {
 	ground = mix(ground, hill, smoothstep(0.47, 0.78, moisture));
 	ground = mix(ground, dry_grass, 0.82 * (1.0 - smoothstep(0.17, 0.34, moisture)));
 	ground *= 1.0 + 0.16 * flecks;
+	// Dry openings expose earth inland and windblown sand near the beach.
+	vec2 across = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p;
+	float erosion = texture(ground_noise, across * 0.23 + vec2(0.36, 0.17)).r;
+	float grit = texture(ground_noise, across * 2.8).r;
+	float bare = smoothstep(0.67, 0.80, erosion + 0.35 * (0.46 - moisture) + 0.16 * (grit - 0.5));
+	float coastal = 1.0 - smoothstep(0.12, 1.45, d - UV.y);
+	vec3 earth = mix(soil, sand, 0.16 + 0.65 * coastal);
+	ground = mix(ground, earth * (0.8 + 0.38 * grit), 0.9 * bare);
+
+	// Small pale outcrops cluster on slopes and around exposed rock.
+	vec3 up = normalize(mat3(INV_VIEW_MATRIX) * NORMAL);
+	float slope = smoothstep(0.04, 0.32, 1.0 - up.y);
+	float ledges = texture(ground_noise, p * 0.38 + vec2(0.1, 0.7)).r;
+	float cluster = smoothstep(0.64, 0.83, ledges + slope * 0.23 + 0.12 * UV2.x);
+	float chips = smoothstep(0.52, 0.67, grit + 0.24 * flecks);
+	float rubble = cluster * (0.25 + 0.75 * chips);
+	ground = mix(ground, limestone * (0.67 + 0.54 * grit), rubble);
 	float dry = smoothstep(0.01, 0.14, d);
 	vec3 beach = mix(sand * vec3(0.60, 0.54, 0.46), sand, dry);
 	// Vary limestone bedding with the same relief samples as the cliff mesh.
