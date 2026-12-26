@@ -47,3 +47,48 @@ static func trace(tiles: Array, pairs: PackedInt32Array) -> Array[PackedVector2A
 				current = next
 			paths.append(path)
 	return paths
+
+
+# Map existing edge subdivisions to circular fillets. Both halves share the
+# bisector sample. Each 120-degree hex corner turns through 60 degrees.
+static func arcs(paths: Array[PackedVector2Array], divisions: int, trim: float) -> Dictionary:
+	var targets := {}
+	var steps := maxi(1, roundi(divisions * trim))
+	for path in paths:
+		var closed := path[0] == path[-1]
+		for i in range(0 if closed else 1, path.size() - 1):
+			var corner := path[i]
+			var a := path[i - 1 if i else -2] - corner
+			var b := path[i + 1] - corner
+			var center := corner + (a + b) * (2.0 * trim)
+			var radius := corner + a * trim - center
+			var angle := radius.angle_to(corner + b * trim - center)
+			for j in range(-steps, steps + 1):
+				var source := corner + (a if j < 0 else b) * (float(absi(j)) / divisions)
+				var id := key(Vector3(source.x, 0, source.y))
+				targets[id] = center + radius.rotated(angle * (0.5 + 0.5 * j / steps))
+	return targets
+
+
+static func deform(vertices: PackedVector3Array, targets: Dictionary) -> PackedVector3Array:
+	var result := vertices.duplicate()
+	for i in vertices.size():
+		var id := key(vertices[i])
+		if targets.has(id):
+			var point: Vector2 = targets[id]
+			result[i] = Vector3(point.x, vertices[i].y, point.y)
+	return result
+
+
+# Native water uses one triangle per hex side. Split its outer edge to
+# match the land and bank samples before moving their shared vertices.
+static func water_fan(vertices: PackedVector3Array, divisions: int) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	for i in range(0, vertices.size(), 3):
+		var a := vertices[i + 1]
+		var b := vertices[i + 2]
+		for j in divisions:
+			result.append(vertices[i])
+			result.append(a.lerp(b, float(j) / divisions))
+			result.append(a.lerp(b, float(j + 1) / divisions))
+	return result

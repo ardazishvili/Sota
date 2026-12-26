@@ -21,6 +21,22 @@ const ROWS := [
 	"WWWWWWW",
 ]
 
+@export_enum("B1 Native", "B2 Arcs") var shoreline_mode := 1:
+	set(value):
+		shoreline_mode = value
+		if is_node_ready():
+			_preview()
+
+@export_range(0.25, 0.40, 0.01) var corner_trim := 0.33:
+	set(value):
+		corner_trim = value
+		if is_node_ready():
+			_preview()
+
+var _land := {}
+var _banks := PackedVector3Array()
+var _water := PackedVector3Array()
+var _native_water: Mesh
 var outlines: Array[PackedVector2Array]
 
 @onready var terrain: HexagonalRidgeHexGrid = $Terrain
@@ -46,12 +62,47 @@ func _ready() -> void:
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	ocean.material_override = preload("res://demo_terrain/caribbean/ocean.tres")
 
-	# Keep the native vertical banks and straight hex edges for the baseline.
+	_native_water = ocean.mesh
+	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
+	for vertices: PackedVector3Array in geometry.shore_banks_by_id.values():
+		_banks.append_array(vertices)
+	var coastal := {}
+	for i in range(0, features.shorelines.size(), 2):
+		coastal[meshes[features.shorelines[i]]] = true
+	for tile: MeshInstance3D in terrain.find_children("*", "MeshInstance3D", true, false):
+		if coastal.has(tile.mesh):
+			_land[tile] = tile.mesh
+	_preview()
+
+
+func _preview() -> void:
+	var targets := {}
+	if shoreline_mode == 1:
+		targets = Shoreline.arcs(outlines, terrain.get_divisions(), corner_trim)
+	# Keep native meshes and their smoothed normals intact across comparisons.
+	for tile: MeshInstance3D in _land:
+		var original: SotaMesh = _land[tile]
+		if targets.is_empty():
+			tile.mesh = original
+			continue
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = Shoreline.deform(original.get_vertices(), targets)
+		arrays[Mesh.ARRAY_NORMAL] = original.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
+		var preview := ArrayMesh.new()
+		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+		preview.surface_set_material(0, original.material)
+		tile.mesh = preview
+	banks.mesh = _surface(Shoreline.deform(_banks, targets))
+	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
+	ocean.mesh = _native_water if targets.is_empty() else _surface(Shoreline.deform(_water, targets))
+
+
+func _surface(vertices: PackedVector3Array) -> ArrayMesh:
 	var strip := SurfaceTool.new()
 	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
 	strip.set_smooth_group(-1)
-	for vertices: PackedVector3Array in geometry.shore_banks_by_id.values():
-		for vertex in vertices:
-			strip.add_vertex(vertex)
+	for vertex in vertices:
+		strip.add_vertex(vertex)
 	strip.generate_normals()
-	banks.mesh = strip.commit()
+	return strip.commit()

@@ -8,7 +8,7 @@ uniform vec3 hill : source_color = vec3(0.15, 0.49, 0.28);
 varying vec3 ground_color;
 
 void vertex() {
-	// Tint only the land. Water coverage stays exactly on the native tile edges.
+	// Tint only the land. Use the native water centers for both previews.
 	float nearest = 2.0;
 	for (int i = 0; i < water_count; i++) {
 		nearest = min(nearest, distance(VERTEX.xz, water_centers[i]));
