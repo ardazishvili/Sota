@@ -4,6 +4,7 @@ extends Node3D
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
 const Shoreline := preload("shoreline.gd")
+const CAPTIONS := ["Native", "Arcs", "Chaikin ×1", "Chaikin ×2", "Catmull–Rom", "Smoothed SDF"]
 const RINGS := 6
 const ROWS := [
 	"PPPPPPP",
@@ -21,7 +22,7 @@ const ROWS := [
 	"WWWWWWW",
 ]
 
-@export_enum("B1 Native", "B2 Arcs", "B3 Chaikin ×1", "B3 Chaikin ×2", "B4 Catmull–Rom", "B5 Smoothed SDF") var shoreline_mode := 5:
+@export_enum("B1 Native", "B2 Arcs", "B3 Chaikin ×1", "B3 Chaikin ×2", "B4 Catmull–Rom", "B5 Smoothed SDF") var shoreline_mode := 0:
 	set(value):
 		shoreline_mode = value
 		if is_node_ready():
@@ -91,6 +92,7 @@ func preview_targets() -> Dictionary:
 
 
 func _preview() -> void:
+	$Caption.text = "%d   %s" % [shoreline_mode + 1, CAPTIONS[shoreline_mode]]
 	var targets := preview_targets()
 	# Keep native meshes and their smoothed normals intact across comparisons.
 	for tile: MeshInstance3D in _land:

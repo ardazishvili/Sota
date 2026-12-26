@@ -9,8 +9,21 @@ func _initialize() -> void:
 
 
 func _check() -> void:
-	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
-	root.add_child(scene)
+	var comparison := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
+	root.add_child(comparison)
+	var grids := comparison.find_children("Grid*", "Node3D", false, false)
+	assert(grids.size() == 6)
+	var scene := grids[0]
+	for i in grids.size():
+		var variant := grids[i]
+		assert(variant.shoreline_mode == i)
+		assert(variant.get_node("Caption").text.begins_with(str(i + 1) + " "))
+		assert(variant.outlines == scene.outlines)
+		assert(variant.terrain.get_water_feature_preview() == scene.terrain.get_water_feature_preview())
+		if i > 0:
+			assert(variant.banks.material_override != scene.banks.material_override)
+			assert(variant.terrain != scene.terrain)
+	print("Caribbean comparison passed: six numbered grids")
 	var grid: HexagonalRidgeHexGrid = scene.terrain
 	scene.shoreline_mode = 0
 	var tiles := grid.get_biome_preview_tiles()
