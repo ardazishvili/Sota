@@ -92,3 +92,50 @@ static func water_fan(vertices: PackedVector3Array, divisions: int) -> PackedVec
 			result.append(a.lerp(b, float(j) / divisions))
 			result.append(a.lerp(b, float(j + 1) / divisions))
 	return result
+
+
+# Sample every alternative against the same B1 subdivisions.
+static func sample_targets(paths: Array[PackedVector2Array], divisions: int, sampler: Callable) -> Dictionary:
+	var targets := {}
+	for path in paths:
+		var curve: PackedVector2Array = sampler.call(path, divisions)
+		for edge in path.size() - 1:
+			for j in divisions:
+				var p := path[edge].lerp(path[edge + 1], float(j) / divisions)
+				targets[key(Vector3(p.x, 0, p.y))] = curve[edge * divisions + j]
+	return targets
+
+
+static func chaikin(path: PackedVector2Array, divisions: int, passes: int) -> PackedVector2Array:
+	# Carry the original edge parameter in z through each corner cut.
+	var closed := path[0] == path[-1]
+	var edges := path.size() - 1
+	var points := PackedVector3Array()
+	for i in range(-1 if closed else 0, edges + (2 if closed else 1)):
+		var p := path[posmod(i, edges) if closed else i]
+		points.append(Vector3(p.x, p.y, i))
+	for step in passes:
+		var cut := PackedVector3Array([points[0]])
+		for i in points.size() - 1:
+			cut.append(points[i].lerp(points[i + 1], 0.25))
+			cut.append(points[i].lerp(points[i + 1], 0.75))
+		cut.append(points[-1])
+		points = cut
+
+	# Include the actual cut points on the six-division Caribbean mesh.
+	var knots := [0.0, 0.125, 0.25, 0.5, 0.75, 0.875]
+	if passes == 2:
+		knots = [0.0, 0.125, 0.375, 0.5, 0.625, 0.875]
+	var result := PackedVector2Array()
+	var segment := 0
+	for i in edges * divisions + 1:
+		var t := float(i) / divisions
+		if divisions == 6:
+			t = floorf(t) + knots[i % divisions]
+		while points[segment + 1].z < t:
+			segment += 1
+		var a := points[segment]
+		var b := points[segment + 1]
+		var sample := a.lerp(b, inverse_lerp(a.z, b.z, t))
+		result.append(Vector2(sample.x, sample.y))
+	return result

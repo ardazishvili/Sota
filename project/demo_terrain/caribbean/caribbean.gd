@@ -21,7 +21,7 @@ const ROWS := [
 	"WWWWWWW",
 ]
 
-@export_enum("B1 Native", "B2 Arcs") var shoreline_mode := 1:
+@export_enum("B1 Native", "B2 Arcs", "B3 Chaikin ×1", "B3 Chaikin ×2") var shoreline_mode := 3:
 	set(value):
 		shoreline_mode = value
 		if is_node_ready():
@@ -75,10 +75,19 @@ func _ready() -> void:
 	_preview()
 
 
+func preview_targets() -> Dictionary:
+	var divisions := terrain.get_divisions()
+	match shoreline_mode:
+		1:
+			return Shoreline.arcs(outlines, divisions, corner_trim)
+		2, 3:
+			var sampler := Shoreline.chaikin.bind(shoreline_mode - 1)
+			return Shoreline.sample_targets(outlines, divisions, sampler)
+	return {}
+
+
 func _preview() -> void:
-	var targets := {}
-	if shoreline_mode == 1:
-		targets = Shoreline.arcs(outlines, terrain.get_divisions(), corner_trim)
+	var targets := preview_targets()
 	# Keep native meshes and their smoothed normals intact across comparisons.
 	for tile: MeshInstance3D in _land:
 		var original: SotaMesh = _land[tile]
