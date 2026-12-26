@@ -7,7 +7,7 @@ const Palm := preload("palm.gd")
 const Shoreline := preload("shoreline.gd")
 const Segments := preload("segments.gd")
 const RINGS := 6
-const DEFAULT_PALM_SCALE := 0.36
+const PALM_GROUP_RADIUS := 0.36
 const ROWS := [
 	"PPPPPPP",
 	"PPPPPPPP",
@@ -197,7 +197,7 @@ enum Layout { AUTHORED, PROCEDURAL }
 		if is_node_ready():
 			_palms.visible = value
 
-@export_range(0.15, 1.0, 0.01) var palm_scale := DEFAULT_PALM_SCALE:
+@export_range(0.15, 1.0, 0.01) var palm_scale := 0.55:
 	set(value):
 		value = clampf(value, 0.15, 1.0)
 		if is_node_ready():
@@ -738,10 +738,10 @@ func _place_palms(surfaces: Dictionary, land_seed: int) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = land_seed
 	var planted := PackedVector2Array()
-	var spacing := 0.68 * DEFAULT_PALM_SCALE
+	var spacing := 0.68 * PALM_GROUP_RADIUS
 	for center: Vector2 in [Vector2(3.2, 4.95), Vector2(5.85, 3.95), Vector2(8.7, 5.85)]:
 		for i in 3:
-			var target := center + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.4, 0.4)) * DEFAULT_PALM_SCALE
+			var target := center + Vector2(rng.randf_range(-0.6, 0.6), rng.randf_range(-0.4, 0.4)) * PALM_GROUP_RADIUS
 			var best := 1.45
 			var found := -1
 			for j in sites.size():
