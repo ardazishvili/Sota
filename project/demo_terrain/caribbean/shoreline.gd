@@ -73,6 +73,26 @@ static func water_fan(vertices: PackedVector3Array, divisions: int) -> PackedVec
 	return result
 
 
+# Split the long radial edges after deformation. Preserve the exact outer
+# edge of each wedge so the water still shares every bank segment.
+static func water_rings(fan: PackedVector3Array, rings: int) -> PackedVector3Array:
+	var result := PackedVector3Array()
+	for i in range(0, fan.size(), 3):
+		var center := fan[i]
+		var left := center
+		var right := center
+		for ring in range(1, rings + 1):
+			var t := float(ring) / rings
+			var a := fan[i + 1] if ring == rings else center.lerp(fan[i + 1], t)
+			var b := fan[i + 2] if ring == rings else center.lerp(fan[i + 2], t)
+			result.append_array([left, a, b])
+			if ring > 1:
+				result.append_array([left, b, right])
+			left = a
+			right = b
+	return result
+
+
 # Limit drift by the clearance to nonadjacent sections of this coast.
 static func clearance(curve: PackedVector2Array, i: int, divisions: int) -> float:
 	var gap := 0.8

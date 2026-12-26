@@ -8,10 +8,28 @@ uniform vec3 offshore : source_color = vec3(0.035, 0.29, 0.60);
 uniform bool seabed = true;
 uniform bool effects = true;
 uniform float wave_time = 0.0;
+uniform float wave_height = 0.065;
+uniform float wavelength = 1.45;
+uniform float wave_speed = 0.55;
+uniform vec2 wave_direction = vec2(0.0, -1.0);
 varying vec2 position_xz;
+
+float swells(vec2 p, float travel) {
+	vec2 d = wave_direction;
+	vec2 side = vec2(-d.y, d.x);
+	float k = TAU / wavelength;
+	float main = k * (dot(p, d) - travel);
+	float cross_wave = k * (dot(p, d * 1.27 + side * 0.71) - 1.21 * travel);
+	float long_wave = k * (dot(p, d * 0.62 - side * 0.29) - 0.83 * travel);
+	return 0.58 * sin(main) + 0.26 * sin(cross_wave) + 0.32 * sin(long_wave);
+}
 
 void vertex() {
 	position_xz = VERTEX.xz;
+	if (effects) {
+		float fade = smoothstep(0.0, 0.76, UV.y);
+		VERTEX.y += wave_height * fade * swells(position_xz, wave_time * wave_speed);
+	}
 }
 
 float hash(vec2 p) {
@@ -48,7 +66,7 @@ vec3 bottom_color(vec3 water, vec2 p, float depth) {
 }
 
 vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore) {
-	float t = wave_time;
+	float t = wave_time * wave_speed * 2.0;
 	float swell = field(p * 2.4 + vec2(0.06, 0.17) * t);
 	float chop = field(p * vec2(5.0, 17.0) + vec2(-0.4, 0.8) * t + swell * 2.0);
 	float wave = sin(32.0 * p.y + 3.0 * p.x + 1.65 * t + 6.0 * swell + 2.0 * chop);

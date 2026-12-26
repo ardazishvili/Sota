@@ -100,7 +100,9 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var ocean: Mesh = grid.get_node("WaterSurface").mesh
 	var sea: PackedVector3Array = ocean.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	_check_strip(scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX], sea[0].y)
-	_check_winding(scene._water, sea)
+	var deformed := Shoreline.deform(scene._water, targets)
+	_check_winding(scene._water, deformed)
+	_check_winding(deformed, sea, 11)
 	_check_depth(scene, sea, ocean.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV])
 	for surface in [land, sea, scene.banks.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]]:
 		var edges := {}
@@ -126,12 +128,17 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 
 
 func _check_depth(scene, sea: PackedVector3Array, uv: PackedVector2Array) -> void:
+	assert(uv.size() == sea.size())
 	var deepest := 0.0
+	var distances := {}
 	for i in sea.size():
 		var p := Vector2(sea[i].x, sea[i].z)
-		var distance := INF
-		for coast in scene.coasts:
-			distance = minf(distance, p.distance_to(coast.curve.get_closest_point(p)))
+		if not distances.has(p):
+			var nearest := INF
+			for coast in scene.coasts:
+				nearest = minf(nearest, p.distance_to(coast.curve.get_closest_point(p)))
+			distances[p] = nearest
+		var distance: float = distances[p]
 		assert(absf(uv[i].y - distance) < 0.001)
 		assert(absf(uv[i].x + Shoreline.height(-distance, 0.0, 0.0, 0.0)) < 0.001)
 		deepest = maxf(deepest, uv[i].x)
@@ -145,11 +152,18 @@ func _edge_key(a: Vector3, b: Vector3) -> Vector4i:
 	return Vector4i(p.x, p.y, q.x, q.y) if p < q else Vector4i(q.x, q.y, p.x, p.y)
 
 
-func _check_winding(before: PackedVector3Array, after: PackedVector3Array) -> void:
+func _check_winding(before: PackedVector3Array, after: PackedVector3Array, subdivisions := 1) -> void:
+	assert(after.size() == before.size() * subdivisions)
 	for i in range(0, before.size(), 3):
 		var a := (before[i + 1] - before[i]).cross(before[i + 2] - before[i])
-		var b := (after[i + 1] - after[i]).cross(after[i + 2] - after[i])
-		assert(a.y * b.y > 0.0)
+		var area := 0.0
+		for child in subdivisions:
+			var j := i * subdivisions + child * 3
+			var b := (after[j + 1] - after[j]).cross(after[j + 2] - after[j])
+			assert(a.y * b.y > 0.0)
+			area += b.y
+		if subdivisions > 1:
+			assert(is_equal_approx(a.y, area))
 
 
 func _check_strip(strip: PackedVector3Array, level: float) -> void:
@@ -384,6 +398,15 @@ func _check_sea_fixture(main) -> void:
 	assert(material.get_shader_parameter("seabed"))
 	scene._process(0.5)
 	assert(is_equal_approx(material.get_shader_parameter("wave_time"), 0.5))
+	scene.wave_height = 0.04
+	scene.wavelength = 1.5
+	scene.wave_speed = 0.75
+	scene.wave_direction = 30.0
+	assert(is_equal_approx(material.get_shader_parameter("wave_height"), 0.04))
+	assert(is_equal_approx(material.get_shader_parameter("wavelength"), 1.5))
+	assert(is_equal_approx(material.get_shader_parameter("wave_speed"), 0.75))
+	var direction: Vector2 = material.get_shader_parameter("wave_direction")
+	assert(direction.is_equal_approx(Vector2(0.5, -sqrt(3.0) / 2.0)))
 	assert(ocean.mesh == original_mesh)
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 42)

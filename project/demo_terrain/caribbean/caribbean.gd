@@ -143,6 +143,31 @@ enum Layout { AUTHORED, PROCEDURAL }
 		if is_node_ready():
 			_update_water()
 
+@export_range(0.0, 0.12, 0.005) var wave_height := 0.065:
+	set(value):
+		wave_height = value
+		if is_node_ready():
+			_update_water()
+
+@export_range(0.85, 3.0, 0.05) var wavelength := 1.45:
+	set(value):
+		wavelength = value
+		if is_node_ready():
+			_update_water()
+
+@export_range(0.0, 2.0, 0.05) var wave_speed := 0.55:
+	set(value):
+		wave_speed = value
+		if is_node_ready():
+			_update_water()
+
+## Zero points inland along the negative Z axis. Positive angles turn east.
+@export_range(-180.0, 180.0, 1.0, "degrees") var wave_direction := -12.0:
+	set(value):
+		wave_direction = value
+		if is_node_ready():
+			_update_water()
+
 var _ocean_material: ShaderMaterial
 var _water_time := 0.0
 
@@ -150,7 +175,12 @@ var _water_time := 0.0
 func _update_water() -> void:
 	_ocean_material.set_shader_parameter("seabed", seabed)
 	_ocean_material.set_shader_parameter("effects", water_effects)
-	set_process(water_effects and not Engine.is_editor_hint())
+	_ocean_material.set_shader_parameter("wave_height", wave_height)
+	_ocean_material.set_shader_parameter("wavelength", wavelength)
+	_ocean_material.set_shader_parameter("wave_speed", wave_speed)
+	var angle := deg_to_rad(wave_direction)
+	_ocean_material.set_shader_parameter("wave_direction", Vector2(sin(angle), -cos(angle)))
+	set_process(water_effects and wave_speed > 0.0 and not Engine.is_editor_hint())
 
 
 func _process(delta: float) -> void:
@@ -176,6 +206,7 @@ var _diameter: float
 var _bank_tops := PackedVector3Array()
 var _land := {}
 var _water := PackedVector3Array()
+var _water_displacement := -1.0
 var outlines: Array[PackedVector2Array]
 
 @onready var terrain: HexagonalRidgeHexGrid = $Terrain
@@ -308,24 +339,34 @@ func _preview() -> void:
 		tile.mesh = preview
 	banks.mesh = _surface(slopes, true)
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
-	ocean.mesh = _surface(Shoreline.deform(_water, targets))
+	# Only the horizontal outline affects the water mesh. Profile edits and
+	# animation reuse the same depth samples.
+	if _water_displacement != displacement:
+		var fan := Shoreline.deform(_water, targets)
+		ocean.mesh = _surface(Shoreline.water_rings(fan, terrain.get_divisions()))
+		ocean.extra_cull_margin = 0.2
+		_water_displacement = displacement
 
 
 func _surface(vertices: PackedVector3Array, submerged := false) -> ArrayMesh:
 	var strip := SurfaceTool.new()
 	strip.begin(Mesh.PRIMITIVE_TRIANGLES)
 	strip.set_smooth_group(-1)
+	var depths := {}
 	for vertex in vertices:
 		var point := Vector2(vertex.x, vertex.z)
-		var coast := _nearest_coast(point)
 		if submerged:
+			var coast := _nearest_coast(point)
 			var section := _section(coast, point)
 			strip.set_uv(Vector2(0.0, section.x))
 			strip.set_uv2(Vector2(section.y, 0.0))
 		else:
-			var distance := point.distance_to(coast.curve.get_closest_point(point))
-			var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
-			strip.set_uv(Vector2(depth, distance))
+			if not depths.has(point):
+				var coast := _nearest_coast(point)
+				var distance := point.distance_to(coast.curve.get_closest_point(point))
+				var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
+				depths[point] = Vector2(depth, distance)
+			strip.set_uv(depths[point])
 		strip.add_vertex(vertex)
 	strip.generate_normals()
 	return strip.commit()
