@@ -42,3 +42,31 @@ Climate Preview exposes the seed, frequencies, cutoffs, and ridge-grid shore moi
 | Cold | Cold desert | Tundra | Boreal forest |
 | Temperate | Desert | Grassland | Temperate forest |
 | Hot | Hot desert | Savanna | Tropical forest |
+
+## Caribbean coastline
+
+Open `res://demo_terrain/caribbean/caribbean.tscn` and select **Caribbean**. Run the scene to see surf, spray and the moored skiff move together. The editor shows a still frame. Use the root Inspector to change the coast. The demo expects its six-ring grid and six subdivisions per edge.
+
+| Control | What to try |
+| --- | --- |
+| Layout | **Authored** keeps two beaches and a limestone headland. **Procedural** places alternating stretches of sand and cliff along the same waterline. Try Shoreline Seed 230. |
+| Displacement | Set it to zero to inspect the smoothed outline. Increase it to vary the waterline while keeping open endpoints fixed. |
+| Profile and Cliff Height | In Authored mode, switch between sand, rock and mixed banks. The beached skiff disappears when no sandy landing fits. |
+| Procedural shoreline | Set minimum and maximum lengths in tile diameters, then adjust playa width, cliff height and transition length. A coast too short for the ranges uses a single profile. |
+| Tropical water | Clear **Use Shoreline Seed** to change the water seed independently. **Seabed** shows the underwater relief. **Water Effects** controls surface motion and foam. A wave speed of zero pauses the simulation. |
+| Vegetation | Toggle palms and other plants independently. **Palm Scale** changes their size at the existing planting sites. |
+
+### How the demo builds the coast
+
+`RidgeHexGrid.get_shoreline_paths()` returns ordered paths in the grid's local XZ plane. Closed paths repeat their first point. `SotaShoreline` rounds the paths twice and maps shared land and water vertices to the same samples. `CoastalSurface` builds the land, submerged strip, water data, seabed and spray. `CoastalPlacement` calculates plant transforms and boat sites. The scene supplies the profile, seed controls, materials and models. These changes leave the grid's water classification, drainage and original render snapshot intact. Other scenes keep their own shoreline rendering.
+
+The editable models live in `art/caribbean/caribbean.blend`. See `art/caribbean/README.md` for export settings. After changing assets, let the editor finish importing them before running the checks.
+
+### Checks
+
+From the repository root, use a Godot 4.7 editor executable with the Sota extension built. The second command needs a graphics display. It freezes the waves and saves overhead, oblique and detail views in `.cache/caribbean-current-*.png`.
+
+```sh
+godot --headless --path project --script ../tests/caribbean.gd
+godot --path project --resolution 1200x800 --script ../tests/caribbean_views.gd
+```
