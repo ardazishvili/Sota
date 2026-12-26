@@ -58,13 +58,19 @@ Open `res://demo_terrain/caribbean/caribbean.tscn` and select **Caribbean**. Run
 
 ### How the demo builds the coast
 
-`RidgeHexGrid.get_shoreline_paths()` returns ordered paths in the grid's local XZ plane. Closed paths repeat their first point. `SotaShoreline` rounds the paths twice and maps shared land and water vertices to the same samples. `CoastalSurface` builds the land, submerged strip, water data, seabed and spray. `CoastalPlacement` calculates plant transforms and boat sites. The scene supplies the profile, seed controls, materials and models. These changes leave the grid's water classification, drainage and original render snapshot intact. Other scenes keep their own shoreline rendering.
+`RidgeHexGrid.get_shoreline_paths()` returns ordered paths in the grid's local XZ plane. Closed paths repeat their first point. `SotaShoreline` rounds the paths twice and maps shared land and water vertices to the same samples.
+
+- `CoastalSegments` scores seeded beach and cliff arrangements. `CoastalProfile` combines these runs with the coast curves, wet sides and bank elevations. It also evaluates authored beach widths and cliff weights from the scene settings.
+- `CoastalSurface` builds the land, submerged strip, water data, seabed and spray. `CoastalWater` caches distances to shore and assembles the ocean and seabed meshes. A water seed edit reuses the outline. A profile edit with the same outline and water seed keeps the seabed.
+- `CoastalPlacement` calculates plant transforms and boat sites. `CoastalInstances` replaces land meshes, reuses palm nodes and fills the vegetation MultiMeshes.
+
+The scene supplies Inspector settings, materials and models. Native geometry and placement query the same profile directly. These changes leave the grid's water classification, drainage and original render snapshot intact. Other scenes keep their own shoreline rendering.
 
 The editable models live in `art/caribbean/caribbean.blend`. See `art/caribbean/README.md` for export settings. After changing assets, let the editor finish importing them before running the checks.
 
 ### Checks
 
-From the repository root, use a Godot 4.7 editor executable with the Sota extension built. The second command needs a graphics display. It freezes the waves and saves overhead, oblique and detail views in `.cache/caribbean-current-*.png`.
+From the repository root, use a Godot 4.7 editor executable with the Sota extension built. Omit `--headless` from the first command to also verify the rendered MultiMesh transforms. The second command needs a graphics display. It freezes the waves and saves overhead, oblique and detail views in `.cache/caribbean-current-*.png`.
 
 ```sh
 godot --headless --path project --script ../tests/caribbean.gd

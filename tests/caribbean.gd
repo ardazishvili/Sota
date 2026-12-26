@@ -432,7 +432,10 @@ func _vegetation_transforms(scene, check_ground := false) -> Dictionary:
 		counts[species] = counts.get(species, 0) + instances.instance_count
 		var transforms: Array[Transform3D] = []
 		for i in instances.instance_count:
-			var transform: Transform3D = scene._vegetation.placements[batch.name][i]
+			var transform: Transform3D = scene._placements[batch.name][i]
+			# The headless dummy renderer returns identity for every instance.
+			if DisplayServer.get_name() != "headless":
+				assert(instances.get_instance_transform(i).is_equal_approx(transform))
 			transforms.append(transform)
 			if species == "Tree":
 				scales[transform.basis.get_scale().y] = true
@@ -470,7 +473,7 @@ func _check_beach_vegetation(scene) -> void:
 		var instances := batch.multimesh
 		counts[kind] = counts.get(kind, 0) + instances.instance_count
 		for i in instances.instance_count:
-			var base: Vector3 = scene._vegetation.placements[batch.name][i].origin
+			var base: Vector3 = scene._placements[batch.name][i].origin
 			assert(margins.has(base), str(base))
 			var margin: float = margins[base]
 			match kind:
@@ -552,6 +555,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_ground_offset(scene) == Vector2.ZERO)
 	var authored := _land_vertices(scene)
 	var authored_plants := _vegetation_transforms(scene, true)
+	var first_palm: Node = scene._palms.get_child(0)
+	var first_batch: MultiMesh = scene._vegetation.get_child(0).multimesh
 	_check_beach_vegetation(scene)
 	var authored_heights := _crest_heights(scene)
 	assert(authored_heights.max() - authored_heights.min() > 0.2)
@@ -569,6 +574,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	var original_landing: Transform3D = scene._beached.transform
 	var original_mooring: Vector3 = scene._boat.position
 	var generated_plants := _vegetation_transforms(scene, true)
+	assert(scene._palms.get_child(0) == first_palm)
+	assert(scene._vegetation.get_child(0).multimesh == first_batch)
 	_check_beach_vegetation(scene)
 	assert(generated != authored)
 	var length := 0.0
@@ -637,6 +644,10 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(_wave_phase(scene) == phase_203)
 	assert(_ground_offset(scene) == Vector2.ZERO)
 	var independent_floor: Mesh = scene._seafloor.mesh
+	var independent_ocean: Mesh = scene.terrain.get_node("WaterSurface").mesh
+	scene.water_seed = 203
+	assert(scene.terrain.get_node("WaterSurface").mesh == independent_ocean)
+	assert(scene._seafloor.mesh == independent_floor)
 	scene.shoreline_seed = 203
 	assert(_land_vertices(scene) != generated)
 	assert(scene._seafloor.mesh == independent_floor)
@@ -687,7 +698,7 @@ func _check_landing(scene) -> void:
 	assert(scene._profile.closest(center).distance_to(center) < 0.001)
 	assert(scene._profile.shore(center).y < 0.06)
 	assert(_covered(center + bow * 0.20, _land_vertices(scene)))
-	assert(_covered(center - bow * 0.24, scene._water_arrays[Mesh.ARRAY_VERTEX]))
+	assert(_covered(center - bow * 0.24, scene.terrain.get_node("WaterSurface").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]))
 	assert(boat.global_basis.x.y > 0.0)
 	var floorboard := boat.transform * Vector3(-0.25, 0.014, 0.0)
 	assert(floorboard.y > scene._water[0].y)
@@ -711,7 +722,7 @@ func _check_mooring(scene) -> void:
 		assert(absf(shore.x - 8.67) < 0.6)
 	else:
 		assert(scene._profile.shore(shore).y < 0.5)
-	var vertices: PackedVector3Array = scene._water_arrays[Mesh.ARRAY_VERTEX]
+	var vertices: PackedVector3Array = scene.terrain.get_node("WaterSurface").mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 	for x in [-0.26, 0.0, 0.26]:
 		assert(_covered(center + bow * x, vertices))
 

@@ -17,6 +17,8 @@ class CoastalWater : public RefCounted {
 
  public:
   Vector3Array setup(const Vector3Array& vertices, int divisions);
+  const Array& water_arrays() const { return arrays; }
+  const IntArray& water_sources() const { return sources; }
   Dictionary update(const Ref<CoastalProfile>& profile, int64_t seed);
 
  protected:

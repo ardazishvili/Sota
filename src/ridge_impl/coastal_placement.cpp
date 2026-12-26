@@ -221,10 +221,15 @@ Dictionary CoastalPlacement::vegetation(const Dictionary& surfaces, int64_t seed
   return placements;
 }
 
-Vector2 CoastalPlacement::moor_boat(Vector2 fallback, const Ref<Curve2D>& curve, const Array& runs, double diameter,
-                                    int rings, const Array& water, const IntArray& sources,
+Vector2 CoastalPlacement::moor_boat(Vector2 fallback, int rings, const Ref<CoastalWater>& ocean,
                                     const Ref<CoastalProfile>& coast) const {
-  if (coast.is_null() || curve.is_null() || water.size() <= Mesh::ARRAY_TEX_UV) return fallback;
+  if (coast.is_null() || ocean.is_null() || coast->curves().is_empty() || coast->segments(0).is_null()) return fallback;
+  const Ref<Curve2D> curve = coast->curves()[0];
+  const auto runs = coast->segments(0)->get_runs();
+  const double diameter = coast->tile_diameter();
+  const auto& water = ocean->water_arrays();
+  const auto& sources = ocean->water_sources();
+  if (water.size() <= Mesh::ARRAY_TEX_UV) return fallback;
   const Vector3Array vertices = water[Mesh::ARRAY_VERTEX];
   const Vector2Array depths = water[Mesh::ARRAY_TEX_UV];
   if (vertices.size() != sources.size() || vertices.size() != depths.size()) return fallback;
@@ -262,10 +267,11 @@ Vector2 CoastalPlacement::moor_boat(Vector2 fallback, const Ref<Curve2D>& curve,
   return mooring;
 }
 
-Dictionary CoastalPlacement::beach_boat(const Dictionary& surfaces, const Ref<Curve2D>& curve, Vector2 water_side,
-                                        Vector2 mooring, double level, Vector3 terrain_scale,
-                                        const Ref<CoastalProfile>& coast) const {
-  if (coast.is_null() || curve.is_null() || curve->get_point_count() < 2) return {};
+Dictionary CoastalPlacement::beach_boat(const Dictionary& surfaces, Vector2 mooring, double level,
+                                        Vector3 terrain_scale, const Ref<CoastalProfile>& coast) const {
+  if (coast.is_null() || coast->curves().is_empty()) return {};
+  const Ref<Curve2D> curve = coast->curves()[0];
+  const auto water_side = coast->sides()[0];
   const Vector2 first = curve->get_point_position(0);
   const Vector2 normal = (curve->get_point_position(1) - first).orthogonal();
   const double facing = normal.dot(water_side - first);
@@ -318,12 +324,9 @@ void CoastalPlacement::_bind_methods() {
   ClassDB::bind_method(
       D_METHOD("vegetation", "surfaces", "seed", "level", "palms", "terrain_scale", "variants", "profile"),
       &CoastalPlacement::vegetation);
-  ClassDB::bind_method(
-      D_METHOD("moor_boat", "fallback", "curve", "runs", "diameter", "rings", "water", "sources", "coast"),
-      &CoastalPlacement::moor_boat);
-  ClassDB::bind_method(
-      D_METHOD("beach_boat", "surfaces", "curve", "water_side", "mooring", "level", "terrain_scale", "coast"),
-      &CoastalPlacement::beach_boat);
+  ClassDB::bind_method(D_METHOD("moor_boat", "fallback", "rings", "water", "coast"), &CoastalPlacement::moor_boat);
+  ClassDB::bind_method(D_METHOD("beach_boat", "surfaces", "mooring", "level", "terrain_scale", "coast"),
+                       &CoastalPlacement::beach_boat);
 }
 
 }  // namespace sota

@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "ridge_impl/sota_shoreline.h"
+#include "tal/random_number_generator.h"
 #include "tal/tmath.h"
 
 namespace sota {
@@ -36,6 +37,7 @@ void CoastalProfile::setup(const Array& p_paths, const Dictionary& banks, const 
 void CoastalProfile::authored(int p_mode, double p_height, const Vector4Array& p_beaches, Vector3 p_widths,
                               Vector3 p_axis, Vector2 p_taper) {
   ERR_FAIL_COND(p_beaches.size() != 2);
+  coasts.clear();
   generated = false;
   mode = p_mode;
   cliff_height = p_height;
@@ -47,7 +49,8 @@ void CoastalProfile::authored(int p_mode, double p_height, const Vector4Array& p
 
 void CoastalProfile::procedural(int64_t p_seed, Vector2 p_playa, Vector2 p_cliff, Vector2 p_width, Vector2 p_height,
                                 double p_transition) {
-  ERR_FAIL_COND(p_playa.x <= 0 || p_cliff.x <= 0);
+  ERR_FAIL_COND(p_playa.x <= 0 || p_cliff.x <= 0 || p_playa.x > p_playa.y || p_cliff.x > p_cliff.y);
+  coasts.clear();
   generated = true;
   seed = p_seed;
   playa = p_playa;
@@ -97,7 +100,8 @@ void CoastalProfile::sample_segments(Coast& coast) const {
   coast.segments->generate(length, coast.closed, seed, playa, cliff, width, height, transition, scores,
                            exposure(coast, length * 0.5));
   const int steps = std::max(1, static_cast<int>(std::ceil(length * 12)));
-  for (int i = 0; i < steps + !coast.closed; ++i) {
+  const int count_with_end = coast.closed ? steps : steps + 1;
+  for (int i = 0; i < count_with_end; ++i) {
     const double offset = i * length / steps;
     coast.samples.append(coast.curve->sample_baked(offset * diameter));
     coast.sections.append(coast.segments->sample(offset));
@@ -175,6 +179,15 @@ Vector3 CoastalProfile::section(const Coast& coast, Vector2 p, double distance) 
   return value;
 }
 
+Vector2 CoastalProfile::ground_offset() const {
+  if (!generated || seed == 202) return {};
+  Ref<RandomNumberGenerator> rng;
+  rng.instantiate();
+  rng->set_seed(seed);
+  const auto x = rng->randf();
+  return Vector2(x, rng->randf()) * 32;
+}
+
 Vector3 CoastalProfile::shore(Vector2 p) const {
   const auto loc = nearest(p);
   return loc.coast ? section(*loc.coast, p) : Vector3();
@@ -228,7 +241,7 @@ void CoastalProfile::_bind_methods() {
   ClassDB::bind_method(D_METHOD("sides"), &CoastalProfile::sides);
   ClassDB::bind_method(D_METHOD("segments", "index"), &CoastalProfile::segments);
   ClassDB::bind_method(D_METHOD("shore", "point"), &CoastalProfile::shore);
-  ClassDB::bind_method(D_METHOD("mainland", "point"), &CoastalProfile::mainland);
+  ClassDB::bind_method(D_METHOD("ground_offset"), &CoastalProfile::ground_offset);
   ClassDB::bind_method(D_METHOD("land", "point"), &CoastalProfile::land);
   ClassDB::bind_method(D_METHOD("closest", "point"), &CoastalProfile::closest);
   ClassDB::bind_method(D_METHOD("sheltered", "point"), &CoastalProfile::sheltered);

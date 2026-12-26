@@ -75,11 +75,11 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
   GDREGISTER_CLASS(sota::TerrainScatter);
   GDREGISTER_CLASS(sota::TerrainSites);
   GDREGISTER_CLASS(sota::SotaShoreline);
-  GDREGISTER_CLASS(sota::CoastalPlacement);
-  GDREGISTER_CLASS(sota::CoastalSurface);
   GDREGISTER_CLASS(sota::CoastalSegments);
   GDREGISTER_CLASS(sota::CoastalProfile);
   GDREGISTER_CLASS(sota::CoastalWater);
+  GDREGISTER_CLASS(sota::CoastalSurface);
+  GDREGISTER_CLASS(sota::CoastalPlacement);
   GDREGISTER_CLASS(sota::CoastalInstances);
 
   // Wrappers for "real" meshes - ones which contains vertices, normals, etc.

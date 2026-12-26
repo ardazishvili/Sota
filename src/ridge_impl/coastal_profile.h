@@ -20,6 +20,8 @@ class CoastalProfile : public RefCounted {
   bool rebuild(double displacement);
   uint64_t outline_version() const { return outline_revision; }
   uint64_t version() const { return revision; }
+  double tile_diameter() const { return diameter; }
+  Vector2 ground_offset() const;
   Array curves() const;
   Vector2Array sides() const;
   Ref<CoastalSegments> segments(int index) const;

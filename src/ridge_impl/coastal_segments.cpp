@@ -19,10 +19,10 @@ struct Choice {
 // Distances along the displaced shoreline are in tile diameters.
 std::vector<Choice> arrangements(double length, bool closed, Vector2 playa, Vector2 cliff) {
   constexpr double epsilon = 0.000001;
-  const double minimum = double(playa.x) + cliff.x;
-  const double maximum = double(playa.y) + cliff.y;
+  const double minimum = static_cast<double>(playa.x) + cliff.x;
+  const double maximum = static_cast<double>(playa.y) + cliff.y;
   std::vector<Choice> choices;
-  const int limit = std::floor((length + epsilon) / minimum);
+  const int limit = static_cast<int>(std::floor((length + epsilon) / minimum));
   for (int pairs = 0; pairs <= limit; ++pairs) {
     const double low = minimum * pairs - epsilon;
     const double high = maximum * pairs + epsilon;
@@ -43,8 +43,10 @@ std::vector<Choice> arrangements(double length, bool closed, Vector2 playa, Vect
 void CoastalSegments::generate(double length, bool p_closed, int64_t seed_value, Vector2 playa, Vector2 cliff,
                                Vector2 width, Vector2 height, double p_transition, const FloatArray& scores,
                                double midpoint) {
-  ERR_FAIL_COND(length <= 0.0 || playa.x <= 0.0 || cliff.x <= 0.0);
-  const int samples = std::max(1, int(std::ceil(length * 6.0)));
+  ERR_FAIL_COND(!std::isfinite(length) || length <= 0 || length * 6 > std::numeric_limits<int>::max());
+  ERR_FAIL_COND(!(playa.x > 0 && cliff.x > 0 && playa.y >= playa.x && cliff.y >= cliff.x));
+  ERR_FAIL_COND((length + 0.000001) / (playa.x + cliff.x) >= std::numeric_limits<int>::max() / 2);
+  const int samples = std::max(1, static_cast<int>(std::ceil(length * 6.0)));
   ERR_FAIL_COND(scores.size() != samples);
 
   total = length;
@@ -63,12 +65,12 @@ void CoastalSegments::generate(double length, bool p_closed, int64_t seed_value,
   double best = -std::numeric_limits<double>::infinity();
   std::vector<Run> candidate;
   for (int attempt = 0; attempt < 32; ++attempt) {
-    const int count = int(choices.size());
+    const int count = static_cast<int>(choices.size());
     const int pick = count > 32 ? rng->randi_range(0, count - 1) : attempt % count;
     const Choice choice = choices[pick];
     const int size = choice.beaches + choice.cliffs;
-    double remaining_min = double(playa.x) * choice.beaches + double(cliff.x) * choice.cliffs;
-    double remaining_max = double(playa.y) * choice.beaches + double(cliff.y) * choice.cliffs;
+    double remaining_min = static_cast<double>(playa.x) * choice.beaches + static_cast<double>(cliff.x) * choice.cliffs;
+    double remaining_max = static_cast<double>(playa.y) * choice.beaches + static_cast<double>(cliff.y) * choice.cliffs;
     double start = 0.0;
     candidate.clear();
     for (int i = 0; i < size; ++i) {
@@ -77,8 +79,8 @@ void CoastalSegments::generate(double length, bool p_closed, int64_t seed_value,
       remaining_min -= bounds.x;
       remaining_max -= bounds.y;
       // Reserve enough length for every subsequent minimum and maximum.
-      const double low = std::max(double(bounds.x), length - start - remaining_max);
-      const double high = std::min(double(bounds.y), length - start - remaining_min);
+      const double low = std::max(static_cast<double>(bounds.x), length - start - remaining_max);
+      const double high = std::min(static_cast<double>(bounds.y), length - start - remaining_min);
       const double span = i + 1 == size ? length - start : rng->randf_range(low, high);
       candidate.push_back({start, span, rock});
       start += span;
@@ -86,7 +88,7 @@ void CoastalSegments::generate(double length, bool p_closed, int64_t seed_value,
 
     // Score each candidate at identical locations so longer runs carry more weight.
     const double rotation = closed ? rng->randf() * length : 0.0;
-    const int shift = int(std::round(rotation * samples / length));
+    const int shift = static_cast<int>(std::round(rotation * samples / length));
     double score = 0.0;
     int index = 0;
     for (int i = 0; i < samples; ++i) {
@@ -124,7 +126,7 @@ Array CoastalSegments::get_runs() const {
 Vector3 CoastalSegments::sample(double offset) const {
   ERR_FAIL_COND_V(runs.empty(), Vector3());
   const double t = closed ? Math::fposmod(offset - phase, total) : std::clamp(offset, 0.0, total);
-  const int size = int(runs.size());
+  const int size = static_cast<int>(runs.size());
   int index = 0;
   while (index + 1 < size && t >= runs[index + 1].start) ++index;
   const Run& run = runs[index];

@@ -108,8 +108,6 @@ Dictionary CoastalWater::update(const Ref<CoastalProfile>& profile, int64_t seed
   }
 
   Dictionary result;
-  result["arrays"] = arrays.duplicate();
-  result["sources"] = sources;
   result["ocean"] = ocean;
   result["seafloor"] = seafloor;
   result["phase"] = phase;

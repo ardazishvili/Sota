@@ -4,7 +4,6 @@ extends Node3D
 # North to south, in HexagonalRidgeHexGrid traversal order.
 # P = land, W = ocean.
 const Models := preload("res://assets/caribbean/models.gd")
-const Vegetation := preload("vegetation.gd")
 const RINGS := 6
 const PALM_GROUP_RADIUS := 0.36
 const ROWS := [
@@ -213,7 +212,10 @@ enum Layout { AUTHORED, PROCEDURAL }
 
 var _surface := CoastalSurface.new()
 var _instances := CoastalInstances.new()
-var _vegetation := Vegetation.new()
+var _vegetation := Node3D.new()
+var _flora := {}
+var _placements := {}
+var _placement := CoastalPlacement.new()
 var _palms := Node3D.new()
 var _palm_meshes: Array[ArrayMesh] = []
 var _ocean_material: ShaderMaterial
@@ -254,10 +256,9 @@ var targets := {}
 var rows := ROWS.duplicate()
 var _diameter: float
 var _land := {}
+var _originals := []
 var _ocean_geometry := CoastalWater.new()
 var _water := PackedVector3Array()
-var _water_arrays := []
-var _water_sources := PackedInt32Array()
 var outlines: Array[PackedVector2Array]
 
 @onready var terrain: HexagonalRidgeHexGrid = $Terrain
@@ -274,6 +275,11 @@ func _ready() -> void:
 	_palms.visible = palms_enabled
 	for palm in Models.PALMS:
 		_palm_meshes.append(Models.mesh(palm))
+	for kind: String in Models.FLORA:
+		var variants: Array[ArrayMesh] = []
+		for model: PackedScene in Models.FLORA[kind]:
+			variants.append(Models.mesh(model))
+		_flora[kind] = variants
 	var features := terrain.get_water_feature_preview()
 	outlines.assign(terrain.get_shoreline_paths())
 	var geometry := terrain.get_render_geometry()
@@ -312,6 +318,7 @@ func _ready() -> void:
 	for tile: MeshInstance3D in terrain.find_children("*", "MeshInstance3D", true, false):
 		if land_meshes.has(tile.mesh):
 			_land[tile] = tile.mesh
+			_originals.append(tile.mesh.get_vertices())
 	_profile.setup(outlines, geometry.shore_banks_by_id, water_centers, _water[0].y,
 			_diameter, terrain.get_divisions())
 	_preview()
@@ -344,8 +351,7 @@ func _build_boats() -> void:
 func _moor_boat() -> void:
 	var mooring := Vector2(8.31, 7.26)
 	if layout == Layout.PROCEDURAL:
-		mooring = CoastalPlacement.new().moor_boat(mooring, _profile.curves()[0],
-				_profile.segments(0).runs, _diameter, RINGS, _water_arrays, _water_sources, _profile)
+		mooring = _placement.moor_boat(mooring, RINGS, _ocean_geometry, _profile)
 	_boat.position = Vector3(mooring.x, _water[0].y, mooring.y)
 	for material: ShaderMaterial in [_boat_material, _ocean_material]:
 		material.set_shader_parameter("mooring", mooring)
@@ -353,8 +359,7 @@ func _moor_boat() -> void:
 
 func _beach_boat(surfaces: Dictionary) -> void:
 	var mooring := Vector2(_boat.position.x, _boat.position.z)
-	var result := CoastalPlacement.new().beach_boat(surfaces, _profile.curves()[0],
-			_profile.sides()[0], mooring, _water[0].y, terrain.scale, _profile)
+	var result := _placement.beach_boat(surfaces, mooring, _water[0].y, terrain.scale, _profile)
 	_beached.visible = not result.is_empty()
 	_ocean_material.set_shader_parameter("has_landing", _beached.visible)
 	if _beached.visible:
@@ -383,29 +388,19 @@ func _preview() -> void:
 		push_warning("Shoreline length cannot fit the specified ranges. Using one continuous profile.")
 	targets = _profile.targets()
 	var land_seed := shoreline_seed if layout == Layout.PROCEDURAL else 202
-	# Shift every ground layer together, independent of the water controls.
-	var offset := Vector2.ZERO
-	if land_seed != 202:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = land_seed
-		offset = Vector2(rng.randf(), rng.randf()) * 32.0
-	banks.material_override.set_shader_parameter("ground_offset", offset)
-	var tiles := _land.keys()
-	var originals := []
-	for tile in tiles:
-		originals.append(_land[tile].get_vertices())
+	banks.material_override.set_shader_parameter("ground_offset", _profile.ground_offset())
 	var heights := Vector2.ZERO
 	if layout == Layout.PROCEDURAL:
 		heights = Vector2(minimum_cliff_height, maximum_cliff_height)
-	var meshes := _surface.land(originals, targets, _profile, level, land_seed, _diameter, heights)
-	var surfaces := _instances.replace_land(tiles, meshes, banks.material_override)
+	var meshes := _surface.land(_originals, targets, _profile, level, land_seed, _diameter, heights)
+	var surfaces := _instances.replace_land(_land.keys(), meshes, banks.material_override)
 	banks.mesh = _surface.bank(_profile.slopes(), _profile)
 	_update_ocean()
 	_moor_boat()
 	_beach_boat(surfaces)
 	_update_spray(level)
 	_place_palms(surfaces, land_seed)
-	_vegetation.populate(surfaces, land_seed, level, _palms, _profile)
+	_placements = _instances.vegetation(_vegetation, _palms, surfaces, land_seed, level, _profile, _flora)
 
 
 func _update_ocean() -> void:
@@ -414,8 +409,6 @@ func _update_ocean() -> void:
 	if use_shoreline_seed:
 		selected = shoreline_seed if layout == Layout.PROCEDURAL else 202
 	var result := _ocean_geometry.update(_profile, selected)
-	_water_arrays = result.arrays
-	_water_sources = result.sources
 	if _seafloor.mesh != result.seafloor:
 		var phase: Vector3 = result.phase
 		for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material, _boat_material]:
@@ -448,6 +441,6 @@ func _refresh_segments() -> void:
 
 func _place_palms(surfaces: Dictionary, land_seed: int) -> void:
 	var centers := PackedVector2Array([Vector2(3.2, 4.95), Vector2(5.85, 3.95), Vector2(8.7, 5.85)])
-	var transforms := CoastalPlacement.new().palms(
+	var transforms := _placement.palms(
 		surfaces, land_seed, centers, PALM_GROUP_RADIUS, palm_scale, terrain.scale)
 	_instances.palms(_palms, transforms, _palm_meshes)
