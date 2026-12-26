@@ -18,7 +18,6 @@ void vertex() {
 void fragment() {
 	// UV carries distance from the waterline and local beach width.
 	float d = UV.x;
-	float cover = smoothstep(UV.y - 0.08, UV.y + 0.12, d);
 	float relief = smoothstep(0.07, 0.55, terrain.y);
 	// Sample in terrain space so patches continue across tile boundaries.
 	vec2 p = terrain.xz;
@@ -46,8 +45,16 @@ void fragment() {
 	float chips = smoothstep(0.52, 0.67, grit + 0.24 * flecks);
 	float rubble = cluster * (0.25 + 0.75 * chips);
 	ground = mix(ground, limestone * (0.67 + 0.54 * grit), rubble);
+	// Break up the back of the beach without pushing grass into the wash.
+	float fringe = 0.34 * (erosion - 0.5) + 0.31 * flecks + 0.14 * (grit - 0.5);
+	float margin = d - UV.y - fringe;
+	float cover = smoothstep(-0.035, 0.105, margin) * smoothstep(0.13, 0.26, d);
+	float dune = 1.0 - smoothstep(0.05, 0.42, margin);
+	vec3 dune_grass = mix(grass, dry_grass, smoothstep(0.34, 0.67, erosion + 0.25 * flecks));
+	ground = mix(ground, dune_grass, dune * (1.0 - rubble) * 0.79);
 	float dry = smoothstep(0.01, 0.14, d);
 	vec3 beach = mix(sand * vec3(0.60, 0.54, 0.46), sand, dry);
+	beach = mix(beach, mix(sand, soil, 0.24), dry * smoothstep(-0.16, 0.06, margin));
 	// Vary limestone bedding with the same relief samples as the cliff mesh.
 	float layer = terrain.y * 43.0 + terrain.x * 2.0 + UV2.y * 2.5;
 	float strata = smoothstep(-0.88, -0.55, sin(layer));
