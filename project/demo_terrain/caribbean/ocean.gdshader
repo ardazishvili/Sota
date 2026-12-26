@@ -55,7 +55,7 @@ float field(vec2 p) {
 			mix(hash(cell + vec2(0, 1)), hash(cell + vec2(1)), f.x), f.y);
 }
 
-vec3 bottom_color(vec3 water, vec2 p, float depth) {
+vec3 bottom_color(vec3 water, vec2 p, float depth, vec2 cover) {
 	float shoals = field(p * 1.8);
 	float grain = field(p * 12.0);
 	float detail = field(p * 34.0);
@@ -63,12 +63,15 @@ vec3 bottom_color(vec3 water, vec2 p, float depth) {
 	float sand = (0.027 * ripples + 0.23 * (shoals - 0.5)) * (1.0 - smoothstep(0.12, 0.5, depth));
 	water *= 1.0 + sand;
 
-	// Group small coral heads into irregular patches on the shelf.
-	float shelf = smoothstep(0.13, 0.29, depth) * (1.0 - smoothstep(0.47, 0.80, depth));
-	float reef = smoothstep(0.55, 0.82, shoals * 0.72 + grain * 0.21 + detail * 0.07);
-	vec3 coral = mix(vec3(0.006, 0.17, 0.21), vec3(0.065, 0.35, 0.28), detail * detail);
-	water = mix(water, coral, shelf * reef * 0.60);
-
+	// Fine ripples follow the pale sand crests. Broken reef heads shade
+	// the raised outer shelf, with water visible through the gaps.
+	float bank = cover.y * (1.0 - smoothstep(0.28, 0.63, depth));
+	water = mix(water, vec3(0.36, 0.89, 0.73) * (1.0 + 0.06 * ripples), 0.68 * bank);
+	float shelf = smoothstep(0.13, 0.29, depth) * (1.0 - smoothstep(0.55, 1.0, depth));
+	float heads = smoothstep(0.26, 0.72, 0.55 * grain + 0.25 * detail + 0.2 * shoals);
+	float reef = smoothstep(0.08, 0.80, cover.x + 0.32 * (heads - 0.5));
+	vec3 coral = mix(vec3(0.005, 0.10, 0.14), vec3(0.09, 0.39, 0.26), detail * heads);
+	water = mix(water, coral, reef * (0.60 + 0.36 * heads) * shelf);
 	float rock = smoothstep(0.73, 0.84, field(p * 7.0) + 0.12 * (detail - 0.5));
 	float clusters = smoothstep(0.55, 0.85, field(p * 2.5 + 13.0));
 	vec3 stone = vec3(0.014, 0.14, 0.20) * (0.7 + 0.8 * grain);
@@ -133,11 +136,11 @@ vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, flo
 
 void fragment() {
 	// Depth is measured from the submerged beach profile in terrain units.
-	float depth = UV.x;
+	float depth = seabed ? UV2.y : UV.x;
 	vec3 water = mix(shallows, lagoon, smoothstep(0.0, 0.25, depth));
 	water = mix(water, offshore, smoothstep(0.19, 0.94, depth));
 	if (seabed) {
-		water = bottom_color(water, position_xz, depth);
+		water = bottom_color(water, position_xz, depth, COLOR.rg);
 	}
 	if (effects) {
 		water = surface_color(water, position_xz, depth, UV.y, UV2.x, mat3(INV_VIEW_MATRIX) * VIEW);

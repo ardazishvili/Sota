@@ -377,6 +377,31 @@ func _bank_surface(vertices: PackedVector3Array) -> ArrayMesh:
 	return strip.commit()
 
 
+# Return depth, reef cover and sandbank cover in terrain coordinates.
+# The shallow shelf follows the displaced beach. The outer reef crosses
+# the bay, leaving a winding passage from the larger playa to open water.
+static func _seabed_sample(p: Vector2, distance: float, base: float, noise: FastNoiseLite) -> Vector3:
+	if distance <= 0.3:
+		return Vector3(base, 0.0, 0.0)
+	var broad := noise.get_noise_2dv(p)
+	var detail := noise.get_noise_2dv(p * 3.8)
+	var shelf := smoothstep(0.3, 0.95, distance)
+	var axis := 5.5 + 0.48 * sin(2.2 * p.y) + 0.25 * broad
+	var channel := 1.0 - smoothstep(0.02, 0.66 + 0.14 * detail, absf(p.x - axis))
+	var west := 3.2 + 0.53 * sin(2.5 * p.y) + 0.36 * broad
+	channel = maxf(channel, 0.64 * (1.0 - smoothstep(0.0, 0.46, absf(p.x - west))))
+	var bar := 1.14 + 0.32 * sin(1.7 * p.x) + 0.42 * broad
+	var bank := 1.0 - smoothstep(0.03, 0.49 + 0.22 * detail, absf(distance - bar))
+	bank *= shelf * (1.0 - channel) * smoothstep(-0.65, 0.12, broad + 0.15)
+	var ridge := 7.95 + 0.33 * sin(1.6 * p.x) + 0.38 * broad
+	var reef := 1.0 - smoothstep(0.08, 0.56, absf(p.y - ridge + 0.18 * detail))
+	reef *= smoothstep(-0.36, 0.16, broad + 0.55 * detail) * (1.0 - channel)
+	reef *= smoothstep(1.35, 1.95, distance)
+	var relief := 0.21 * channel - 0.205 * bank - (0.34 + 0.09 * detail) * reef
+	var depth := base + shelf * (relief + 0.075 * broad + 0.025 * detail)
+	return Vector3(maxf(depth, minf(base, 0.17)), reef, bank)
+
+
 func _update_ocean() -> void:
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	# Cache the depth and the vertices served by each nearby shore point.
@@ -387,33 +412,52 @@ func _update_ocean() -> void:
 		var fan := Shoreline.deform(_water, targets)
 		var vertices := Shoreline.water_rings(fan, terrain.get_divisions())
 		var depths := PackedVector2Array()
+		var profiles := PackedVector2Array()
+		var cover := PackedColorArray()
+		var noise := FastNoiseLite.new()
+		noise.seed = 202
+		noise.frequency = 0.84
+		noise.fractal_octaves = 3
 		var samples := {}
+		var near_points := {}
 		_nearshore.clear()
 		for i in vertices.size():
 			var vertex := vertices[i]
 			var point := Vector2(vertex.x, vertex.z)
-			if not samples.has(point):
-				samples[point] = _nearest_coast(point).curve.get_closest_point(point)
-			var shore: Vector2 = samples[point]
-			var distance := point.distance_to(shore)
-			var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
-			depths.append(Vector2(depth, distance))
-			if distance <= 0.6:
+			if samples.has(point):
+				var source: int = samples[point]
+				depths.append(depths[source])
+				profiles.append(profiles[source])
+				cover.append(cover[source])
+			else:
+				samples[point] = i
+				var shore := _nearest_coast(point).curve.get_closest_point(point)
+				var distance := point.distance_to(shore)
+				var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
+				var bed := _seabed_sample(point, distance, depth, noise)
+				depths.append(Vector2(depth, distance))
+				profiles.append(Vector2(0.0, bed.x))
+				cover.append(Color(bed.y, bed.z, 0.0))
+				if distance <= 0.6:
+					near_points[point] = shore
+			if near_points.has(point):
+				var shore: Vector2 = near_points[point]
 				if not _nearshore.has(shore):
 					_nearshore[shore] = []
 				_nearshore[shore].append(i)
 		_water_arrays.resize(Mesh.ARRAY_MAX)
 		_water_arrays[Mesh.ARRAY_VERTEX] = vertices
 		_water_arrays[Mesh.ARRAY_TEX_UV] = depths
+		_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles
+		_water_arrays[Mesh.ARRAY_COLOR] = cover
 		ocean.extra_cull_margin = 0.2
-	var rocks := PackedVector2Array()
-	rocks.resize(_water_arrays[Mesh.ARRAY_VERTEX].size())
+	var profiles_with_rock: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV2].duplicate()
 	for shore: Vector2 in _nearshore:
 		var weight := _section(_nearest_coast(shore), shore).y
 		for i in _nearshore[shore]:
-			rocks[i] = Vector2(weight, 0.0)
-	if moved or rocks != _water_arrays[Mesh.ARRAY_TEX_UV2]:
-		_water_arrays[Mesh.ARRAY_TEX_UV2] = rocks
+			profiles_with_rock[i].x = weight
+	if moved or profiles_with_rock != _water_arrays[Mesh.ARRAY_TEX_UV2]:
+		_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles_with_rock
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _water_arrays)
 		ocean.mesh = mesh

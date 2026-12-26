@@ -32,6 +32,7 @@ func _check() -> void:
 		assert(count == 2) # The third incident tile lies outside the map.
 
 	assert(scene._land.size() == 86)
+	_check_seabed(grid.get_node("WaterSurface").mesh, true)
 	_check_sea_fixture(scene)
 	_check_segments()
 	_check_previews(scene, grid, coast)
@@ -170,6 +171,39 @@ func _check_depth(scene, water: Array, banks: Array) -> void:
 	assert(not waterline.is_empty() and matched.size() == waterline.size())
 	if scene.coasts.size() == 1:
 		assert(deepest > 0.94) # The island fixture shortens the offshore reach.
+
+
+func _check_seabed(mesh: Mesh, expect_relief: bool) -> void:
+	var water := mesh.surface_get_arrays(0)
+	var sea: PackedVector3Array = water[Mesh.ARRAY_VERTEX]
+	var uv: PackedVector2Array = water[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = water[Mesh.ARRAY_TEX_UV2]
+	var colors: PackedColorArray = water[Mesh.ARRAY_COLOR]
+	assert(colors.size() == sea.size())
+	var samples := {}
+	var shallowest_offset := 0.0
+	var deepest_offset := 0.0
+	var reef := 0.0
+	var sandbank := 0.0
+	for i in sea.size():
+		var depth := uv2[i].y
+		var features := colors[i]
+		assert(depth >= 0.0)
+		if uv[i].y <= 0.3:
+			assert(is_equal_approx(depth, uv[i].x))
+		var sample := Vector3(depth, features.r, features.g)
+		if samples.has(sea[i]):
+			assert(samples[sea[i]] == sample)
+			continue
+		samples[sea[i]] = sample
+		var offset := depth - uv[i].x
+		shallowest_offset = minf(shallowest_offset, offset)
+		deepest_offset = maxf(deepest_offset, offset)
+		reef = maxf(reef, features.r)
+		sandbank = maxf(sandbank, features.g)
+	if expect_relief:
+		assert(shallowest_offset < -0.10 and deepest_offset > 0.10)
+		assert(reef > 0.35 and sandbank > 0.35)
 
 
 func _edge_key(a: Vector3, b: Vector3) -> Vector4i:
@@ -422,10 +456,12 @@ func _check_sea_fixture(main) -> void:
 	assert(not scene.is_processing() and not material.get_shader_parameter("effects"))
 	assert(not scene._spray.visible)
 	assert(not material.get_shader_parameter("seabed"))
+	assert(ocean.mesh == original_mesh)
 	scene.water_effects = true
 	scene.seabed = true
 	assert(scene.is_processing() and material.get_shader_parameter("effects"))
 	assert(material.get_shader_parameter("seabed"))
+	assert(ocean.mesh == original_mesh)
 	scene._process(0.5)
 	assert(is_equal_approx(material.get_shader_parameter("wave_time"), 0.5))
 	assert(is_equal_approx(banks.get_shader_parameter("wave_time"), 0.5))
@@ -457,6 +493,7 @@ func _check_sea_fixture(main) -> void:
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 42)
 	assert(scene.coasts.size() == 2 and scene.coasts[1].closed)
+	_check_seabed(ocean.mesh, false)
 	assert(scene.outlines[1].size() == 7)
 	var tiles := grid.get_biome_preview_tiles()
 	var inlet := [50, 63, 75, 87, 97] # Inlet tip to open sea.
