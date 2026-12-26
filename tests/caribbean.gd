@@ -2,7 +2,6 @@
 extends SceneTree
 
 const Segments := preload("res://demo_terrain/caribbean/segments.gd")
-const Shoreline := preload("res://demo_terrain/caribbean/shoreline.gd")
 
 
 func _initialize() -> void:
@@ -10,6 +9,7 @@ func _initialize() -> void:
 
 
 func _check() -> void:
+	_check_native_shoreline()
 	var scene := preload("res://demo_terrain/caribbean/caribbean.tscn").instantiate()
 	scene.layout = scene.Layout.AUTHORED
 	scene.shoreline_seed = 202
@@ -25,11 +25,12 @@ func _check() -> void:
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 41 and water.shorelines.size() == 52)
 	assert(scene.outlines.size() == 1 and coast.size() == 27 and coast[0] != coast[-1])
+	assert(grid.get_shoreline_paths() == SotaShoreline.trace(tiles, water.shorelines))
 	for endpoint: Vector2 in [coast[0], coast[-1]]:
 		var count := 0
 		for tile: Array in tiles:
 			for corner: Vector3 in tile[1]:
-				if Shoreline.key(corner) == Vector2i((endpoint * 10000.0).round()):
+				if SotaShoreline.key(corner) == Vector2i((endpoint * 10000.0).round()):
 					count += 1
 		assert(count == 2) # The third incident tile lies outside the map.
 
@@ -50,21 +51,48 @@ func _check() -> void:
 	rows[3] = "PPPPWPPPPP"
 	grid.set_biomes("".join(rows), scene.RINGS)
 	water = grid.get_water_feature_preview()
-	var paths := Shoreline.trace(grid.get_biome_preview_tiles(), water.shorelines)
+	var paths := SotaShoreline.trace(grid.get_biome_preview_tiles(), water.shorelines)
+	assert(grid.get_shoreline_paths() == paths)
 	assert(water.bodies.size() == 2 and water.shorelines.size() == 64)
 	assert(paths.size() == 2 and paths[0] == coast)
 	assert(paths[1].size() == 7 and paths[1][0] == paths[1][-1])
-	var loop := Shoreline.chaikin(paths[1], 6)
+	var loop := SotaShoreline.chaikin(paths[1], 6)
 	assert(loop[0].is_equal_approx(loop[-1]))
 	var center := (loop[0] + loop[18]) * 0.5
 	var level := 0.25
-	var strip := Shoreline.slope(loop, level, center)
+	var strip := SotaShoreline.slope(loop, level, center)
 	assert(strip.size() == 216)
 	assert(strip[0] == strip[-5] and strip[5] == strip[-4])
 	_check_strip(strip, level)
-	assert(Shoreline.height(0.3, 0.4, level, 0.5) > Shoreline.height(0.05, 0.4, level, 0.5))
+	assert(SotaShoreline.height(0.3, 0.4, level, 0.5) > SotaShoreline.height(0.05, 0.4, level, 0.5))
 	print("Caribbean B1 passed: 26 open edges, 6 closed lake edges")
 	quit()
+
+
+func _check_native_shoreline() -> void:
+	var a := Vector3.ZERO
+	var b := Vector3.RIGHT
+	var c := Vector3.BACK
+	var tiles := [
+		[0, PackedVector3Array([a, b, c])],
+		[1, PackedVector3Array([b + Vector3.RIGHT * 0.00001, a])],
+		[1, PackedVector3Array([b, c])],
+		[1, PackedVector3Array([c, a])],
+	]
+	assert(SotaShoreline.trace(tiles, PackedInt32Array()).is_empty())
+	var open := SotaShoreline.trace(tiles, PackedInt32Array([0, 1, 0, 2]))
+	assert(open == [PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2.DOWN])])
+	var closed := SotaShoreline.trace(tiles, PackedInt32Array([0, 1, 0, 2, 0, 3]))
+	assert(closed == [PackedVector2Array([Vector2.ZERO, Vector2.DOWN, Vector2.RIGHT, Vector2.ZERO])])
+	var targets := {}
+	var samples := SotaShoreline.sample_coast(closed[0], 6, 0.1, targets)
+	assert(samples.size() == 19 and samples[0] == samples[-1])
+	assert(targets.size() == 18 and targets[SotaShoreline.key(a)] == samples[0])
+	var fan := SotaShoreline.water_fan(PackedVector3Array([c, a, b]), 6)
+	var moved := SotaShoreline.deform(fan, targets)
+	assert(fan[1] == a and moved[1] == Vector3(samples[0].x, 0.0, samples[0].y))
+	var rings := SotaShoreline.water_rings(moved, 2)
+	assert(rings.size() == 54 and rings[4] == moved[1] and rings[5] == moved[2])
 
 
 func _check_previews(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Array) -> void:
@@ -79,7 +107,7 @@ func _check_previews(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		assert(grid.get_drainage_preview() == drainage)
 	assert(scene.targets != baseline)
 	var inlet := PackedVector2Array([Vector2.ZERO, Vector2.RIGHT, Vector2(1, 0.1), Vector2(0, 0.1), Vector2(-1, 0.1)])
-	assert(Shoreline.clearance(inlet, 0, 1) == 0.0)
+	assert(SotaShoreline.clearance(inlet, 0, 1) == 0.0)
 	print("B6 passed: pinned endpoints, shared samples, unchanged hydrology")
 
 
@@ -91,7 +119,7 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			var p := coast[i].lerp(coast[i + 1], float(j) / divisions)
 			samples.append(Vector3(p.x, 0, p.y))
 	samples.append(Vector3(coast[-1].x, 0, coast[-1].y))
-	var curve := Shoreline.deform(samples, targets)
+	var curve := SotaShoreline.deform(samples, targets)
 	var closed := coast[0] == coast[-1]
 	if closed:
 		assert(curve[0] == curve[-1])
@@ -107,7 +135,7 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var sea: PackedVector3Array = water[Mesh.ARRAY_VERTEX]
 	var banks: Array = scene.banks.mesh.surface_get_arrays(0)
 	_check_strip(banks[Mesh.ARRAY_VERTEX], sea[0].y)
-	var deformed := Shoreline.deform(scene._water, targets)
+	var deformed := SotaShoreline.deform(scene._water, targets)
 	_check_winding(scene._water, deformed)
 	_check_winding(deformed, sea, 11)
 	_check_depth(scene, water, banks)
@@ -143,7 +171,7 @@ func _check_depth(scene, water: Array, banks: Array) -> void:
 	var strip: PackedVector3Array = banks[Mesh.ARRAY_VERTEX]
 	for i in strip.size():
 		if is_equal_approx(strip[i].y, sea[0].y):
-			waterline[Shoreline.key(strip[i])] = banks[Mesh.ARRAY_TEX_UV2][i].x
+			waterline[SotaShoreline.key(strip[i])] = banks[Mesh.ARRAY_TEX_UV2][i].x
 	var matched := {}
 	var deepest := 0.0
 	var distances := {}
@@ -156,11 +184,11 @@ func _check_depth(scene, water: Array, banks: Array) -> void:
 			distances[p] = nearest
 		var distance: float = distances[p]
 		assert(absf(uv[i].y - distance) < 0.001)
-		assert(absf(uv[i].x + Shoreline.height(-distance, 0.0, 0.0, 0.0)) < 0.001)
+		assert(absf(uv[i].x + SotaShoreline.height(-distance, 0.0, 0.0, 0.0)) < 0.001)
 		var weight := rock[i].x
 		assert(weight >= 0.0 and weight <= 1.0)
 		if distance < 0.001:
-			var key := Shoreline.key(sea[i])
+			var key := SotaShoreline.key(sea[i])
 			if waterline.has(key):
 				assert(is_equal_approx(weight, waterline[key]), str(p))
 				matched[key] = true
@@ -233,8 +261,8 @@ func _check_seafloor(scene) -> void:
 
 
 func _edge_key(a: Vector3, b: Vector3) -> Vector4i:
-	var p := Shoreline.key(a)
-	var q := Shoreline.key(b)
+	var p := SotaShoreline.key(a)
+	var q := SotaShoreline.key(b)
 	return Vector4i(p.x, p.y, q.x, q.y) if p < q else Vector4i(q.x, q.y, p.x, p.y)
 
 
@@ -289,7 +317,7 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 			var vertices: PackedVector3Array = surface[Mesh.ARRAY_VERTEX]
 			for i in vertices.size():
 				var p := vertices[i]
-				var id := Shoreline.key(p)
+				var id := SotaShoreline.key(p)
 				var normal: Vector3 = surface[Mesh.ARRAY_NORMAL][i]
 				assert(normal.is_finite() and normal.y > 0.0)
 				if heights.has(id):

@@ -6,7 +6,6 @@ extends Node3D
 const Skiff := preload("skiff.gd")
 const Palm := preload("palm.gd")
 const Vegetation := preload("vegetation.gd")
-const Shoreline := preload("shoreline.gd")
 const Segments := preload("segments.gd")
 const RINGS := 6
 const PALM_GROUP_RADIUS := 0.36
@@ -291,7 +290,7 @@ func _ready() -> void:
 	for i in Palm.LEANS.size():
 		_palm_meshes.append(Palm.build(i))
 	var features := terrain.get_water_feature_preview()
-	outlines = Shoreline.trace(terrain.get_biome_preview_tiles(), features.shorelines)
+	outlines.assign(terrain.get_shoreline_paths())
 	var geometry := terrain.get_render_geometry()
 	var meshes := terrain.get_hex_meshes()
 	var ground := banks.material_override as ShaderMaterial
@@ -312,7 +311,7 @@ func _ready() -> void:
 	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_spray.extra_cull_margin = 1.0
 	banks.add_child(_spray, false, Node.INTERNAL_MODE_BACK)
-	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
+	_water = SotaShoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
 	_build_boats()
 	_update_water()
 	_diameter = terrain.get_diameter()
@@ -320,7 +319,7 @@ func _ready() -> void:
 	for triangles: PackedVector3Array in geometry.shore_banks_by_id.values():
 		for vertex in triangles:
 			if vertex.y > _water[0].y:
-				tops[Shoreline.key(vertex)] = vertex
+				tops[SotaShoreline.key(vertex)] = vertex
 	_bank_tops = PackedVector3Array(tops.values())
 	var land_meshes := {}
 	for i in meshes.size():
@@ -473,7 +472,7 @@ func _preview() -> void:
 	for path in outlines:
 		var coast := Coast.new()
 		coast.closed = path[0] == path[-1]
-		var points := Shoreline.sample_coast(path, terrain.get_divisions(), displacement, targets)
+		var points := SotaShoreline.sample_coast(path, terrain.get_divisions(), displacement, targets)
 		for point in points:
 			coast.curve.add_point(point)
 		var midpoint := (path[0] + path[1]) * 0.5
@@ -485,7 +484,7 @@ func _preview() -> void:
 				coast.water_side = center
 		_prepare_segments(coast)
 		coasts.append(coast)
-		slopes.append_array(Shoreline.slope(points, level, coast.water_side))
+		slopes.append_array(SotaShoreline.slope(points, level, coast.water_side))
 	var coordinates := {}
 	var relief := FastNoiseLite.new()
 	relief.seed = shoreline_seed if layout == Layout.PROCEDURAL else 202
@@ -508,12 +507,12 @@ func _preview() -> void:
 		var original: SotaMesh = _land[tile]
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
-		var vertices := Shoreline.deform(original.get_vertices(), targets)
+		var vertices := SotaShoreline.deform(original.get_vertices(), targets)
 		var beach := PackedVector2Array()
 		var rock := PackedVector2Array()
 		for i in vertices.size():
 			var vertex := vertices[i]
-			var id := Shoreline.key(vertex)
+			var id := SotaShoreline.key(vertex)
 			if not coordinates.has(id):
 				var point := Vector2(vertex.x, vertex.z)
 				var coast := _nearest_coast(point)
@@ -531,7 +530,7 @@ func _preview() -> void:
 			var uv: Vector4 = coordinates[id][0]
 			beach.append(Vector2(uv.x, uv.y))
 			rock.append(Vector2(uv.z, uv.w))
-			var sand := Shoreline.height(uv.x, uv.y, level, vertex.y)
+			var sand := SotaShoreline.height(uv.x, uv.y, level, vertex.y)
 			var ledge: float = level + coordinates[id][1] * smoothstep(0.0, 0.14 + 0.055 * uv.w, uv.x)
 			var cliff := lerpf(ledge, vertex.y, smoothstep(0.28 + 0.08 * uv.w, 0.94, uv.x))
 			vertices[i].y = lerpf(sand, cliff, uv.z)
@@ -544,13 +543,13 @@ func _preview() -> void:
 			var a := vertices[i]
 			var normal := (vertices[i + 2] - a).cross(vertices[i + 1] - a)
 			for j in 3:
-				var id := Shoreline.key(vertices[i + j])
+				var id := SotaShoreline.key(vertices[i + j])
 				normals[id] = normals.get(id, Vector3.ZERO) + normal
 	for tile: MeshInstance3D in surfaces:
 		var arrays: Array = surfaces[tile]
 		var smooth := PackedVector3Array()
 		for vertex: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
-			smooth.append(normals[Shoreline.key(vertex)].normalized())
+			smooth.append(normals[SotaShoreline.key(vertex)].normalized())
 		arrays[Mesh.ARRAY_NORMAL] = smooth
 		var preview := ArrayMesh.new()
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -636,8 +635,8 @@ static func _seabed_sample(p: Vector2, distance: float, base: float, pattern: Wa
 # the relief and waves, but the distance to the beach remains the same.
 func _cache_water_outline() -> void:
 	_water_displacement = displacement
-	var fan := Shoreline.deform(_water, targets)
-	var vertices := Shoreline.water_rings(fan, terrain.get_divisions())
+	var fan := SotaShoreline.deform(_water, targets)
+	var vertices := SotaShoreline.water_rings(fan, terrain.get_divisions())
 	var depths := PackedVector2Array()
 	var samples := {}
 	var near_points := {}
@@ -650,7 +649,7 @@ func _cache_water_outline() -> void:
 			samples[point] = i
 			var shore := _nearest_coast(point).curve.get_closest_point(point)
 			var distance := point.distance_to(shore)
-			var depth := vertex.y - Shoreline.height(-distance, 0.0, vertex.y, vertex.y)
+			var depth := vertex.y - SotaShoreline.height(-distance, 0.0, vertex.y, vertex.y)
 			depths.append(Vector2(depth, distance))
 			if distance <= 0.6:
 				near_points[point] = shore

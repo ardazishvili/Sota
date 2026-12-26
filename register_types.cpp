@@ -26,6 +26,7 @@
 #include "ridge_impl/ridge_mesh.h"
 #include "ridge_impl/river_mesh.h"
 #include "ridge_impl/river.h"
+#include "ridge_impl/sota_shoreline.h"
 #include "ridge_impl/terraformer.h"
 #include "ridge_impl/terrain_scatter.h"
 #include "ridge_impl/terrain_sites.h"
@@ -67,6 +68,7 @@ void initialize_Sota_module(ModuleInitializationLevel p_level) {
   GDREGISTER_CLASS(sota::MountainChainGrid);
   GDREGISTER_CLASS(sota::TerrainScatter);
   GDREGISTER_CLASS(sota::TerrainSites);
+  GDREGISTER_CLASS(sota::SotaShoreline);
 
   // Wrappers for "real" meshes - ones which contains vertices, normals, etc.
   GDREGISTER_ABSTRACT_CLASS(sota::TileMesh);
