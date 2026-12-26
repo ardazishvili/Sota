@@ -223,6 +223,7 @@ var _seafloor := MeshInstance3D.new()
 var _spray := MeshInstance3D.new()
 var _spray_material := ShaderMaterial.new()
 var _boat := MeshInstance3D.new()
+var _beached := MeshInstance3D.new()
 var _boat_material := ShaderMaterial.new()
 var _water_time := 0.0
 
@@ -314,7 +315,7 @@ func _ready() -> void:
 	_spray.extra_cull_margin = 1.0
 	banks.add_child(_spray, false, Node.INTERNAL_MODE_BACK)
 	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
-	_build_boat()
+	_build_boats()
 	_update_water()
 	_diameter = terrain.get_diameter()
 	var tops := {}
@@ -336,7 +337,7 @@ func _ready() -> void:
 	_preview()
 
 
-func _build_boat() -> void:
+func _build_boats() -> void:
 	var heading := 0.53
 	var bow := Vector2(cos(heading), -sin(heading))
 	_boat.name = "FishingBoat"
@@ -350,6 +351,14 @@ func _build_boat() -> void:
 	for material: ShaderMaterial in [_boat_material, _ocean_material]:
 		material.set_shader_parameter("bow", bow)
 	_boat_material.set_shader_parameter("vertical_scale", terrain.scale.y)
+
+	_beached.name = "BeachedBoat"
+	_beached.mesh = Skiff.build(true)
+	var paint := ShaderMaterial.new()
+	paint.shader = _boat_material.shader
+	paint.set_shader_parameter("effects", false)
+	_beached.material_override = paint
+	terrain.add_child(_beached, false, Node.INTERNAL_MODE_BACK)
 
 
 func _moor_boat() -> void:
@@ -387,6 +396,70 @@ func _moor_boat() -> void:
 	_boat.position = Vector3(mooring.x, _water[0].y, mooring.y)
 	for material: ShaderMaterial in [_boat_material, _ocean_material]:
 		material.set_shader_parameter("mooring", mooring)
+
+
+func _beach_boat(surfaces: Dictionary) -> void:
+	var coast := coasts[0]
+	var curve := coast.curve
+	var length := curve.get_baked_length()
+	var first := curve.get_point_position(0)
+	var normal := (curve.get_point_position(1) - first).orthogonal()
+	var inland := -signf(normal.dot(coast.water_side - first))
+	var mooring := Vector2(_boat.position.x, _boat.position.z)
+	var best := -INF
+	var landing := Vector2.ZERO
+	var bow := Vector2.ZERO
+	# Favor broad, straight sand away from the mooring and the map edges.
+	for i in range(5, floori(length / 0.1) - 5):
+		var t := i * 0.1
+		var point := curve.sample_baked(t)
+		var section := _section(coast, point)
+		if section.x < 0.23 or section.y > 0.05 or point.distance_to(mooring) < 1.0:
+			continue
+		# Allow room for the bow and its angled approach on either side
+		# of the landing, including the blend from sand to rock.
+		if _section(coast, curve.sample_baked(t - 0.44)).y > 0.06 or _section(coast, curve.sample_baked(t + 0.44)).y > 0.06:
+			continue
+		var chord := curve.sample_baked(t + 0.33) - curve.sample_baked(t - 0.33)
+		if chord.length() < 0.60:
+			continue
+		var score := section.x + 2.0 * chord.length() + 0.12 * minf(point.distance_to(mooring), 4.5)
+		if score > best:
+			best = score
+			landing = point
+			bow = (chord.normalized().orthogonal() * inland).rotated(-0.54)
+
+	_beached.visible = false
+	_ocean_material.set_shader_parameter("has_landing", false)
+	if best == -INF:
+		return # A rock-only profile has nowhere to pull a boat ashore.
+
+	# Rest the forward keel on a rendered triangle, compensating for the
+	# grid's vertical scale so the hull keeps its original proportions.
+	var contact := landing + bow * 0.16
+	var ray := Vector3(contact.x, 3.0, contact.y)
+	for tile: MeshInstance3D in surfaces:
+		if tile.mesh.get_aabb().intersects_segment(ray, ray + Vector3.DOWN * 5.0) == null:
+			continue
+		var v: PackedVector3Array = surfaces[tile][Mesh.ARRAY_VERTEX]
+		for i in range(0, v.size(), 3):
+			var hit: Variant = Geometry3D.ray_intersects_triangle(ray, Vector3.DOWN, v[i], v[i + 1], v[i + 2])
+			if hit == null:
+				continue
+			var rise: float = (hit.y - _water[0].y) * terrain.scale.y
+			# The keel sits 0.028 below the centerline at the contact.
+			# Hold the stern 0.014 above still water as the bow rises.
+			var pitch := (rise + 0.028 - 0.014) / (0.16 + 0.25)
+			var forward := Vector3(bow.x, pitch, bow.y).normalized()
+			var side := forward.cross(Vector3.UP).normalized()
+			var basis_on_sand := Basis(forward, side.cross(forward), side)
+			_beached.basis = basis_on_sand.scaled(Vector3.ONE / terrain.scale)
+			var height := 0.014 + 0.25 * forward.y
+			_beached.position = Vector3(landing.x, _water[0].y + height / terrain.scale.y, landing.y)
+			_beached.visible = true
+			_ocean_material.set_shader_parameter("has_landing", true)
+			_ocean_material.set_shader_parameter("landing", Vector4(landing.x, landing.y, bow.x, bow.y))
+			return
 
 
 func _preview() -> void:
@@ -488,6 +561,7 @@ func _preview() -> void:
 	banks.mesh = _bank_surface(slopes)
 	_update_ocean()
 	_moor_boat()
+	_beach_boat(surfaces)
 	_update_spray(level)
 	_place_palms(surfaces, relief.seed)
 	_vegetation.populate(surfaces, relief.seed, level, _palms, _sheltered)

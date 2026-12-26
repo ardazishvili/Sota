@@ -20,6 +20,8 @@ varying float exposure;
 // The mooring stays fixed while the hull follows the water vertically.
 uniform vec2 mooring;
 uniform vec2 bow;
+uniform bool has_landing = false;
+uniform vec4 landing; // Waterline center and landward direction.
 
 void vertex() {
 	float level = VERTEX.y;
@@ -47,6 +49,9 @@ vec3 transmitted(vec3 tint, vec3 ray, vec3 surface, mat4 projection, mat4 invers
 	// Taper screen-space refraction near the hull so a ray aimed at
 	// the seabed cannot pick up the above-water paint instead.
 	float refraction = smoothstep(0.35, 0.78, distance(position_xz, mooring));
+	if (has_landing) {
+		refraction *= smoothstep(0.39, 0.74, distance(position_xz, landing.xy));
+	}
 	vec4 projected = projection * vec4(surface + ray * travel * refraction, 1.0);
 	vec2 uv = projected.xy / projected.w * 0.5 + 0.5;
 	if (any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0)))) {
@@ -158,6 +163,12 @@ void fragment() {
 					* (1.0 - smoothstep(0.02, 0.16, edge));
 			water += vec3(0.105, 0.15, 0.13) * (0.32 + 0.68 * field(p * 21.0 + t)) * rings * smoothstep(0.0, 0.06, wave_height);
 		}
+	}
+	if (has_landing) {
+		vec2 stern = p - landing.xy;
+		float along = clamp(dot(stern, landing.zw), -0.23, 0.0);
+		float gap = length(stern - along * landing.zw);
+		water *= 0.58 + 0.42 * smoothstep(0.045, 0.15, gap);
 	}
 	ALBEDO = water;
 }

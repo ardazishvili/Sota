@@ -17,16 +17,22 @@ const ROPE := Color("e6c286")
 
 var _tool := SurfaceTool.new()
 var _rng := RandomNumberGenerator.new()
+var _beached := false
 
 
-static func build() -> ArrayMesh:
+static func build(beached := false) -> ArrayMesh:
 	var skiff := new()
+	skiff._beached = beached
 	skiff._rng.seed = 713
 	skiff._tool.begin(Mesh.PRIMITIVE_TRIANGLES)
 	skiff._tool.set_smooth_group(-1)
 	skiff._hull()
 	skiff._interior()
-	skiff._oars()
+	if beached:
+		skiff._fishing_net()
+		skiff._outboard()
+	else:
+		skiff._oars()
 	skiff._bow_line()
 	skiff._tool.generate_normals()
 	skiff._tool.index()
@@ -62,6 +68,12 @@ func _hull() -> void:
 		TRIM, Color("137d81"), TEAL, TRIM, WHITE, TRIM,
 		WOOD, DARK_WOOD, Color("79beb3"), Color("397d79"), DARK_WOOD,
 	]
+	if _beached:
+		paint = [
+			Color("743731"), Color("ac4535"), Color("e5684d"), Color("92372c"),
+			WHITE, Color("fae3b8"), WOOD, DARK_WOOD, Color("e5cda4"),
+			Color("b58862"), DARK_WOOD,
+		]
 	var previous := _profile(STATIONS[0])
 	for i in range(1, STATIONS.size()):
 		var current := _profile(STATIONS[i])
@@ -142,6 +154,78 @@ func _oars() -> void:
 		_quad(tip - edge, stripe - edge, stripe + edge, tip + edge, WHITE)
 
 
+func _fishing_net() -> void:
+	# Alternate half-mesh offsets to form diamonds. The folds gather over the
+	# middle thwart, run across the gunwale and hang down the outside.
+	var drape := [
+		Vector2(-48, 41), Vector2(-42, 48), Vector2(-36, 54), Vector2(-30, 55),
+		Vector2(-24, 50), Vector2(-18, 46), Vector2(-12, 50), Vector2(-6, 59),
+		Vector2(0, 64), Vector2(6, 62), Vector2(12, 55), Vector2(18, 49),
+		Vector2(24, 47), Vector2(30, 53), Vector2(36, 60), Vector2(42, 62),
+		Vector2(48, 55), Vector2(54, 51), Vector2(60, 53), Vector2(66, 59),
+		Vector2(72, 65), Vector2(78, 66), Vector2(84, 64), Vector2(90, 63),
+		Vector2(96, 62), Vector2(101, 57), Vector2(103, 50), Vector2(103, 43),
+		Vector2(103, 36), Vector2(103, 29), Vector2(103, 22),
+	]
+	var previous := PackedVector3Array()
+	var twine := Color("267471")
+	for row in drape.size():
+		var line := PackedVector3Array()
+		for knot in 15:
+			var x := (knot - 7) * 11.0 + (row % 2) * 5.5
+			var fold := sin(x * 0.12 + row * 0.28)
+			var point := Vector3(x - 25, drape[row].y, drape[row].x)
+			point.y += 3.0 * fold + 2.0 * sin(x * 0.06)
+			if row > 24:
+				point.z += 3.0 * fold
+				point.y -= 5.0 * sin(x * 0.09)
+			line.append(point)
+			if row > 0:
+				_tube(previous[knot], point, 0.86, twine, 4)
+				var neighbor := knot + (1 if row % 2 else -1)
+				if neighbor >= 0 and neighbor < previous.size():
+					_tube(previous[neighbor], point, 0.86, twine, 4)
+			if knot > 0 and row in [0, 22, 30]:
+				_tube(line[knot - 1], point, 1.8, ROPE)
+			if row == 22 and knot % 2 == 0:
+				var tint := Color("ff9b27") if knot % 4 == 0 else WHITE
+				_tube(point - Vector3.RIGHT * 5, point + Vector3.RIGHT * 5, 5.5, tint)
+		previous = line
+
+
+func _outboard() -> void:
+	var metal := Color("606c72")
+	var casing := Color("253641")
+	var rubber := Color("161f27")
+	# Twin clamps straddle the transom. The raised leg clears the sand.
+	for side: int in [-1, 1]:
+		_box(Vector3(-264, 73, side * 15), Vector3(30, 6, 8), metal)
+		_box(Vector3(-251, 60, side * 15), Vector3(5, 25, 8), metal)
+		_box(Vector3(-278, 63, side * 15), Vector3(6, 29, 8), metal)
+		_tube(Vector3(-250, 55, side * 15), Vector3(-241, 55, side * 15), 3, rubber)
+	_tube(Vector3(-282, 69, -23), Vector3(-282, 69, 23), 8, casing)
+	_box(Vector3(-291, 78, 0), Vector3(22, 24, 26), casing)
+	_box(Vector3(-301, 91, 0), Vector3(46, 10, 36), rubber)
+	_box(Vector3(-301, 105, 0), Vector3(48, 18, 38), casing)
+	_box(Vector3(-301, 116, 0), Vector3(47, 5, 37), WHITE)
+	_box(Vector3(-301, 121, 0), Vector3(41, 5, 32), WHITE)
+	for slot in 4:
+		_box(Vector3(-325, 99 + slot * 4, 0), Vector3(1, 2, 24), rubber)
+	_tube(Vector3(-280, 88, -12), Vector3(-216, 95, -25), 3, metal)
+	_tube(Vector3(-224, 94, -23), Vector3(-199, 97, -28), 5, rubber)
+	var hub := Vector3(-372, 69, 0)
+	_tube(Vector3(-299, 76, 0), hub, 9, casing)
+	_box(hub + Vector3(12, 5, 0), Vector3(5, 36, 44), metal)
+	_box(hub - Vector3(10, 4, 0), Vector3(17, 5, 5), casing)
+	_tube(hub, hub + Vector3.DOWN * 17, 7, metal)
+	for blade in 3:
+		var direction := Vector3.RIGHT.rotated(Vector3.UP, blade * TAU / 3)
+		var edge := direction.cross(Vector3.UP) * 7
+		var root := hub + Vector3.DOWN * 12 + direction * 5
+		var tip := root + direction * 15 + edge * 0.45
+		_quad(root - edge * 0.45, root + edge * 0.45, tip + edge, tip - edge, metal)
+
+
 func _bow_line() -> void:
 	_box(Vector3(185, 56, 0), Vector3(43, 7, 84), DARK_WOOD)
 	_box(Vector3(210, 65, 0), Vector3(10, 14, 10), DARK_WOOD)
@@ -154,20 +238,25 @@ func _bow_line() -> void:
 		previous = point
 
 
-func _tube(start: Vector3, end: Vector3, radius: float, tint: Color) -> void:
+func _tube(start: Vector3, end: Vector3, radius: float, tint: Color, sides := 8) -> void:
 	var axis := (end - start).normalized()
 	var side := axis.cross(Vector3.UP).normalized() * radius
+	if side.is_zero_approx():
+		side = Vector3.RIGHT * radius
 	var up := side.cross(axis).normalized() * radius
 	# Overlap the short rope segments at their bends.
 	if tint == ROPE:
 		start -= axis * 0.8
 		end += axis * 0.8
-	for i in 8:
-		var a := TAU * i / 8.0
-		var b := TAU * (i + 1) / 8.0
+	for i in sides:
+		var a := TAU * i / sides
+		var b := TAU * (i + 1) / sides
 		var first := side * cos(a) + up * sin(a)
 		var second := side * cos(b) + up * sin(b)
 		_quad(start + first, start + second, end + second, end + first, tint)
+		if _beached and sides == 8 and tint != ROPE:
+			_quad(start, start + second, start + first, start, tint)
+			_quad(end, end + first, end + second, end, tint)
 
 
 func _box(center: Vector3, size: Vector3, tint: Color) -> void:

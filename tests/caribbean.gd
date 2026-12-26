@@ -277,6 +277,10 @@ func _check_profiles(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 		_check_geometry(scene, grid, coast, grid.get_divisions())
 		if profile != scene.Profile.ROCK:
 			_check_palms(scene)
+			_check_landing(scene)
+		else:
+			assert(not scene._beached.visible)
+			assert(not scene._ocean_material.get_shader_parameter("has_landing"))
 		var heights := {}
 		var normals := {}
 		var peak := 0.0
@@ -503,6 +507,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(heights.max() - heights.min() > 0.15)
 	var generated := _land_vertices(scene)
 	_check_mooring(scene)
+	_check_landing(scene)
+	var original_landing: Transform3D = scene._beached.transform
 	var original_mooring: Vector3 = scene._boat.position
 	var generated_plants := _vegetation_transforms(scene, true)
 	_check_beach_vegetation(scene)
@@ -518,6 +524,8 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(generated_plants != _vegetation_transforms(scene))
 	_check_mooring(scene)
 	assert(scene._boat.position != original_mooring)
+	_check_landing(scene)
+	assert(scene._beached.transform != original_landing)
 	var floor_203: Mesh = scene._seafloor.mesh
 	var bed_203 := floor_203.surface_get_arrays(0)
 	assert(bed_203[Mesh.ARRAY_VERTEX] != bed_202[Mesh.ARRAY_VERTEX])
@@ -531,6 +539,7 @@ func _check_generated(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Ar
 	assert(generated == _land_vertices(scene))
 	assert(generated_plants == _vegetation_transforms(scene))
 	assert(scene._boat.position == original_mooring)
+	assert(scene._beached.transform == original_landing)
 	assert(scene._seafloor.mesh.surface_get_arrays(0) == bed_202)
 	assert(_wave_phase(scene) == Vector3.ZERO)
 	assert(_ground_offset(scene) == Vector2.ZERO)
@@ -603,6 +612,28 @@ func _ground_offset(scene) -> Vector2:
 	var offset: Vector2 = ground.get_shader_parameter("ground_offset")
 	assert(offset.is_finite())
 	return offset
+
+
+func _check_landing(scene) -> void:
+	var boat: MeshInstance3D = scene._beached
+	assert(boat.visible and boat.mesh != scene._boat.mesh)
+	assert(not boat.material_override.get_shader_parameter("effects"))
+	assert(boat.global_basis.get_scale().is_equal_approx(Vector3.ONE))
+	assert(boat.position.distance_to(scene._boat.position) >= 1.0)
+	var landing: Vector4 = scene._ocean_material.get_shader_parameter("landing")
+	assert(scene._ocean_material.get_shader_parameter("has_landing"))
+	var center := Vector2(boat.position.x, boat.position.z)
+	var bow := Vector2(boat.basis.x.x, boat.basis.x.z).normalized()
+	assert(center.is_equal_approx(Vector2(landing.x, landing.y)))
+	assert(bow.is_equal_approx(Vector2(landing.z, landing.w)))
+	var coast = scene._nearest_coast(center)
+	assert(coast.curve.get_closest_point(center).distance_to(center) < 0.001)
+	assert(scene._section(coast, center).y < 0.06)
+	assert(_covered(center + bow * 0.20, _land_vertices(scene)))
+	assert(_covered(center - bow * 0.24, scene._water_arrays[Mesh.ARRAY_VERTEX]))
+	assert(boat.global_basis.x.y > 0.0)
+	var floorboard := boat.transform * Vector3(-0.25, 0.014, 0.0)
+	assert(floorboard.y > scene._water[0].y)
 
 
 func _check_mooring(scene) -> void:
