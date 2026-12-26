@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/alpine/bridge.glb" id="1_bridge"]
+
+[node name="AlpineBridge" type="Node3D"]
+
+[node name="Bridge" parent="." instance=ExtResource("1_bridge")]

@@ -1,0 +1,24 @@
+[gd_resource type="Environment" format=3]
+
+[resource]
+background_mode = 1
+background_color = Color(0.29, 0.39, 0.45, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.59, 0.73, 0.93, 1)
+ambient_light_energy = 0.68
+tonemap_mode = 2
+tonemap_exposure = 0.72
+ssao_enabled = true
+ssao_radius = 0.115
+ssao_intensity = 1.65
+ssao_power = 1.45
+ssao_detail = 0.65
+ssao_light_affect = 0.18
+fog_enabled = true
+fog_mode = 1
+fog_light_color = Color(0.65, 0.76, 0.86, 1)
+fog_light_energy = 0.62
+fog_density = 0.06
+fog_sky_affect = 0.32
+fog_depth_begin = 9.0
+fog_depth_end = 19.0

@@ -46,6 +46,12 @@ for authored and procedurally generated rivers, including demo scenes.
 
 ## GitHub issues and pull requests
 
+Before finalizing every PR, explicitly inspect the affected `.gd` files for
+stale code, including unused helpers, abandoned prototypes and logic superseded
+by native code or scene resources. Check script references in scenes, resources,
+imports and tests before removal. Remove obsolete scripts and their orphaned
+`.uid` files, and record the review outcome in the PR.
+
 When creating a branch to work on an issue, include a short description in the
 branch name, for example `issue/175-hot-reload`.
 

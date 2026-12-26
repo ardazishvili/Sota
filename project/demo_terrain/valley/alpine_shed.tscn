@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/alpine/shed.glb" id="1_shed"]
+
+[node name="AlpineShed" type="Node3D"]
+
+[node name="Shed" parent="." instance=ExtResource("1_shed")]

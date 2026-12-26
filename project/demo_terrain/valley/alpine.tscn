@@ -1,0 +1,73 @@
+[gd_scene format=3]
+
+[ext_resource type="Resource" path="res://demo_terrain/valley/alpine_layout.tres" id="1_layout"]
+[ext_resource type="Resource" path="res://demo_terrain/valley/alpine_models.tres" id="6_models"]
+[ext_resource type="ShaderMaterial" path="res://demo_terrain/valley/alpine_terrain.tres" id="2_ground"]
+[ext_resource type="ShaderMaterial" path="res://demo_terrain/valley/alpine_river.tres" id="3_water"]
+[ext_resource type="PackedScene" path="res://demo_terrain/valley/alpine_lighting.tscn" id="4_lighting"]
+[ext_resource type="PackedScene" path="res://demo_terrain/valley/alpine_settlement.tscn" id="5_settlement"]
+
+[sub_resource type="Curve3D" id="ValleyChannel"]
+bake_interval = 0.035
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0.39, 0, 0, 0, 0.02, 3.75, -0.31, 0, -0.035, 0.31, 0, 0.035, 0.92, 0.02, 3.6, -0.24, 0, -0.14, 0.24, 0, 0.14, 1.6, 0.02, 4.1, -0.47, 0, 0.05, 0.47, 0, -0.05, 2.43, 0.02, 4.19, -0.49, 0, 0.085, 0.49, 0, -0.085, 3.86, 0.02, 3.55, -0.21, 0, -0.17, 0.21, 0, 0.17, 4.48, 0.02, 3.62, -0.25, 0, -0.12, 0.25, 0, 0.12, 4.96, 0.02, 4.32, -0.28, 0, 0.09, 0.28, 0, -0.09, 5.62, 0.02, 4.3, -0.37, 0, -0.09, 0.37, 0, 0.09, 6.69, 0.02, 4.02, -0.24, 0, 0.11, 0.24, 0, -0.11, 7.54, 0.02, 4.18, -0.32, 0, 0.04, 0.32, 0, -0.04, 8.41, 0.02, 3.32, -0.38, 0, 0, 0, 0, 0, 9.52628, 0.02, 3.75),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+}
+point_count = 12
+
+[sub_resource type="Curve3D" id="FoothillChannel"]
+bake_interval = 0.035
+_data = {
+"points": PackedVector3Array(0, 0, 0, 0.16, 0, 0, 0.8660254, 0.017, 2.25, -0.055, 0, -0.17, 0.055, 0, 0.17, 1.31, 0.017, 2.5, -0.18, 0, -0.12, 0.18, 0, 0.12, 1.52, 0.017, 3.02, -0.23, 0, -0.09, 0.23, 0, 0.09, 2.32, 0.017, 3.13, -0.18, 0, -0.095, 0.18, 0, 0.095, 2.78, 0.017, 3.55, -0.26, 0, 0.1, 0, 0, 0, 3.56, 0.017, 3.62),
+"tilts": PackedFloat32Array(0, 0, 0, 0, 0, 0)
+}
+point_count = 6
+
+[node name="Alpine" type="Node3D"]
+
+[node name="ValleyCamera" type="Camera3D" parent="."]
+position = Vector3(1.7, 9.12, 10)
+rotation = Vector3(-0.7257374, 0.16839016, 0)
+projection = 1
+current = true
+size = 7.7
+far = 28.0
+
+[node name="AlpineLighting" parent="." instance=ExtResource("4_lighting")]
+
+[node name="ValleyRiver" type="River" parent="."]
+position = Vector3(-4.76314, 0, -3.75)
+scale = Vector3(1, 1.65, 1)
+follow_hex_edges = false
+inlet_width = 0.10
+outlet_width = 0.19
+curve = SubResource("ValleyChannel")
+
+[node name="Water" type="RiverMesh" parent="ValleyRiver"]
+material_override = ExtResource("3_water")
+
+[node name="FoothillCreek" type="River" parent="ValleyRiver"]
+join_at = 0.36
+follow_hex_edges = false
+inlet_width = 0.065
+outlet_width = 0.095
+curve = SubResource("FoothillChannel")
+
+[node name="Water" type="RiverMesh" parent="ValleyRiver/FoothillCreek"]
+material_override = ExtResource("3_water")
+
+[node name="Settlement" parent="." instance=ExtResource("5_settlement")]
+position = Vector3(-4.76314, 0, -3.75)
+
+[node name="Terrain" type="MountainChainGrid" parent="."]
+position = Vector3(-4.76314, 0, -3.75)
+scale = Vector3(1, 1.65, 1)
+_size = 5
+_divisions = 16
+layout = ExtResource("1_layout")
+models = ExtResource("6_models")
+terrain_material = ExtResource("2_ground")
+river = NodePath("../ValleyRiver")
+settlement = NodePath("../Settlement")
+shape = 2
+snow_coverage = 0.5

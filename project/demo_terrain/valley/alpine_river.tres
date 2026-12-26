@@ -1,0 +1,11 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[ext_resource type="Shader" path="res://demo_terrain/valley/mountain_river.gdshader" id="1_water"]
+[ext_resource type="Texture2D" path="res://demo_terrain/resources/climate_surfaces/tundra_snow_patches.tres" id="2_noise"]
+
+[resource]
+resource_local_to_scene = true
+shader = ExtResource("1_water")
+shader_parameter/ripples = ExtResource("2_noise")
+shader_parameter/deep = Color(0.08, 0.34, 0.40, 1)
+shader_parameter/shallow = Color(0.28, 0.60, 0.59, 1)

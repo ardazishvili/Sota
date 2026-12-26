@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://assets/alpine/adit.glb" id="1_adit"]
+[ext_resource type="PackedScene" path="res://assets/alpine/track.glb" id="2_track"]
+[ext_resource type="PackedScene" path="res://assets/alpine/ore_cart.glb" id="3_cart"]
+
+[node name="AlpineMine" type="Node3D"]
+
+[node name="Adit" parent="." instance=ExtResource("1_adit")]
+
+[node name="Track" parent="." instance=ExtResource("2_track")]
+
+[node name="OreCart" parent="." instance=ExtResource("3_cart")]
+position = Vector3(0, 0, 0.195)
+
+[node name="LanternGlow" type="OmniLight3D" parent="."]
+position = Vector3(-0.068, 0.101, 0.057)
+light_color = Color(1, 0.68235296, 0.32156864, 1)
+light_energy = 0.13
+omni_range = 0.16
+omni_attenuation = 0.8

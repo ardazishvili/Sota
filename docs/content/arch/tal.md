@@ -65,7 +65,7 @@ base class through another TAL header.
 
 | Header in `src/tal` | Provides |
 | --- | --- |
-| `arrays.h` | `Array`, `TypedArray<T>`, `Vector2Array`, `Vector3Array`, `TangentsArray`, `WeightsArray`, `ColorsArray`, `ByteArray`, `IntArray` |
+| `arrays.h` | `Array`, `Dictionary`, `FloatArray`, `Vector4Array`, `TypedArray<T>`, `Vector2Array`, `Vector3Array`, `TangentsArray`, `WeightsArray`, `ColorsArray`, `ByteArray`, `IntArray` |
 | `callable.h` | `Callable` |
 | `camera.h` | `Camera3D` |
 | `color.h` | `Color` |
@@ -82,6 +82,9 @@ base class through another TAL header.
 | `shader.h` | `Shader` |
 | `texture.h` | `Texture` |
 | `tmath.h` | `Math` |
+| `vector4.h`, `transform3d.h` | `Vector4`, `Transform3D` |
+| `basis.h`, `image.h`, `random_number_generator.h` | `Basis`, `Image`, `RandomNumberGenerator` |
+| `sort_array.h` | `SortArray` |
 | `vector2.h`, `vector2i.h`, `vector3.h`, `vector3i.h` | `Vector2`, `Vector2i`, `Vector3`, `Vector3i`, respectively |
 | `wrapped.h` | `GDCLASS` |
 
