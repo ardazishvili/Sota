@@ -42,14 +42,7 @@ func _ready() -> void:
 	outlines = Shoreline.trace(terrain.get_biome_preview_tiles(), features.shorelines)
 	var geometry := terrain.get_render_geometry()
 	var meshes := terrain.get_hex_meshes()
-	var water_centers := PackedVector2Array()
-	for index: int in features.bodies[0].tiles:
-		var center: Vector3 = meshes[index].get_aabb().get_center()
-		water_centers.append(Vector2(center.x, center.z))
-
 	var ground := banks.material_override as ShaderMaterial
-	ground.set_shader_parameter("water_centers", water_centers)
-	ground.set_shader_parameter("water_count", water_centers.size())
 	for mesh: SotaMesh in meshes:
 		mesh.material = ground
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
@@ -58,11 +51,12 @@ func _ready() -> void:
 	_water = Shoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
 	for vertices: PackedVector3Array in geometry.shore_banks_by_id.values():
 		_banks.append_array(vertices)
-	var coastal := {}
-	for i in range(0, features.shorelines.size(), 2):
-		coastal[meshes[features.shorelines[i]]] = true
+	var land_meshes := {}
+	for i in meshes.size():
+		if not features.bodies[0].tiles.has(i):
+			land_meshes[meshes[i]] = true
 	for tile: MeshInstance3D in terrain.find_children("*", "MeshInstance3D", true, false):
-		if coastal.has(tile.mesh):
+		if land_meshes.has(tile.mesh):
 			_land[tile] = tile.mesh
 	_preview()
 
@@ -73,12 +67,26 @@ func preview_targets() -> Dictionary:
 
 func _preview() -> void:
 	var targets := preview_targets()
-	# Keep native meshes and their smoothed normals intact across comparisons.
+	var coast := Curve2D.new()
+	for point: Vector2 in targets.values():
+		coast.add_point(point)
+	coast.add_point(outlines[0][-1])
+	var coordinates := {}
 	for tile: MeshInstance3D in _land:
 		var original: SotaMesh = _land[tile]
 		var arrays := []
 		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = Shoreline.deform(original.get_vertices(), targets)
+		var vertices := Shoreline.deform(original.get_vertices(), targets)
+		var beach := PackedVector2Array()
+		for vertex in vertices:
+			var id := Shoreline.key(vertex)
+			if not coordinates.has(id):
+				var point := Vector2(vertex.x, vertex.z)
+				var distance := point.distance_to(coast.get_closest_point(point))
+				coordinates[id] = Vector2(distance, beach_width(point.x))
+			beach.append(coordinates[id])
+		arrays[Mesh.ARRAY_TEX_UV] = beach
+		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_NORMAL] = original.surface_get_arrays(0)[Mesh.ARRAY_NORMAL]
 		var preview := ArrayMesh.new()
 		preview.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
@@ -97,3 +105,10 @@ func _surface(vertices: PackedVector3Array) -> ArrayMesh:
 		strip.add_vertex(vertex)
 	strip.generate_normals()
 	return strip.commit()
+
+
+# Authored widths in terrain space. The eastern spur separates the two beaches.
+static func beach_width(x: float) -> float:
+	var main := smoothstep(1.3, 4.7, x) * (1.0 - smoothstep(5.85, 7.12, x))
+	var east := smoothstep(7.5, 8.25, x) * (1.0 - smoothstep(9.3, 10.1, x))
+	return 0.045 + 0.83 * main + 0.48 * east

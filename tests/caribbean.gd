@@ -27,6 +27,8 @@ func _check() -> void:
 		assert(count == 2) # The third incident tile lies outside the map.
 
 	_check_previews(scene, grid, coast)
+	assert(scene.beach_width(5.2) > scene.beach_width(8.7))
+	assert(scene.beach_width(7.3) < 0.05 and scene.beach_width(8.7) > 0.5)
 
 	# Add a single isolated inland tile only to the fixture.
 	var rows: Array = scene.ROWS.duplicate()
@@ -70,7 +72,7 @@ func _check_geometry(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var curve := Shoreline.deform(samples, targets)
 	assert(curve[0] == samples[0] and curve[-1] == samples[-1])
 	var land := PackedVector3Array()
-	assert(scene._land.size() == 14)
+	assert(scene._land.size() == 86)
 	for tile: MeshInstance3D in scene._land:
 		var vertices: PackedVector3Array = tile.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		land.append_array(vertices)
