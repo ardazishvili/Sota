@@ -5,7 +5,6 @@ extends Node3D
 # P = land, W = ocean.
 const Models := preload("res://assets/caribbean/models.gd")
 const Vegetation := preload("vegetation.gd")
-const Segments := preload("segments.gd")
 const RINGS := 6
 const PALM_GROUP_RADIUS := 0.36
 const ROWS := [
@@ -253,7 +252,7 @@ func _process(delta: float) -> void:
 # Every disconnected coastline has its own distance origin and wet side.
 class Coast:
 	var curve := Curve2D.new()
-	var segments := Segments.new()
+	var segments := CoastalSegments.new()
 	var samples := PackedVector2Array()
 	var sections := PackedVector3Array()
 	var water_side: Vector2
@@ -573,12 +572,17 @@ func _nearest_coast(point: Vector2) -> Coast:
 
 func _prepare_segments(coast: Coast) -> void:
 	if layout == Layout.PROCEDURAL:
-		coast.segments.generate(coast.curve.get_baked_length() / _diameter, coast.closed, shoreline_seed,
+		var length := coast.curve.get_baked_length() / _diameter
+		var scores := PackedFloat32Array()
+		var samples := maxi(1, ceili(length * 6.0))
+		for i in samples:
+			scores.append(_exposure((i + 0.5) * length / samples, coast))
+		coast.segments.generate(length, coast.closed, shoreline_seed,
 				Vector2(minimum_playa_length, maximum_playa_length),
 				Vector2(minimum_cliff_length, maximum_cliff_length),
 				Vector2(minimum_playa_width, maximum_playa_width),
 				Vector2(minimum_cliff_height, maximum_cliff_height),
-				transition_length, _exposure.bind(coast))
+				transition_length, scores, _exposure(length * 0.5, coast))
 		var count := ceili(coast.curve.get_baked_length() * 12.0 / _diameter)
 		# A closed loop already includes the seam at offset zero.
 		for i in (count if coast.closed else count + 1):

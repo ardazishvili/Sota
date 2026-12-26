@@ -1,7 +1,6 @@
 # Run with Godot --headless --path project --script ../tests/caribbean.gd
 extends SceneTree
 
-const Segments := preload("res://demo_terrain/caribbean/segments.gd")
 
 
 func _initialize() -> void:
@@ -491,10 +490,12 @@ func _check_segments() -> void:
 	var cliff := Vector2(1, 3)
 	var width := Vector2(0.3, 1.0)
 	var height := Vector2(0.4, 0.9)
-	var exposure := func(offset: float) -> float: return sin(TAU * offset / 32.0)
+	var scores := PackedFloat32Array()
+	for i in 192:
+		scores.append(sin(TAU * (i + 0.5) / 192.0))
 	for closed: bool in [false, true]:
-		var layout := Segments.new()
-		layout.generate(32.0, closed, 202, playa, cliff, width, height, 0.3, exposure)
+		var layout := CoastalSegments.new()
+		layout.generate(32.0, closed, 202, playa, cliff, width, height, 0.3, scores, 0.0)
 		var original := layout.runs.duplicate(true)
 		assert(original.size() >= 2)
 		var end := 0.0
@@ -526,16 +527,16 @@ func _check_segments() -> void:
 			assert(layout.sample(0.0).y == float(original[0].rock))
 			assert(layout.sample(32.0).y == float(original[-1].rock))
 
-		layout.generate(32.0, closed, 202, playa, cliff, width, height, 0.3, exposure)
+		layout.generate(32.0, closed, 202, playa, cliff, width, height, 0.3, scores, 0.0)
 		assert(layout.runs == original)
-		layout.generate(32.0, closed, 203, playa, cliff, width, height, 0.3, exposure)
+		layout.generate(32.0, closed, 203, playa, cliff, width, height, 0.3, scores, 0.0)
 		assert(layout.runs != original)
-		layout.generate(0.5, closed, 202, playa, cliff, width, height, 0.3, exposure)
-		assert(layout.fallback and layout.runs.size() == 1)
+		layout.generate(0.5, closed, 202, playa, cliff, width, height, 0.3, scores.slice(0, 3), 1.0)
+		assert(layout.fallback and layout.runs.size() == 1 and layout.runs[0].rock)
 		assert(layout.runs[0].start == 0.0 and layout.runs[0].length == 0.5)
 		assert(layout.sample(0.0).is_equal_approx(layout.sample(0.5)))
 		layout.generate(0.3, closed, 202, Vector2(0.1, 0.1), Vector2(0.2, 0.2),
-				width, height, 0.3, exposure)
+				width, height, 0.3, scores.slice(0, 2), 0.0)
 		assert(not layout.fallback and layout.runs.size() == 2)
 
 
