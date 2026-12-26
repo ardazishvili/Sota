@@ -386,8 +386,10 @@ func _check_sea_fixture(main) -> void:
 	var geometry := grid.get_render_geometry()
 	var ocean: MeshInstance3D = grid.get_node("WaterSurface")
 	var material: ShaderMaterial = ocean.material_override
+	var banks: ShaderMaterial = scene.banks.material_override
 	assert(material != main.terrain.get_node("WaterSurface").material_override)
 	var original_mesh := ocean.mesh
+	var original_banks: Mesh = scene.banks.mesh
 	scene.water_effects = false
 	scene.seabed = false
 	assert(not scene.is_processing() and not material.get_shader_parameter("effects"))
@@ -398,16 +400,25 @@ func _check_sea_fixture(main) -> void:
 	assert(material.get_shader_parameter("seabed"))
 	scene._process(0.5)
 	assert(is_equal_approx(material.get_shader_parameter("wave_time"), 0.5))
+	assert(is_equal_approx(banks.get_shader_parameter("wave_time"), 0.5))
 	scene.wave_height = 0.04
 	scene.wavelength = 1.5
+	scene.wave_speed = 0.0
+	assert(not scene.is_processing())
 	scene.wave_speed = 0.75
+	assert(scene.is_processing())
 	scene.wave_direction = 30.0
+	scene.foam_intensity = 0.5
+	scene._process(0.25)
+	for surface in [material, banks]:
+		assert(is_equal_approx(surface.get_shader_parameter("foam_intensity"), 0.5))
+		assert(is_equal_approx(surface.get_shader_parameter("wave_time"), 0.75))
 	assert(is_equal_approx(material.get_shader_parameter("wave_height"), 0.04))
 	assert(is_equal_approx(material.get_shader_parameter("wavelength"), 1.5))
 	assert(is_equal_approx(material.get_shader_parameter("wave_speed"), 0.75))
 	var direction: Vector2 = material.get_shader_parameter("wave_direction")
 	assert(direction.is_equal_approx(Vector2(0.5, -sqrt(3.0) / 2.0)))
-	assert(ocean.mesh == original_mesh)
+	assert(ocean.mesh == original_mesh and scene.banks.mesh == original_banks)
 	assert(water.bodies.size() == 1 and water.bodies[0].ocean)
 	assert(water.bodies[0].tiles.size() == 42)
 	assert(scene.coasts.size() == 2 and scene.coasts[1].closed)

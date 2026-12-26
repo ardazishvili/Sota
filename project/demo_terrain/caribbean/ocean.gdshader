@@ -6,11 +6,7 @@ uniform vec3 lagoon : source_color = vec3(0.035, 0.78, 0.80);
 uniform vec3 offshore : source_color = vec3(0.035, 0.29, 0.60);
 
 uniform bool seabed = true;
-uniform bool effects = true;
-uniform float wave_time = 0.0;
-uniform float wave_height = 0.065;
-uniform float wavelength = 1.45;
-uniform float wave_speed = 0.55;
+#include "surf.gdshaderinc"
 uniform vec2 wave_direction = vec2(0.0, -1.0);
 uniform vec3 to_sun;
 varying vec2 position_xz;
@@ -38,7 +34,10 @@ void vertex() {
 	if (effects) {
 		float fade = smoothstep(0.0, 0.76, UV.y);
 		vec3 wave = wave_height * fade * swells(position_xz, wave_time * wave_speed);
-		VERTEX.y += wave.x;
+		// Compress the incoming swell into a shallower, steeper crest.
+		float front = cos(surf_phase(position_xz, UV.y));
+		float breaker = 0.44 * wave_height * smoothstep(0.0, 0.22, UV.y) * (1.0 - fade);
+		VERTEX.y += wave.x + breaker * (front + 0.28 * (2.0 * front * front - 1.0));
 		swell_normal = normalize(MODEL_NORMAL_MATRIX * vec3(-wave.y, 1.0, -wave.z));
 	}
 }
@@ -103,13 +102,19 @@ vec3 surface_color(vec3 water, vec2 p, float depth, float distance_to_shore, vec
 	float caustic = 1.0 - smoothstep(0.0, 0.33, abs(bend.x + bend.y * 0.83));
 	water += vec3(0.042, 0.066, 0.054) * caustic * (1.0 - smoothstep(0.09, 0.58, depth));
 
-	// The phase moves toward the shoreline. Leave gaps along the crest.
-	float wash = distance_to_shore + 0.035 * (chop - 0.5);
-	float crest = cos(33.0 * wash + 1.85 * t + 4.0 * swell);
-	float foam = smoothstep(0.40, 0.94, crest) * (1.0 - smoothstep(0.05, 0.28, wash));
-	float gaps = field(p * 10.0 + vec2(0.0, 0.35 * t));
-	foam *= smoothstep(0.22, 0.67, gaps + 0.2 * (chop - 0.5));
-	return mix(water, vec3(0.94, 1.0, 0.99), 0.82 * foam);
+	if (distance_to_shore < 0.86) {
+		float phase = surf_phase(p, distance_to_shore);
+		float lace = field(p * 23.0 + vec2(0.0, t * 1.8) + chop * 1.5);
+		float curl = phase + 0.74 * (chop - 0.5) + 0.52 * (lace - 0.5);
+		float lip = smoothstep(0.84, 0.985, cos(curl));
+		float trail = smoothstep(0.16, 0.86, cos(curl - 0.62)) * smoothstep(0.38, 0.78, lace);
+		float breaks = smoothstep(0.30, 0.59, 0.68 * swell + 0.32 * chop);
+		float zone = smoothstep(0.0, 0.10, distance_to_shore) * (1.0 - smoothstep(0.32, 0.86, distance_to_shore));
+		float surf = zone * breaks * max(lip, trail) * smoothstep(0.0, 0.04, wave_height);
+		float wash = swash_foam(p, distance_to_shore + swash_reach(p));
+		water = mix(water, vec3(0.94, 1.0, 0.99), clamp(max(wash, surf * foam_intensity), 0.0, 1.0));
+	}
+	return water;
 }
 
 void fragment() {

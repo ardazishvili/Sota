@@ -168,16 +168,24 @@ enum Layout { AUTHORED, PROCEDURAL }
 		if is_node_ready():
 			_update_water()
 
+@export_range(0.0, 1.5, 0.05) var foam_intensity := 0.8:
+	set(value):
+		foam_intensity = value
+		if is_node_ready():
+			_update_water()
+
 var _ocean_material: ShaderMaterial
 var _water_time := 0.0
 
 
 func _update_water() -> void:
 	_ocean_material.set_shader_parameter("seabed", seabed)
-	_ocean_material.set_shader_parameter("effects", water_effects)
-	_ocean_material.set_shader_parameter("wave_height", wave_height)
-	_ocean_material.set_shader_parameter("wavelength", wavelength)
-	_ocean_material.set_shader_parameter("wave_speed", wave_speed)
+	for material: ShaderMaterial in [_ocean_material, banks.material_override]:
+		material.set_shader_parameter("effects", water_effects)
+		material.set_shader_parameter("wave_height", wave_height)
+		material.set_shader_parameter("wavelength", wavelength)
+		material.set_shader_parameter("wave_speed", wave_speed)
+		material.set_shader_parameter("foam_intensity", foam_intensity)
 	var angle := deg_to_rad(wave_direction)
 	_ocean_material.set_shader_parameter("wave_direction", Vector2(sin(angle), -cos(angle)))
 	set_process(water_effects and wave_speed > 0.0 and not Engine.is_editor_hint())
@@ -186,6 +194,7 @@ func _update_water() -> void:
 func _process(delta: float) -> void:
 	_water_time += delta
 	_ocean_material.set_shader_parameter("wave_time", _water_time)
+	banks.material_override.set_shader_parameter("wave_time", _water_time)
 
 
 # Every disconnected coastline has its own distance origin and wet side.

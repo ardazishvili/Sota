@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "surf.gdshaderinc"
 
 uniform vec3 sand : source_color = vec3(1.0, 0.93, 0.76);
 uniform vec3 grass : source_color = vec3(0.54, 0.75, 0.32);
@@ -26,4 +27,15 @@ void fragment() {
 	float bluff = UV2.x * (1.0 - smoothstep(0.19, 0.48, d + UV2.y * 0.09));
 	ALBEDO = mix(mix(beach, ground, cover), stone, bluff);
 	ROUGHNESS = mix(0.56, 0.92, dry);
+	if (effects && d < 0.23 && wave_height > 0.0) {
+		// A thin wash retreats over wet sand without moving the terrain.
+		float reach = swash_reach(terrain.xz);
+		float tip = reach - d;
+		float beach_mask = (1.0 - bluff) * (1.0 - cover);
+		float film = smoothstep(-0.012, 0.02, tip) * beach_mask;
+		ALBEDO = mix(ALBEDO, vec3(0.27, 0.71, 0.61), film * 0.72);
+		float foam = swash_foam(terrain.xz, tip) * beach_mask;
+		ALBEDO = mix(ALBEDO, vec3(0.94, 1.0, 0.99), min(foam, 1.0));
+		ROUGHNESS = mix(ROUGHNESS, 0.26, film);
+	}
 }
