@@ -254,12 +254,10 @@ var targets := {}
 var rows := ROWS.duplicate()
 var _diameter: float
 var _land := {}
+var _ocean_geometry := CoastalWater.new()
 var _water := PackedVector3Array()
-var _water_displacement := -1.0
-var _active_water_seed := 202
 var _water_arrays := []
 var _water_sources := PackedInt32Array()
-var _nearshore := {}
 var outlines: Array[PackedVector2Array]
 
 @onready var terrain: HexagonalRidgeHexGrid = $Terrain
@@ -288,6 +286,7 @@ func _ready() -> void:
 	_ocean_material = preload("res://demo_terrain/caribbean/ocean.tres").duplicate()
 	_ocean_material.set_shader_parameter("to_sun", $Sun.global_basis.z.normalized())
 	ocean.material_override = _ocean_material
+	ocean.extra_cull_margin = 0.2
 	var bottom := ShaderMaterial.new()
 	bottom.shader = preload("seafloor.gdshader")
 	_seafloor.material_override = bottom
@@ -298,7 +297,7 @@ func _ready() -> void:
 	_spray.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_spray.extra_cull_margin = 1.0
 	banks.add_child(_spray, false, Node.INTERNAL_MODE_BACK)
-	_water = SotaShoreline.water_fan(geometry.water_vertices, terrain.get_divisions())
+	_water = _ocean_geometry.setup(geometry.water_vertices, terrain.get_divisions())
 	_build_boats()
 	_update_water()
 	_diameter = terrain.get_diameter()
@@ -417,62 +416,22 @@ func _preview() -> void:
 	_vegetation.populate(surfaces, land_seed, level, _palms, _profile)
 
 
-func _cache_water_outline() -> void:
-	_water_displacement = displacement
-	var fan := SotaShoreline.deform(_water, targets)
-	var vertices := SotaShoreline.water_rings(fan, terrain.get_divisions())
-	var outline := _surface.water(vertices, _profile.curves())
-	_water_arrays = outline.arrays
-	_water_sources = outline.sources
-	_nearshore = outline.nearshore
-
-
-func _rebuild_seafloor(selected: int) -> void:
-	_active_water_seed = selected
-	var phase := Vector3.ZERO
-	var shift := Vector2.ZERO
-	var width := 1.0
-	var ridge_shift := 0.0
-	if selected != 202:
-		var rng := RandomNumberGenerator.new()
-		rng.seed = selected
-		phase = Vector3(rng.randf(), rng.randf(), rng.randf()) * TAU
-		shift = Vector2(rng.randf_range(-0.74, 0.74), rng.randf_range(-0.59, 0.59))
-		width = rng.randf_range(0.75, 1.27)
-		ridge_shift = rng.randf_range(-0.43, 0.43)
-	for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material, _boat_material]:
-		material.set_shader_parameter("wave_phase", phase)
-	_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(phase.x, phase.y))
-	var floor_arrays := _surface.seabed(_water_arrays, _water_sources, selected, phase, shift, width, ridge_shift)
-	_water_arrays[Mesh.ARRAY_TEX_UV2] = floor_arrays[Mesh.ARRAY_TEX_UV2]
-	_water_arrays[Mesh.ARRAY_COLOR] = floor_arrays[Mesh.ARRAY_COLOR]
-	var bottom := ArrayMesh.new()
-	bottom.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, floor_arrays)
-	_seafloor.mesh = bottom
-
-
 func _update_ocean() -> void:
 	var ocean := terrain.get_node("WaterSurface") as MeshInstance3D
 	var selected := water_seed
 	if use_shoreline_seed:
 		selected = shoreline_seed if layout == Layout.PROCEDURAL else 202
-	var moved := _water_displacement != displacement
-	if moved:
-		_cache_water_outline()
-		ocean.extra_cull_margin = 0.2
-	var rebuild := moved or _active_water_seed != selected
-	if rebuild:
-		_rebuild_seafloor(selected)
-	var profiles_with_rock: PackedVector2Array = _water_arrays[Mesh.ARRAY_TEX_UV2].duplicate()
-	for shore: Vector2 in _nearshore:
-		var weight := _profile.shore(shore).y
-		for i in _nearshore[shore]:
-			profiles_with_rock[i].x = weight
-	if rebuild or profiles_with_rock != _water_arrays[Mesh.ARRAY_TEX_UV2]:
-		_water_arrays[Mesh.ARRAY_TEX_UV2] = profiles_with_rock
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _water_arrays)
-		ocean.mesh = mesh
+	var result := _ocean_geometry.update(_profile, selected)
+	_water_arrays = result.arrays
+	_water_sources = result.sources
+	if _seafloor.mesh != result.seafloor:
+		var phase: Vector3 = result.phase
+		for material: ShaderMaterial in [_ocean_material, banks.material_override, _spray_material, _boat_material]:
+			material.set_shader_parameter("wave_phase", phase)
+		_seafloor.material_override.set_shader_parameter("pattern_offset", Vector2(phase.x, phase.y))
+		_seafloor.mesh = result.seafloor
+	if ocean.mesh != result.ocean:
+		ocean.mesh = result.ocean
 
 
 func _update_spray(level: float) -> void:

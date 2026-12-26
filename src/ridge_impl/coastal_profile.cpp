@@ -12,6 +12,7 @@ namespace sota {
 void CoastalProfile::setup(const Array& p_paths, const Dictionary& banks, const Vector2Array& water_centers,
                            double p_level, double p_diameter, int p_divisions) {
   ERR_FAIL_COND(p_diameter <= 0 || p_divisions < 1 || p_paths.is_empty() || water_centers.is_empty());
+  ++outline_revision;
   paths = p_paths.duplicate();
   level = p_level;
   diameter = p_diameter;
@@ -59,6 +60,9 @@ void CoastalProfile::procedural(int64_t p_seed, Vector2 p_playa, Vector2 p_cliff
 bool CoastalProfile::rebuild(double displacement) {
   ERR_FAIL_COND_V(paths.is_empty() || (!generated && beaches.size() != 2), false);
   coasts.clear();
+  if (this->displacement != displacement) ++outline_revision;
+  this->displacement = displacement;
+  ++revision;
   mapping = Dictionary();
   strip.clear();
   bool fallback = false;

@@ -18,6 +18,8 @@ class CoastalProfile : public RefCounted {
   void authored(int mode, double height, const Vector4Array& beaches, Vector3 widths, Vector3 axis, Vector2 taper);
   void procedural(int64_t seed, Vector2 playa, Vector2 cliff, Vector2 width, Vector2 height, double transition);
   bool rebuild(double displacement);
+  uint64_t outline_version() const { return outline_revision; }
+  uint64_t version() const { return revision; }
   Array curves() const;
   Vector2Array sides() const;
   Ref<CoastalSegments> segments(int index) const;
@@ -58,6 +60,8 @@ class CoastalProfile : public RefCounted {
   Vector3Array strip;
   int divisions = 0;
   double level = 0, diameter = 1;
+  uint64_t outline_revision = 0, revision = 0;
+  double displacement = 0;
   bool generated = false;
   int mode = 0;
   double cliff_height = 0;
