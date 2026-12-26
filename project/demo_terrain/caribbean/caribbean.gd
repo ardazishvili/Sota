@@ -281,8 +281,6 @@ var outlines: Array[PackedVector2Array]
 
 
 func _ready() -> void:
-	# Let bounced light show through the overlapping canopy shadows.
-	$Sun.shadow_opacity = 0.66
 	terrain.set_biomes("".join(rows), RINGS)
 	_vegetation.name = "Vegetation"
 	terrain.add_child(_vegetation, false, Node.INTERNAL_MODE_BACK)
