@@ -139,3 +139,40 @@ static func chaikin(path: PackedVector2Array, divisions: int, passes: int) -> Pa
 		var sample := a.lerp(b, inverse_lerp(a.z, b.z, t))
 		result.append(Vector2(sample.x, sample.y))
 	return result
+
+
+static func catmull_rom(path: PackedVector2Array, divisions: int) -> PackedVector2Array:
+	var edges := path.size() - 1
+	if edges < 1:
+		return path.duplicate()
+
+	var closed := path[0] == path[-1]
+	var samples := PackedVector2Array()
+	for i in edges:
+		var a := path[i]
+		var b := path[i + 1]
+		var before := path[i - 1] if i > 0 else (path[-2] if closed else a * 2.0 - b)
+		var after := path[i + 2] if i + 1 < edges else (path[1] if closed else b * 2.0 - a)
+
+		# Centripetal knot intervals are the square roots of chord lengths.
+		var left := sqrt(before.distance_to(a))
+		var span := sqrt(a.distance_to(b))
+		var right := sqrt(b.distance_to(after))
+		var start_tangent := Vector2.ZERO
+		var end_tangent := Vector2.ZERO
+		if left > 0.0 and span > 0.0:
+			start_tangent = (a - before) * (span / left) + (b - a)
+			start_tangent -= (b - before) * (span / (left + span))
+		if right > 0.0 and span > 0.0:
+			end_tangent = (b - a) + (after - b) * (span / right)
+			end_tangent -= (after - a) * (span / (span + right))
+
+		samples.append(a)
+		for j in range(1, divisions):
+			var t := float(j) / divisions
+			var u := 1.0 - t
+			var point := a.lerp(b, t * t * (3.0 - 2.0 * t))
+			point += t * u * (u * start_tangent - t * end_tangent)
+			samples.append(point)
+	samples.append(path[-1])
+	return samples

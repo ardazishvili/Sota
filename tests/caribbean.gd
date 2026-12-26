@@ -39,6 +39,7 @@ func _check() -> void:
 	assert(paths.size() == 2 and paths[0] == coast)
 	assert(paths[1].size() == 7 and paths[1][0] == paths[1][-1])
 	_check_shrinkage(paths[1])
+	_check_spline(coast, paths[1])
 	print("Caribbean B1 passed: 26 open edges, 6 closed lake edges")
 	quit()
 
@@ -48,7 +49,7 @@ func _check_previews(scene, grid: HexagonalRidgeHexGrid, coast: PackedVector2Arr
 	var drainage := grid.get_drainage_preview()
 	var original: Mesh = grid.get_node("WaterSurface").mesh
 	var divisions := grid.get_divisions()
-	for mode in [1, 2, 3]:
+	for mode in [1, 2, 3, 4]:
 		scene.shoreline_mode = mode
 		for trim in [0.25, 0.33, 0.40] if mode == 1 else [0.33]:
 			scene.corner_trim = trim
@@ -131,3 +132,27 @@ func _check_shrinkage(island: PackedVector2Array) -> void:
 		assert(island_loss > cape_loss and cape_loss > 0.0)
 		print("B3 ×%d area loss: island %.2f%%, peninsula %.2f%%" % [
 			passes, island_loss * 100, cape_loss * 100])
+
+
+func _check_spline(coast: PackedVector2Array, lake: PackedVector2Array) -> void:
+	# Moving the loop seam must produce the same closing segment.
+	var rotated := lake.slice(1)
+	rotated.append(lake[1])
+	var loop := Shoreline.catmull_rom(lake, 6)
+	var shifted := Shoreline.catmull_rom(rotated, 6)
+	assert(loop[0] == loop[-1])
+	for i in shifted.size() - 1:
+		assert(shifted[i].is_equal_approx(loop[(i + 6) % (loop.size() - 1)]))
+	var maximum := 0.0
+	for path: PackedVector2Array in [coast, lake]:
+		var curve := Shoreline.catmull_rom(path, 6)
+		for edge in path.size() - 1:
+			var a := path[edge]
+			var b := path[edge + 1]
+			assert(curve[edge * 6] == a)
+			for j in 6:
+				var p := curve[edge * 6 + j]
+				var closest := Geometry2D.get_closest_point_to_segment(p, a, b)
+				maximum = maxf(maximum, p.distance_to(closest))
+	assert(maximum > 0 and maximum < 0.06)
+	print("B4 maximum sampled deviation from a native edge: %.5f" % maximum)
