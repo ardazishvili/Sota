@@ -25,6 +25,11 @@ further progress.
 Obtain explicit user approval for recommended design decisions before
 implementing them.
 
+## Game development skills
+
+Use `$router` for game development tasks to identify and apply relevant installed
+skills automatically.
+
 ## Graphify
 
 When `graphify-out/graph.json` exists, consult the existing graph using

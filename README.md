@@ -2,7 +2,7 @@
 
 **Build editable 3D hex maps and tile-based planets in Godot 4.** Generate terrain for a strategy game, shape a mountain range in the Inspector, or change individual tiles from GDScript.
 
-[Try the valley](#try-the-alpine-valley) · [Explore the demos](#explore-the-demos) · [Documentation](https://sota.readthedocs.io/en/latest/) · [Releases](https://github.com/ardazishvili/Sota/releases)
+[Try the valley](#try-the-alpine-valley) · [Explore the Caribbean coast](#explore-the-caribbean-coast) · [All demos](#explore-the-demos) · [Documentation](https://sota.readthedocs.io/en/latest/) · [Releases](https://github.com/ardazishvili/Sota/releases)
 
 ![Sota in the Godot editor. A river winds between two snowcapped mountain ranges, past forest clearings and a small village with a wooden bridge.](docs/pics/final.png)
 
@@ -49,12 +49,23 @@ py -m venv .cache\venv
 
 Stop the scene and select **Terrain** in the Scene dock. Change **Connection** from **Original** to **Fork** and watch the northern ridge split. Then drag **Snow Coverage** down to expose the rock beneath the snow. You can do both in the editor without writing code.
 
+## Explore the Caribbean coast
+
+![Two fishing boats off a tropical coastline with palm groves, pale beaches and turquoise shallows.](docs/pics/caribbean.png)
+
+*A limestone headland separates two sandy beaches. Sota smooths the edges of the water hexes into a continuous shoreline while preserving the map’s drainage.*
+
+After [building the extension](#1-build-the-extension) and importing the project, open [`res://demo_terrain/caribbean/caribbean.tscn`](project/demo_terrain/caribbean/caribbean.tscn). Press **F6** to watch waves break against the cliffs and the moored skiff rock with the swell.
+
+Stop the scene and select **Caribbean** in the Scene dock. Switch **Layout** from **Authored** to **Procedural** and set **Shoreline Seed** to **230**. Watch where the beaches, cliffs and boats move. Try the [coastline controls](docs/content/getting_started/climate.md#caribbean-coastline) to adjust beach widths, cliff heights and waves.
+
 ## Explore the demos
 
 All scenes below are in the same Godot project. Open one in the editor to explore a different part of Sota.
 
 | I want to… | Open this scene |
 | --- | --- |
+| Shape beaches and cliffs along a tropical shoreline | [Caribbean coast](project/demo_terrain/caribbean/caribbean.tscn) |
 | See how elevation, drainage and climate shape a map | [Terrain generation stages](project/demo_terrain/generation_stages_demo.tscn) |
 | Explore a river network around a lake | [River network](project/demo_terrain/river_network_demo.tscn) |
 | Compare vegetation and ground cover across climates | [Climate zones](project/demo_terrain/climate_zones_demo.tscn) |
